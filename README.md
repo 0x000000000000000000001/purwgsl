@@ -4,6 +4,10 @@
   A super-optimized <strong>PureScript-to-WGSL</strong> compiler, leveraging <strong>WebGPU</strong> for portable compute, graphics shaders, and massive GPU parallelism.
 </p>
 
+<p align="center">
+  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>🚀 Live WebGPU Demo (100k Particles: CPU JS vs GPU WGSL)</strong></a>
+</p>
+
 ---
 
 > [!NOTE]

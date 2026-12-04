@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl — PureScript CPU (JS) vs GPU (WebGPU WGSL) Particles</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --panel: rgba(11, 16, 30, 0.82);
+      --panel-solid: #0b101e;
+      --border: rgba(110, 148, 255, 0.22);
+      --text: #e6eeff;
+      --muted: #8ea0c8;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      cursor: crosshair;
+    }
+
+    /* Top HUD bar */
+    .hud-top {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 16px;
+      pointer-events: auto;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .brand-logo {
+      font-size: 22px; line-height: 1;
+      filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.65));
+    }
+    .brand h1 {
+      font-size: 16px; font-weight: 700; letter-spacing: -0.02em;
+    }
+    .brand h1 span { color: var(--gpu); }
+    .brand p {
+      font-size: 11.5px; color: var(--muted); margin-top: 2px;
+    }
+    .brand code {
+      font-family: var(--mono); color: #cbd5ff; font-size: 11px;
+    }
+
+    /* Mode toggle */
+    .mode-switch {
+      display: flex; gap: 6px; padding: 5px;
+    }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.16s ease; display: flex; align-items: center; gap: 7px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.22));
+      border-color: rgba(34, 211, 238, 0.55);
+      color: #ecfeff;
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.25);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.6);
+      color: #fef3c7;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.2);
+    }
+
+    /* Stats */
+    .stats {
+      display: flex; align-items: center; gap: 18px;
+    }
+    .stat { text-align: right; }
+    .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 18px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 16px; left: 16px; right: 16px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    }
+    .ctrl-group {
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .ctrl-label {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    }
+    .pill-row {
+      display: flex; gap: 4px; flex-wrap: wrap;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s ease; font-family: var(--mono);
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148, 180, 255, 0.45); }
+    .pill.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      padding: 7px 12px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .action-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(167, 139, 250, 0.25));
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    /* Parity banner */
+    #parity-badge {
+      font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+      padding: 6px 10px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
+      display: none;
+    }
+    #parity-badge.pass { display: inline-block; color: var(--ok); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08); }
+    #parity-badge.fail { display: inline-block; color: var(--err); border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.1); }
+
+    /* Inspector drawer */
+    .inspector {
+      position: fixed; top: 82px; right: 16px; bottom: 88px;
+      width: min(920px, calc(100vw - 32px));
+      background: rgba(8, 12, 24, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: none; flex-direction: column;
+      z-index: 20; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+    }
+    .inspector.open { display: flex; }
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+    }
+    .inspector-tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--text);
+    }
+    .inspector-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+    }
+    .split-code {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%;
+    }
+    @media (max-width: 780px) { .split-code { grid-template-columns: 1fr; } }
+    .code-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.16); border-radius: 10px;
+      overflow: hidden;
+    }
+    .code-pane-title {
+      padding: 8px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--accent);
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(110, 148, 255, 0.14);
+      display: flex; justify-content: space-between;
+    }
+    .code-pane pre {
+      flex: 1; overflow: auto; padding: 12px; font-family: var(--mono); font-size: 11.5px;
+      line-height: 1.5; color: #d6e4ff; white-space: pre;
+    }
+    .layout-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;
+    }
+    .layout-card {
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.18); border-radius: 10px;
+      padding: 12px;
+    }
+    .layout-card h3 {
+      font-family: var(--mono); font-size: 13px; color: var(--gpu); margin-bottom: 6px;
+    }
+    .layout-meta {
+      font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px;
+    }
+    table.layout-tbl {
+      width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px;
+    }
+    table.layout-tbl th, table.layout-tbl td {
+      text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    table.layout-tbl th { color: var(--muted); font-weight: 500; }
+
+    /* Error overlay */
+    #status-banner {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      z-index: 30; display: none; max-width: 640px; text-align: center;
+      background: rgba(251, 113, 133, 0.14); border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #ffe4e6; padding: 10px 16px; border-radius: 12px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="status-banner"></div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <div class="brand-logo">⚡</div>
+      <div>
+        <h1><span>purwgsl</span> — Particles POC</h1>
+        <p>Same PureScript <code>stepParticle :: Params -&gt; Particle -&gt; Particle</code> on CPU (JS) &amp; GPU (WGSL)</p>
+      </div>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (purwgsl WGSL)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="stat-step-label">GPU Submit</div>
+        <div id="stat-step" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Particles</div>
+        <div id="stat-count" class="stat-value">100,000</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Force ADT (PureScript Sum Type)</span>
+        <div class="pill-row" id="force-pills">
+          <button class="pill active" data-force="Vortex">Vortex</button>
+          <button class="pill" data-force="Attractor">Attractor</button>
+          <button class="pill" data-force="Repulsor">Repulsor</button>
+          <button class="pill" data-force="Gravity">Gravity</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Particles</span>
+        <div class="pill-row" id="count-pills">
+          <button class="pill" data-count="10000">10k</button>
+          <button class="pill" data-count="50000">50k</button>
+          <button class="pill active" data-count="100000">100k</button>
+          <button class="pill" data-count="250000">250k</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Actions</span>
+        <div class="pill-row">
+          <button id="btn-reset" class="action-btn">Reset</button>
+          <button id="btn-parity" class="action-btn">Verify CPU ≡ GPU</button>
+          <button id="btn-inspector" class="action-btn primary">Inspect PS ↔ WGSL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:10px;">
+      <span id="parity-badge"></span>
+      <span style="font-size:11.5px;color:var(--muted);">Move mouse to steer force · Hold click to boost</span>
+    </div>
+  </div>
+
+  <div id="inspector" class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-tabs">
+        <button class="tab-btn active" data-tab="code">PureScript ↔ Generated WGSL</button>
+        <button class="tab-btn" data-tab="layout">TAST Memory Layout (WGSL §14.4)</button>
+      </div>
+      <button id="btn-close-inspector" class="action-btn">Close</button>
+    </div>
+    <div class="inspector-body">
+      <div id="tab-code" class="split-code">
+        <div class="code-pane">
+          <div class="code-pane-title"><span>src/Particles.purs</span><span>Shared CPU + GPU Source</span></div>
+          <pre id="code-ps">Loading...</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-title"><span>dist/particles.wgsl</span><span>Compiled by purwgsl</span></div>
+          <pre id="code-wgsl">Loading...</pre>
+        </div>
+      </div>
+      <div id="tab-layout" class="layout-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as ParticlesPS from './dist/particles.cpu.js';
+    import { LAYOUT, KERNEL, packParams, packParticle, unpackParticle } from './dist/particles.layout.js';
+
+    const RENDER_SHADER = /* wgsl */ `
+      struct Particle {
+        pos: vec2<f32>,
+        vel: vec2<f32>,
+        life: f32,
+        seed: f32,
+      }
+      struct RenderUniforms {
+        bounds: vec2<f32>,
+        pointSize: f32,
+        aspect: f32,
+      }
+      struct VSOut {
+        @builtin(position) pos: vec4<f32>,
+        @location(0) uv: vec2<f32>,
+        @location(1) energy: f32,
+        @location(2) seed: f32,
+      }
+      @group(0) @binding(0) var<storage, read> particles: array<Particle>;
+      @group(0) @binding(1) var<uniform> u_render: RenderUniforms;
+
+      @vertex
+      fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VSOut {
+        var quad = array<vec2<f32>, 6>(
+          vec2<f32>(-1.0, -1.0),
+          vec2<f32>( 1.0, -1.0),
+          vec2<f32>(-1.0,  1.0),
+          vec2<f32>(-1.0,  1.0),
+          vec2<f32>( 1.0, -1.0),
+          vec2<f32>( 1.0,  1.0)
+        );
+        let p = particles[iid];
+        let q = quad[vid];
+        let ndc = vec2<f32>(p.pos.x / u_render.bounds.x, p.pos.y / u_render.bounds.y);
+        let size = u_render.pointSize * (0.75 + p.life * 0.65);
+        let offset = vec2<f32>(q.x * size / u_render.aspect, q.y * size);
+        var out: VSOut;
+        out.pos = vec4<f32>(ndc + offset, 0.0, 1.0);
+        out.uv = q;
+        out.energy = p.life;
+        out.seed = p.seed;
+        return out;
+      }
+
+      @fragment
+      fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+        let r2 = dot(in.uv, in.uv);
+        if (r2 > 1.0) { discard; }
+        let glow = exp(-r2 * 3.4);
+        let e = clamp(in.energy, 0.0, 1.0);
+        let cSlow = vec3<f32>(0.10, 0.42, 0.96);
+        let cMid  = vec3<f32>(0.16, 0.88, 0.96);
+        let cFast = vec3<f32>(0.98, 0.56, 0.94);
+        let cHot  = vec3<f32>(1.00, 0.86, 0.45);
+        var col = mix(cSlow, cMid, smoothstep(0.0, 0.42, e));
+        col = mix(col, cFast, smoothstep(0.38, 0.78, e));
+        col = mix(col, cHot, smoothstep(0.75, 1.0, e));
+        let tint = 0.88 + 0.12 * sin(in.seed * 1.7);
+        return vec4<f32>(col * glow * tint * 0.52, glow * 0.45);
+      }
+    `;
+
+    // UI elements
+    const canvas = document.getElementById('canvas');
+    const statusBanner = document.getElementById('status-banner');
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const statFps = document.getElementById('stat-fps');
+    const statStep = document.getElementById('stat-step');
+    const statCount = document.getElementById('stat-count');
+    const parityBadge = document.getElementById('parity-badge');
+    const inspector = document.getElementById('inspector');
+
+    const state = {
+      mode: 'gpu',
+      forceMode: 'Vortex',
+      particleCount: 100000,
+      mouseWorld: { x: 0, y: 0 },
+      mouseActive: false,
+      mouseDown: false,
+      bounds: { x: 1.6, y: 1.0 },
+      aspect: 1.6,
+      time: 0,
+      hasWebGPU: false,
+      device: null,
+      context: null,
+      format: null,
+      computePipeline: null,
+      renderPipeline: null,
+      particleBuffer: null,
+      paramsBuffer: null,
+      renderUniformBuffer: null,
+      computeBindGroup: null,
+      renderBindGroup: null,
+      stagingBytes: null,
+      stagingView: null,
+      cpuParticles: [],
+      wgslSource: '',
+      psSource: '',
+    };
+
+    function showError(msg) {
+      statusBanner.textContent = msg;
+      statusBanner.style.display = 'block';
+    }
+
+    // Deterministic galaxy-ring initial state (shared by CPU & GPU!)
+    function createInitialParticles(count) {
+      const list = new Array(count);
+      let s = 1337 >>> 0;
+      const rand = () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < count; i++) {
+        const angle = rand() * Math.PI * 2;
+        const radius = 0.08 + Math.pow(rand(), 0.62) * 0.92;
+        const px = Math.cos(angle) * radius * state.bounds.x * 0.85;
+        const py = Math.sin(angle) * radius * state.bounds.y * 0.85;
+        const speed = 0.18 + rand() * 0.35;
+        const vx = -Math.sin(angle) * speed;
+        const vy = Math.cos(angle) * speed;
+        list[i] = {
+          pos: new ParticlesPS.Vec2(px, py),
+          vel: new ParticlesPS.Vec2(vx, vy),
+          life: 0.25 + rand() * 0.5,
+          seed: rand() * Math.PI * 2,
+        };
+      }
+      return list;
+    }
+
+    function buildForceADT(centerX, centerY) {
+      const boost = state.mouseDown ? 2.4 : 1.0;
+      const c = new ParticlesPS.Vec2(centerX, centerY);
+      switch (state.forceMode) {
+        case 'Vortex':
+          return new ParticlesPS.Vortex(c, 2.8 * boost, 0.72 * boost);
+        case 'Repulsor':
+          return new ParticlesPS.Repulsor(c, 3.6 * boost, 0.95);
+        case 'Attractor':
+          return new ParticlesPS.Attractor(c, 0.55 * boost, 0.035);
+        case 'Gravity':
+          return new ParticlesPS.Gravity(centerX * 0.8 * boost, -1.9 * boost);
+        default:
+          return new ParticlesPS.Vortex(c, 2.8, 0.72);
+      }
+    }
+
+    function currentParams(dt) {
+      const cx = state.mouseActive
+        ? state.mouseWorld.x
+        : Math.sin(state.time * 0.65) * state.bounds.x * 0.42;
+      const cy = state.mouseActive
+        ? state.mouseWorld.y
+        : Math.cos(state.time * 0.92) * state.bounds.y * 0.38;
+      return {
+        force: buildForceADT(cx, cy),
+        dt,
+        damping: 0.992,
+        bounds: new ParticlesPS.Vec2(state.bounds.x, state.bounds.y),
+        time: state.time,
+      };
+    }
+
+    function allocateParticleBuffers(count) {
+      state.particleCount = count;
+      statCount.textContent = count.toLocaleString('en-US');
+      const stride = LAYOUT.Particle.stride;
+      state.cpuParticles = createInitialParticles(count);
+      state.stagingBytes = new Uint8Array(count * stride);
+      state.stagingView = new DataView(state.stagingBytes.buffer);
+      for (let i = 0; i < count; i++) {
+        packParticle(state.cpuParticles[i], state.stagingView, i * stride);
+      }
+
+      if (!state.hasWebGPU) return;
+      if (state.particleBuffer) state.particleBuffer.destroy();
+      state.particleBuffer = state.device.createBuffer({
+        size: state.stagingBytes.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      state.device.queue.writeBuffer(state.particleBuffer, 0, state.stagingBytes);
+
+      state.computeBindGroup = state.device.createBindGroup({
+        layout: state.computePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.paramsBuffer } },
+          { binding: 1, resource: { buffer: state.particleBuffer } },
+        ],
+      });
+      state.renderBindGroup = state.device.createBindGroup({
+        layout: state.renderPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.particleBuffer } },
+          { binding: 1, resource: { buffer: state.renderUniformBuffer } },
+        ],
+      });
+    }
+
+    async function syncGpuToCpu() {
+      if (!state.hasWebGPU || !state.particleBuffer) return;
+      const byteSize = state.particleCount * LAYOUT.Particle.stride;
+      const readBuf = state.device.createBuffer({
+        size: byteSize,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const enc = state.device.createCommandEncoder();
+      enc.copyBufferToBuffer(state.particleBuffer, 0, readBuf, 0, byteSize);
+      state.device.queue.submit([enc.finish()]);
+      await readBuf.mapAsync(GPUMapMode.READ);
+      const view = new DataView(readBuf.getMappedRange().slice(0));
+      readBuf.unmap();
+      readBuf.destroy();
+
+      const stride = LAYOUT.Particle.stride;
+      for (let i = 0; i < state.particleCount; i++) {
+        const u = unpackParticle(view, i * stride);
+        state.cpuParticles[i] = {
+          pos: new ParticlesPS.Vec2(u.pos.value0, u.pos.value1),
+          vel: new ParticlesPS.Vec2(u.vel.value0, u.vel.value1),
+          life: u.life,
+          seed: u.seed,
+        };
+      }
+    }
+
+    // Live numerical parity test: compares PureScript JS vs purwgsl WGSL across all 4 Force ADTs!
+    async function verifyCpuGpuParity() {
+      if (!state.hasWebGPU) {
+        parityBadge.className = 'fail';
+        parityBadge.textContent = 'WebGPU unavailable for parity test';
+        return { ok: false, maxDiff: Infinity };
+      }
+      const sampleCount = 128;
+      const stride = LAYOUT.Particle.stride;
+      const samples = createInitialParticles(sampleCount);
+      const forces = [
+        ['Vortex', new ParticlesPS.Vortex(new ParticlesPS.Vec2(0.25, -0.15), 2.8, 0.72)],
+        ['Repulsor', new ParticlesPS.Repulsor(new ParticlesPS.Vec2(-0.2, 0.3), 3.6, 0.95)],
+        ['Attractor', new ParticlesPS.Attractor(new ParticlesPS.Vec2(0.1, 0.1), 0.55, 0.035)],
+        ['Gravity', new ParticlesPS.Gravity(0.25, -1.9)],
+      ];
+
+      let maxDiff = 0;
+      const perForce = {};
+
+      for (const [name, forceAdt] of forces) {
+        const params = {
+          force: forceAdt,
+          dt: 0.016,
+          damping: 0.992,
+          bounds: new ParticlesPS.Vec2(1.6, 1.0),
+          time: 1.25,
+        };
+        const pBytes = new Uint8Array(LAYOUT.Params.stride);
+        packParams(params, new DataView(pBytes.buffer), 0);
+
+        const inBytes = new Uint8Array(sampleCount * stride);
+        const inView = new DataView(inBytes.buffer);
+        for (let i = 0; i < sampleCount; i++) packParticle(samples[i], inView, i * stride);
+
+        const testParamsBuf = state.device.createBuffer({
+          size: pBytes.byteLength,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        const testItemBuf = state.device.createBuffer({
+          size: inBytes.byteLength,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+        });
+        const readBuf = state.device.createBuffer({
+          size: inBytes.byteLength,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        });
+        state.device.queue.writeBuffer(testParamsBuf, 0, pBytes);
+        state.device.queue.writeBuffer(testItemBuf, 0, inBytes);
+
+        const bg = state.device.createBindGroup({
+          layout: state.computePipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: testParamsBuf } },
+            { binding: 1, resource: { buffer: testItemBuf } },
+          ],
+        });
+        const enc = state.device.createCommandEncoder();
+        const pass = enc.beginComputePass();
+        pass.setPipeline(state.computePipeline);
+        pass.setBindGroup(0, bg);
+        pass.dispatchWorkgroups(Math.ceil(sampleCount / KERNEL.workgroupSize));
+        pass.end();
+        enc.copyBufferToBuffer(testItemBuf, 0, readBuf, 0, inBytes.byteLength);
+        state.device.queue.submit([enc.finish()]);
+
+        await readBuf.mapAsync(GPUMapMode.READ);
+        const outView = new DataView(readBuf.getMappedRange().slice(0));
+        readBuf.unmap();
+        testParamsBuf.destroy();
+        testItemBuf.destroy();
+        readBuf.destroy();
+
+        let forceMax = 0;
+        for (let i = 0; i < sampleCount; i++) {
+          // Run CPU from f32-rounded unpacked input for apples-to-apples f32 parity
+          const initF32 = unpackParticle(inView, i * stride);
+          const cpuIn = {
+            pos: new ParticlesPS.Vec2(initF32.pos.value0, initF32.pos.value1),
+            vel: new ParticlesPS.Vec2(initF32.vel.value0, initF32.vel.value1),
+            life: initF32.life,
+            seed: initF32.seed,
+          };
+          const cpuOut = ParticlesPS.stepParticle(params)(cpuIn);
+          const gpuOut = unpackParticle(outView, i * stride);
+          const diffs = [
+            Math.abs(cpuOut.pos.value0 - gpuOut.pos.value0),
+            Math.abs(cpuOut.pos.value1 - gpuOut.pos.value1),
+            Math.abs(cpuOut.vel.value0 - gpuOut.vel.value0),
+            Math.abs(cpuOut.vel.value1 - gpuOut.vel.value1),
+            Math.abs(cpuOut.life - gpuOut.life),
+            Math.abs(cpuOut.seed - gpuOut.seed),
+          ];
+          for (const d of diffs) {
+            if (d > forceMax) forceMax = d;
+            if (d > maxDiff) maxDiff = d;
+          }
+        }
+        perForce[name] = forceMax;
+      }
+
+      const ok = Number.isFinite(maxDiff) && maxDiff < 1e-4;
+      parityBadge.className = ok ? 'pass' : 'fail';
+      parityBadge.textContent = ok
+        ? `CPU ≡ GPU PASS (4 ADTs × ${sampleCount} pts, max Δ = ${maxDiff.toExponential(2)})`
+        : `CPU ≠ GPU FAIL (max Δ = ${maxDiff.toExponential(2)})`;
+      window.__purwgslParity = { ok, maxDiff, perForce };
+      return window.__purwgslParity;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      state.aspect = canvas.width / canvas.height;
+      state.bounds = { x: state.aspect, y: 1.0 };
+    }
+
+    function renderInspectorLayout() {
+      const container = document.getElementById('tab-layout');
+      container.innerHTML = '';
+      for (const [name, info] of Object.entries(LAYOUT)) {
+        const card = document.createElement('div');
+        card.className = 'layout-card';
+        const rows = info.fields
+          .map(
+            (f) => `<tr>
+              <td>${f.name}</td>
+              <td>${f.type}</td>
+              <td>+${f.offset}B</td>
+              <td>${f.size}B</td>
+              <td>${f.align}B</td>
+            </tr>`,
+          )
+          .join('');
+        card.innerHTML = `
+          <h3>struct ${name}</h3>
+          <div class="layout-meta">size: ${info.size}B · align: ${info.align}B · stride: ${info.stride}B · ${info.addressSpace}</div>
+          <table class="layout-tbl">
+            <thead><tr><th>Field</th><th>WGSL Type</th><th>Offset</th><th>Size</th><th>Align</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+        container.appendChild(card);
+      }
+    }
+
+    async function init() {
+      resize();
+      window.addEventListener('resize', resize);
+
+      // Load generated WGSL and PureScript source
+      const [wgslText, psText] = await Promise.all([
+        fetch('./dist/particles.wgsl').then((r) => r.text()),
+        fetch('./dist/Particles.purs').then((r) => r.text()),
+      ]);
+      state.wgslSource = wgslText;
+      state.psSource = psText;
+      document.getElementById('code-wgsl').textContent = wgslText;
+      document.getElementById('code-ps').textContent = psText;
+      renderInspectorLayout();
+
+      // Initialize WebGPU
+      if (navigator.gpu) {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        if (adapter) {
+          const device = await adapter.requestDevice();
+          device.addEventListener('uncapturederror', (e) => {
+            console.error('[WebGPU error]', e.error);
+            showError(`WebGPU error: ${e.error.message}`);
+          });
+          const context = canvas.getContext('webgpu');
+          const format = navigator.gpu.getPreferredCanvasFormat();
+          context.configure({ device, format, alphaMode: 'opaque' });
+
+          const computeModule = device.createShaderModule({ code: wgslText });
+          const info = await computeModule.getCompilationInfo();
+          const errors = info.messages.filter((m) => m.type === 'error');
+          if (errors.length > 0) {
+            const errText = errors.map((e) => `L${e.lineNum}:${e.linePos} ${e.message}`).join('\n');
+            showError(`WGSL validation failed:\n${errText}`);
+            window.__purwgslWgslErrors = errors;
+            return;
+          }
+          window.__purwgslWgslErrors = [];
+
+          const computePipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: computeModule, entryPoint: 'main' },
+          });
+
+          const renderModule = device.createShaderModule({ code: RENDER_SHADER });
+          const renderPipeline = device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module: renderModule, entryPoint: 'vs_main' },
+            fragment: {
+              module: renderModule,
+              entryPoint: 'fs_main',
+              targets: [
+                {
+                  format,
+                  blend: {
+                    color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+                    alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+                  },
+                },
+              ],
+            },
+            primitive: { topology: 'triangle-list' },
+          });
+
+          state.device = device;
+          state.context = context;
+          state.format = format;
+          state.computePipeline = computePipeline;
+          state.renderPipeline = renderPipeline;
+          state.paramsBuffer = device.createBuffer({
+            size: LAYOUT.Params.stride,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          });
+          state.renderUniformBuffer = device.createBuffer({
+            size: 16,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          });
+          state.hasWebGPU = true;
+        }
+      }
+
+      if (!state.hasWebGPU) {
+        state.mode = 'cpu';
+        btnGpu.classList.remove('active-gpu');
+        btnCpu.classList.add('active-cpu');
+        statFps.className = 'stat-value cpu-color';
+        document.getElementById('stat-step-label').textContent = 'CPU Step';
+        showError('WebGPU not available in this browser — running PureScript JS CPU fallback.');
+      }
+
+      allocateParticleBuffers(state.particleCount);
+
+      // Run automatic startup parity check on GPU!
+      if (state.hasWebGPU) {
+        await verifyCpuGpuParity();
+      }
+
+      // Pointer tracking
+      const updateMouse = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+        state.mouseWorld.x = nx * state.bounds.x;
+        state.mouseWorld.y = ny * state.bounds.y;
+        state.mouseActive = true;
+      };
+      canvas.addEventListener('pointermove', updateMouse);
+      canvas.addEventListener('pointerdown', (e) => { state.mouseDown = true; updateMouse(e); });
+      window.addEventListener('pointerup', () => { state.mouseDown = false; });
+      canvas.addEventListener('pointerleave', () => { state.mouseActive = false; state.mouseDown = false; });
+
+      // Mode switch buttons
+      btnGpu.addEventListener('click', () => {
+        if (!state.hasWebGPU) {
+          showError('WebGPU is required for GPU mode.');
+          return;
+        }
+        state.mode = 'gpu';
+        btnGpu.classList.add('active-gpu');
+        btnCpu.classList.remove('active-cpu');
+        statFps.className = 'stat-value gpu-color';
+        document.getElementById('stat-step-label').textContent = 'GPU Submit';
+      });
+      btnCpu.addEventListener('click', async () => {
+        if (state.mode === 'gpu' && state.hasWebGPU) {
+          await syncGpuToCpu();
+        }
+        state.mode = 'cpu';
+        btnCpu.classList.add('active-cpu');
+        btnGpu.classList.remove('active-gpu');
+        statFps.className = 'stat-value cpu-color';
+        document.getElementById('stat-step-label').textContent = 'CPU Step';
+      });
+
+      // Force ADT pills
+      document.getElementById('force-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-force]');
+        if (!btn) return;
+        state.forceMode = btn.dataset.force;
+        for (const el of document.querySelectorAll('#force-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+      });
+
+      // Particle count pills
+      document.getElementById('count-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-count]');
+        if (!btn) return;
+        for (const el of document.querySelectorAll('#count-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+        allocateParticleBuffers(Number(btn.dataset.count));
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        allocateParticleBuffers(state.particleCount);
+      });
+      document.getElementById('btn-parity').addEventListener('click', () => verifyCpuGpuParity());
+      document.getElementById('btn-inspector').addEventListener('click', () => {
+        inspector.classList.toggle('open');
+      });
+      document.getElementById('btn-close-inspector').addEventListener('click', () => {
+        inspector.classList.remove('open');
+      });
+      for (const tabBtn of document.querySelectorAll('.tab-btn')) {
+        tabBtn.addEventListener('click', () => {
+          for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('active', b === tabBtn);
+          const tab = tabBtn.dataset.tab;
+          document.getElementById('tab-code').style.display = tab === 'code' ? 'grid' : 'none';
+          document.getElementById('tab-layout').style.display = tab === 'layout' ? 'grid' : 'none';
+        });
+      }
+
+      // Main animation loop
+      const paramsBytes = new Uint8Array(LAYOUT.Params.stride);
+      const paramsView = new DataView(paramsBytes.buffer);
+      const renderUniformData = new Float32Array(4);
+      const ctx2d = !state.hasWebGPU ? canvas.getContext('2d') : null;
+
+      let lastTs = performance.now();
+      let fpsFrames = 0;
+      let fpsAccum = 0;
+      let smoothedStepMs = 0;
+
+      function frame(now) {
+        const rawDt = Math.min(0.033, Math.max(0.001, (now - lastTs) / 1000));
+        lastTs = now;
+        state.time += rawDt;
+
+        const params = currentParams(0.016);
+        const t0 = performance.now();
+
+        if (state.mode === 'gpu' && state.hasWebGPU) {
+          packParams(params, paramsView, 0);
+          state.device.queue.writeBuffer(state.paramsBuffer, 0, paramsBytes);
+
+          renderUniformData[0] = state.bounds.x;
+          renderUniformData[1] = state.bounds.y;
+          renderUniformData[2] = state.particleCount > 120000 ? 0.0042 : 0.0056;
+          renderUniformData[3] = state.aspect;
+          state.device.queue.writeBuffer(state.renderUniformBuffer, 0, renderUniformData);
+
+          const encoder = state.device.createCommandEncoder();
+          const cPass = encoder.beginComputePass();
+          cPass.setPipeline(state.computePipeline);
+          cPass.setBindGroup(0, state.computeBindGroup);
+          cPass.dispatchWorkgroups(Math.ceil(state.particleCount / KERNEL.workgroupSize));
+          cPass.end();
+
+          const rPass = encoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view: state.context.getCurrentTexture().createView(),
+                clearValue: { r: 0.02, g: 0.028, b: 0.055, a: 1.0 },
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+          });
+          rPass.setPipeline(state.renderPipeline);
+          rPass.setBindGroup(0, state.renderBindGroup);
+          rPass.draw(6, state.particleCount);
+          rPass.end();
+
+          state.device.queue.submit([encoder.finish()]);
+        } else {
+          // CPU path: execute the EXACT SAME PureScript `stepParticle` function in JS!
+          const stepFn = ParticlesPS.stepParticle(params);
+          const stride = LAYOUT.Particle.stride;
+          const arr = state.cpuParticles;
+          const view = state.stagingView;
+          for (let i = 0; i < arr.length; i++) {
+            const next = stepFn(arr[i]);
+            arr[i] = next;
+            if (state.hasWebGPU) {
+              packParticle(next, view, i * stride);
+            }
+          }
+
+          if (state.hasWebGPU) {
+            state.device.queue.writeBuffer(state.particleBuffer, 0, state.stagingBytes);
+            renderUniformData[0] = state.bounds.x;
+            renderUniformData[1] = state.bounds.y;
+            renderUniformData[2] = state.particleCount > 120000 ? 0.0042 : 0.0056;
+            renderUniformData[3] = state.aspect;
+            state.device.queue.writeBuffer(state.renderUniformBuffer, 0, renderUniformData);
+
+            const encoder = state.device.createCommandEncoder();
+            const rPass = encoder.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: state.context.getCurrentTexture().createView(),
+                  clearValue: { r: 0.02, g: 0.028, b: 0.055, a: 1.0 },
+                  loadOp: 'clear',
+                  storeOp: 'store',
+                },
+              ],
+            });
+            rPass.setPipeline(state.renderPipeline);
+            rPass.setBindGroup(0, state.renderBindGroup);
+            rPass.draw(6, state.particleCount);
+            rPass.end();
+            state.device.queue.submit([encoder.finish()]);
+          } else if (ctx2d) {
+            ctx2d.fillStyle = '#05070e';
+            ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+            ctx2d.fillStyle = 'rgba(56, 189, 248, 0.7)';
+            const hw = canvas.width * 0.5;
+            const hh = canvas.height * 0.5;
+            for (let i = 0; i < arr.length; i++) {
+              const p = arr[i];
+              const x = (p.pos.value0 / state.bounds.x + 1) * hw;
+              const y = (1 - p.pos.value1 / state.bounds.y) * hh;
+              ctx2d.fillRect(x, y, 2, 2);
+            }
+          }
+        }
+
+        const stepMs = performance.now() - t0;
+        smoothedStepMs = smoothedStepMs === 0 ? stepMs : smoothedStepMs * 0.85 + stepMs * 0.15;
+
+        fpsFrames++;
+        fpsAccum += rawDt;
+        if (fpsAccum >= 0.25) {
+          const fps = Math.round(fpsFrames / fpsAccum);
+          statFps.textContent = String(fps);
+          statStep.textContent = `${smoothedStepMs.toFixed(2)} ms`;
+          window.__purwgslStats = { mode: state.mode, fps, stepMs: smoothedStepMs, count: state.particleCount };
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    init().catch((err) => {
+      console.error(err);
+      showError(String(err));
+    });
+  </script>
+</body>
+</html>

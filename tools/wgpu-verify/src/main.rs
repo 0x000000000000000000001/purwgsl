@@ -1,0 +1,224 @@
+use std::env;
+use std::fs;
+use std::process;
+use std::time::Instant;
+
+fn validate_wgsl(path: &str) -> Result<String, String> {
+    let source = fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    let module = naga::front::wgsl::parse_str(&source)
+        .map_err(|e| format!("WGSL parse error in {path}:\n{}", e.emit_to_string(&source)))?;
+
+    let mut validator = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    );
+    let info = validator
+        .validate(&module)
+        .map_err(|e| format!("WGSL validation error in {path}:\n{}", e.emit_to_string(&source)))?;
+
+    // Also verify Metal Shading Language lowering (Apple Silicon Metal 2.1+)
+    let mut msl_options = naga::back::msl::Options::default();
+    msl_options.lang_version = (2, 1);
+    let msl_pipeline = naga::back::msl::PipelineOptions::default();
+    let _ = naga::back::msl::write_string(&module, &info, &msl_options, &msl_pipeline)
+        .map_err(|e| format!("MSL lowering error for {path}: {e:?}"))?;
+
+    Ok(source)
+}
+
+fn run_compute(
+    wgsl_path: &str,
+    workgroup_size: u32,
+    item_stride: usize,
+    params_path: &str,
+    items_in_path: &str,
+    items_out_path: &str,
+    steps: u32,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    let items_in = fs::read(items_in_path)
+        .map_err(|e| format!("Failed to read items input {items_in_path}: {e}"))?;
+    if item_stride == 0 || items_in.len() % item_stride != 0 {
+        return Err(format!(
+            "items input size {} is not a multiple of item_stride {}",
+            items_in.len(),
+            item_stride
+        ));
+    }
+    let item_count = (items_in.len() / item_stride) as u32;
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(
+            fs::read(params_path)
+                .map_err(|e| format!("Failed to read params {params_path}: {e}"))?,
+        )
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("purwgsl-compute"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let items_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_items"),
+            size: items_in.len() as u64,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&items_buf, 0, &items_in);
+
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: items_in.len() as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let params_buf = params_bytes.as_ref().map(|bytes| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
+
+        let bind_group = if let Some(ref pbuf) = params_buf {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: pbuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: items_buf.as_entire_binding(),
+                    },
+                ],
+            })
+        } else {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: items_buf.as_entire_binding(),
+                }],
+            })
+        };
+
+        let workgroups = (item_count + workgroup_size - 1) / workgroup_size;
+
+        // Wait for uploads before timing compute dispatch
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("compute-encoder"),
+        });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            for _ in 0..steps {
+                pass.dispatch_workgroups(workgroups, 1, 1);
+            }
+        }
+        queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        copy_enc.copy_buffer_to_buffer(&items_buf, 0, &readback_buf, 0, items_in.len() as u64);
+        queue.submit(Some(copy_enc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("map_async recv failed: {e}"))?
+            .map_err(|e| format!("map_async failed: {e:?}"))?;
+
+        let data = slice.get_mapped_range();
+        fs::write(items_out_path, &data)
+            .map_err(|e| format!("Failed to write {items_out_path}: {e}"))?;
+        drop(data);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"items\":{},\"steps\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name,
+            format!("{:?}", adapter_info.backend),
+            item_count,
+            steps,
+            gpu_ms
+        );
+        Ok(())
+    })
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 3 {
+        eprintln!("Usage:\n  wgpu-verify validate <shader.wgsl>\n  wgpu-verify run <shader.wgsl> <workgroup_size> <item_stride> <params.bin|-> <items_in.bin> <items_out.bin> [steps]");
+        process::exit(2);
+    }
+
+    let result = match args[1].as_str() {
+        "validate" => validate_wgsl(&args[2]).map(|_| {
+            println!("VALID WGSL + MSL: {}", args[2]);
+        }),
+        "run" => {
+            if args.len() < 8 {
+                Err("Missing arguments for `run`".to_string())
+            } else {
+                let wg: u32 = args[3].parse().unwrap_or(64);
+                let stride: usize = args[4].parse().unwrap_or(0);
+                let steps: u32 = args.get(8).and_then(|s| s.parse().ok()).unwrap_or(1);
+                run_compute(&args[2], wg, stride, &args[5], &args[6], &args[7], steps)
+            }
+        }
+        other => Err(format!("Unknown subcommand: {other}")),
+    };
+
+    if let Err(err) = result {
+        eprintln!("{err}");
+        process::exit(1);
+    }
+}

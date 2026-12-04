@@ -1,0 +1,179 @@
+module Purwgsl.Printer
+  ( printModule
+  , printType
+  , printExpr
+  ) where
+
+import Prelude
+
+import Data.Array as Array
+import Data.Maybe (Maybe(..))
+import Data.Number as Number
+import Data.String as String
+import Data.String.Pattern (Pattern(..))
+import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslParam, WgslStmt(..), WgslStruct, WgslStructField, WgslType(..))
+
+printModule :: WgslModule -> String
+printModule mod =
+  let
+    sections = Array.filter (\s -> s /= "")
+      [ String.joinWith "\n" (map (\h -> "// " <> h) mod.header)
+      , String.joinWith "\n\n" (map printStruct mod.structs)
+      , String.joinWith "\n" (map printBinding mod.bindings)
+      , String.joinWith "\n\n" (map printFn mod.functions)
+      ]
+  in
+    String.joinWith "\n\n" sections <> "\n"
+
+printStruct :: WgslStruct -> String
+printStruct s =
+  let
+    docLine = case s.doc of
+      Nothing -> ""
+      Just d -> "// " <> d <> "\n"
+    fieldsStr = String.joinWith "\n" (map printField s.fields)
+  in
+    docLine <> "struct " <> s.name <> " {\n" <> fieldsStr <> "\n}"
+
+printField :: WgslStructField -> String
+printField f =
+  let
+    alignAttr = case f.align of
+      Nothing -> ""
+      Just a -> "@align(" <> show a <> ") "
+    sizeAttr = case f.size of
+      Nothing -> ""
+      Just sz -> "@size(" <> show sz <> ") "
+  in
+    "  " <> alignAttr <> sizeAttr <> f.name <> ": " <> printType f.ty <> ","
+
+printBinding :: WgslBinding -> String
+printBinding b =
+  let
+    addr = case b.addrSpace of
+      Uniform -> "uniform"
+      StorageRead -> "storage, read"
+      StorageReadWrite -> "storage, read_write"
+  in
+    "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var<" <> addr <> "> " <> b.name <> ": " <> printType b.ty <> ";"
+
+printFn :: WgslFn -> String
+printFn fn =
+  let
+    attrPrefix =
+      if Array.null fn.attrs then ""
+      else String.joinWith " " fn.attrs <> "\n"
+    paramsStr = String.joinWith ", " (map printParam fn.params)
+    retStr = case fn.ret of
+      TVoid -> ""
+      other -> " -> " <> printType other
+    bodyStr = String.joinWith "\n" (map (printStmt 1) fn.body)
+  in
+    attrPrefix <> "fn " <> fn.name <> "(" <> paramsStr <> ")" <> retStr <> " {\n" <> bodyStr <> "\n}"
+
+printParam :: WgslParam -> String
+printParam p =
+  let
+    attr = case p.builtin of
+      Nothing -> ""
+      Just b -> "@builtin(" <> b <> ") "
+  in
+    attr <> p.name <> ": " <> printType p.ty
+
+printType :: WgslType -> String
+printType = case _ of
+  TF32 -> "f32"
+  TI32 -> "i32"
+  TU32 -> "u32"
+  TBool -> "bool"
+  TVoid -> "void"
+  TVec2 -> "vec2<f32>"
+  TVec3 -> "vec3<f32>"
+  TVec4 -> "vec4<f32>"
+  TStruct name -> name
+  TArray elem Nothing -> "array<" <> printType elem <> ">"
+  TArray elem (Just n) -> "array<" <> printType elem <> ", " <> show n <> ">"
+
+indent :: Int -> String
+indent n = String.joinWith "" (Array.replicate n "  ")
+
+printStmt :: Int -> WgslStmt -> String
+printStmt lvl = case _ of
+  SLet name mbTy expr ->
+    let tyAnn = case mbTy of
+          Nothing -> ""
+          Just t -> ": " <> printType t
+    in indent lvl <> "let " <> name <> tyAnn <> " = " <> printTopExpr expr <> ";"
+  SVar name mbTy mbExpr ->
+    let
+      tyAnn = case mbTy of
+        Nothing -> ""
+        Just t -> ": " <> printType t
+      initAnn = case mbExpr of
+        Nothing -> ""
+        Just e -> " = " <> printTopExpr e
+    in
+      indent lvl <> "var " <> name <> tyAnn <> initAnn <> ";"
+  SAssign lhs rhs ->
+    indent lvl <> printExpr lhs <> " = " <> printTopExpr rhs <> ";"
+  SReturn Nothing ->
+    indent lvl <> "return;"
+  SReturn (Just expr) ->
+    indent lvl <> "return " <> printTopExpr expr <> ";"
+  SIf cond thenStmts elseStmts ->
+    let
+      headLine = indent lvl <> "if (" <> printTopExpr cond <> ") {\n"
+      thenBody = String.joinWith "\n" (map (printStmt (lvl + 1)) thenStmts)
+    in
+      case elseStmts of
+        [] -> headLine <> thenBody <> "\n" <> indent lvl <> "}"
+        [ SIf cond2 then2 else2 ] ->
+          headLine <> thenBody <> "\n" <> indent lvl <> "} else " <> String.trim (printStmt lvl (SIf cond2 then2 else2))
+        _ ->
+          let elseBody = String.joinWith "\n" (map (printStmt (lvl + 1)) elseStmts)
+          in headLine <> thenBody <> "\n" <> indent lvl <> "} else {\n" <> elseBody <> "\n" <> indent lvl <> "}"
+  SLoop body ->
+    indent lvl <> "loop {\n" <> String.joinWith "\n" (map (printStmt (lvl + 1)) body) <> "\n" <> indent lvl <> "}"
+  SBreak -> indent lvl <> "break;"
+  SContinue -> indent lvl <> "continue;"
+  SExpr expr -> indent lvl <> printTopExpr expr <> ";"
+  SComment c -> indent lvl <> "// " <> c
+
+printTopExpr :: WgslExpr -> String
+printTopExpr = case _ of
+  EBinOp op a b -> printExpr a <> " " <> op <> " " <> printExpr b
+  EUnary op e -> op <> printExpr e
+  other -> printExpr other
+
+printExpr :: WgslExpr -> String
+printExpr = case _ of
+  ELitF32 n -> formatFloat n
+  ELitI32 i -> show i <> "i"
+  ELitU32 u -> show u <> "u"
+  ELitBool b -> if b then "true" else "false"
+  EVar v -> v
+  EUnary op e -> "(" <> op <> printExpr e <> ")"
+  EBinOp op a b -> "(" <> printExpr a <> " " <> op <> " " <> printExpr b <> ")"
+  ECall fn args -> fn <> "(" <> String.joinWith ", " (map printTopExpr args) <> ")"
+  EField e field -> printAtom e <> "." <> field
+  EIndex arr idx -> printAtom arr <> "[" <> printTopExpr idx <> "]"
+  ERef e -> "&" <> printAtom e
+
+printAtom :: WgslExpr -> String
+printAtom e = case e of
+  EVar _ -> printExpr e
+  EField _ _ -> printExpr e
+  EIndex _ _ -> printExpr e
+  ECall _ _ -> printExpr e
+  _ -> "(" <> printExpr e <> ")"
+
+formatFloat :: Number -> String
+formatFloat n
+  | Number.isNaN n = "0.0"
+  | not (Number.isFinite n) = if n > 0.0 then "3.4028234e38" else "-3.4028234e38"
+  | otherwise =
+      let
+        s = show n
+        hasDotOrExp = String.contains (Pattern ".") s || String.contains (Pattern "e") s || String.contains (Pattern "E") s
+      in
+        if hasDotOrExp then s else s <> ".0"

@@ -1,0 +1,403 @@
+module Purwgsl.Layout
+  ( FieldLayout
+  , StructLayout
+  , LayoutBundle
+  , computeLayouts
+  , emitLayoutJs
+  ) where
+
+import Prelude
+
+import Data.Array as Array
+import Data.Foldable (foldl)
+import Data.Map (Map)
+import Data.Map as Map
+import Data.Maybe (Maybe(..))
+import Data.Set (Set)
+import Data.Set as Set
+import Data.String as String
+import Data.Tuple (Tuple(..))
+import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), SumCtorInfo, TypeRegistry, lookupStruct, orderedStructs)
+import Purwgsl.WgslAst (WgslStruct, WgslStructField, WgslType(..))
+
+type FieldLayout =
+  { psName :: String
+  , wgslName :: String
+  , ty :: WgslType
+  , isBoolAsU32 :: Boolean
+  , offset :: Int
+  , align :: Int
+  , size :: Int
+  , explicitAlign :: Maybe Int
+  , explicitSize :: Maybe Int
+  }
+
+type StructLayout =
+  { name :: String
+  , isUniform :: Boolean
+  , align :: Int
+  , size :: Int
+  , stride :: Int
+  , fields :: Array FieldLayout
+  , info :: StructInfo
+  }
+
+type LayoutBundle =
+  { layouts :: Map String StructLayout
+  , wgslStructs :: Array WgslStruct
+  }
+
+roundUp :: Int -> Int -> Int
+roundUp k n
+  | k <= 1 = n
+  | otherwise = ((n + k - 1) / k) * k
+
+-- | Compute exact W3C WGSL §14.4 memory layouts (offsets, alignment, size) for
+-- | every registered struct, enforcing uniform address-space constraints
+-- | (`@align(16)` and `@size(roundUp(16, sizeOf(T)))` on nested struct fields).
+computeLayouts :: Set String -> TypeRegistry -> LayoutBundle
+computeLayouts uniformRoots reg =
+  let
+    allInfos = orderedStructs reg
+    uniformStructs = collectUniformReachable reg uniformRoots
+    layouts = foldl (\acc info -> Map.insert info.name (layoutStruct acc (Set.member info.name uniformStructs) info) acc) Map.empty allInfos
+    wgslStructs = Array.mapMaybe (\info -> toDecoratedWgslStruct <$> Map.lookup info.name layouts) allInfos
+  in
+    { layouts, wgslStructs }
+
+collectUniformReachable :: TypeRegistry -> Set String -> Set String
+collectUniformReachable reg roots = go roots (Array.fromFoldable roots)
+  where
+  go visited queue = case Array.uncons queue of
+    Nothing -> visited
+    Just { head: name, tail: rest } ->
+      let
+        children = case lookupStruct name reg of
+          Nothing -> []
+          Just info -> structChildNames info
+        fresh = Array.filter (\c -> not (Set.member c visited)) children
+        visited' = foldl (\s c -> Set.insert c s) visited fresh
+      in
+        go visited' (rest <> fresh)
+
+structChildNames :: StructInfo -> Array String
+structChildNames info = case info.kind of
+  RecordStruct fs -> Array.mapMaybe (extractStructName <<< _.ty) fs
+  ProductAdtStruct p -> Array.mapMaybe (extractStructName <<< _.ty) p.fields
+  SumAdtStruct s -> Array.concatMap (\c -> Array.mapMaybe (extractStructName <<< _.ty) c.fields) s.constructors
+
+extractStructName :: WgslType -> Maybe String
+extractStructName = case _ of
+  TStruct n -> Just n
+  _ -> Nothing
+
+typeAlignAndSize :: Map String StructLayout -> WgslType -> { align :: Int, size :: Int }
+typeAlignAndSize layouts = case _ of
+  TF32 -> { align: 4, size: 4 }
+  TI32 -> { align: 4, size: 4 }
+  TU32 -> { align: 4, size: 4 }
+  TBool -> { align: 4, size: 4 }
+  TVoid -> { align: 4, size: 4 }
+  TVec2 -> { align: 8, size: 8 }
+  TVec3 -> { align: 16, size: 12 }
+  TVec4 -> { align: 16, size: 16 }
+  TStruct name -> case Map.lookup name layouts of
+    Just l -> { align: l.align, size: l.size }
+    Nothing -> { align: 4, size: 4 }
+  TArray elem (Just n) ->
+    let es = typeAlignAndSize layouts elem
+        stride = roundUp es.align es.size
+    in { align: es.align, size: stride * n }
+  TArray elem Nothing ->
+    let es = typeAlignAndSize layouts elem
+    in { align: es.align, size: roundUp es.align es.size }
+
+layoutStruct :: Map String StructLayout -> Boolean -> StructInfo -> StructLayout
+layoutStruct prevLayouts isUniform info =
+  let
+    rawFields :: Array StructFieldInfo
+    rawFields = case info.kind of
+      RecordStruct fs -> fs
+      ProductAdtStruct p -> p.fields
+      SumAdtStruct s ->
+        Array.cons
+          { psName: "tag", wgslName: "tag", ty: TU32, isBoolAsU32: false }
+          (Array.concatMap _.fields s.constructors)
+
+    step { offset, maxAlign, acc } f =
+      let
+        base = typeAlignAndSize prevLayouts f.ty
+        needsUniformStructPad = isUniform && case f.ty of
+          TStruct _ -> true
+          _ -> false
+        reqAlign = if needsUniformStructPad then max 16 base.align else base.align
+        reqSize = if needsUniformStructPad then roundUp 16 base.size else base.size
+        alignedOff = roundUp reqAlign offset
+        explicitAlign = if needsUniformStructPad then Just reqAlign else Nothing
+        explicitSize = if needsUniformStructPad && reqSize /= base.size then Just reqSize else Nothing
+        fl :: FieldLayout
+        fl =
+          { psName: f.psName
+          , wgslName: f.wgslName
+          , ty: f.ty
+          , isBoolAsU32: f.isBoolAsU32
+          , offset: alignedOff
+          , align: reqAlign
+          , size: reqSize
+          , explicitAlign
+          , explicitSize
+          }
+      in
+        { offset: alignedOff + reqSize
+        , maxAlign: max maxAlign reqAlign
+        , acc: Array.snoc acc fl
+        }
+
+    final = foldl step { offset: 0, maxAlign: 1, acc: [] } rawFields
+    structAlign = final.maxAlign
+    structSize = roundUp structAlign final.offset
+    bufferSize = if isUniform then roundUp 16 structSize else structSize
+  in
+    { name: info.name
+    , isUniform
+    , align: structAlign
+    , size: structSize
+    , stride: bufferSize
+    , fields: final.acc
+    , info
+    }
+
+toDecoratedWgslStruct :: StructLayout -> WgslStruct
+toDecoratedWgslStruct sl =
+  { name: sl.name
+  , doc: sl.info.doc
+  , fields: map toField sl.fields
+  }
+  where
+  toField :: FieldLayout -> WgslStructField
+  toField f =
+    { name: f.wgslName
+    , ty: f.ty
+    , align: f.explicitAlign
+    , size: f.explicitSize
+    }
+
+-- | Generate a zero-dependency ES module (`*.layout.js`) containing exact WGSL
+-- | byte layouts and PureScript-compatible `pack<Struct>` / `unpack<Struct>`
+-- | serializers for CPU <-> GPU WebGPU buffer transfers.
+emitLayoutJs :: String -> Maybe { paramsStruct :: Maybe String, itemStruct :: Maybe String, workgroupSize :: Int } -> LayoutBundle -> TypeRegistry -> String
+emitLayoutJs moduleName mbKernel bundle reg =
+  let
+    allInfos = orderedStructs reg
+    allLayouts = Array.mapMaybe (\i -> Map.lookup i.name bundle.layouts) allInfos
+    header =
+      [ "// Generated by purwgsl from PureScript module " <> moduleName
+      , "// Exact W3C WGSL memory layouts and CPU <-> GPU pack/unpack helpers."
+      , ""
+      ]
+    layoutObj =
+      [ "export const LAYOUT = {"
+      , String.joinWith ",\n" (map emitLayoutMeta allLayouts)
+      , "};"
+      , ""
+      ]
+    kernelMeta = case mbKernel of
+      Nothing -> []
+      Just k ->
+        [ "export const KERNEL = {"
+        , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+        , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
+        , "  workgroupSize: " <> show k.workgroupSize
+        , "};"
+        , ""
+        ]
+    vecHelpers =
+      [ "function readVec2(v) {"
+      , "  if (Array.isArray(v)) return [v[0], v[1]];"
+      , "  if (typeof v.value0 === 'number') return [v.value0, v.value1];"
+      , "  return [v.x, v.y];"
+      , "}"
+      , "function readVec3(v) {"
+      , "  if (Array.isArray(v)) return [v[0], v[1], v[2]];"
+      , "  if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2];"
+      , "  return [v.x, v.y, v.z];"
+      , "}"
+      , "function readVec4(v) {"
+      , "  if (Array.isArray(v)) return [v[0], v[1], v[2], v[3]];"
+      , "  if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2, v.value3];"
+      , "  return [v.x, v.y, v.z, v.w];"
+      , "}"
+      , ""
+      ]
+    codecs = Array.concatMap (emitStructCodec bundle.layouts) allLayouts
+  in
+    String.joinWith "\n" (header <> layoutObj <> kernelMeta <> vecHelpers <> codecs) <> "\n"
+
+maybeJsonStr :: Maybe String -> String
+maybeJsonStr = case _ of
+  Nothing -> "null"
+  Just s -> "\"" <> s <> "\""
+
+emitLayoutMeta :: StructLayout -> String
+emitLayoutMeta sl =
+  let
+    fieldsStr = String.joinWith ",\n" (map emitFieldMeta sl.fields)
+  in
+    "  " <> sl.name <> ": {\n"
+      <> "    size: " <> show sl.size <> ",\n"
+      <> "    align: " <> show sl.align <> ",\n"
+      <> "    stride: " <> show sl.stride <> ",\n"
+      <> "    addressSpace: \"" <> (if sl.isUniform then "uniform" else "storage") <> "\",\n"
+      <> "    fields: [\n"
+      <> fieldsStr <> "\n"
+      <> "    ]\n"
+      <> "  }"
+
+emitFieldMeta :: FieldLayout -> String
+emitFieldMeta f =
+  "      { name: \"" <> f.wgslName <> "\", psName: \"" <> f.psName <> "\", type: \"" <> showWgslTypeShort f.ty <> "\", offset: " <> show f.offset <> ", size: " <> show f.size <> ", align: " <> show f.align <> " }"
+
+showWgslTypeShort :: WgslType -> String
+showWgslTypeShort = case _ of
+  TF32 -> "f32"
+  TI32 -> "i32"
+  TU32 -> "u32"
+  TBool -> "bool"
+  TVoid -> "void"
+  TVec2 -> "vec2<f32>"
+  TVec3 -> "vec3<f32>"
+  TVec4 -> "vec4<f32>"
+  TStruct n -> n
+  TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
+  TArray t (Just n) -> "array<" <> showWgslTypeShort t <> ", " <> show n <> ">"
+
+emitStructCodec :: Map String StructLayout -> StructLayout -> Array String
+emitStructCodec allLayouts sl = case sl.info.kind of
+  RecordStruct _ ->
+    let
+      packLines = Array.concatMap (\f -> emitWriteField allLayouts ("val." <> f.psName) f) sl.fields
+      unpackFields = map (\f -> "    " <> f.psName <> ": " <> emitReadField f) sl.fields
+    in
+      [ "export function pack" <> sl.name <> "(val, view, base = 0) {" ]
+      <> packLines
+      <> [ "}"
+         , "export function unpack" <> sl.name <> "(view, base = 0) {"
+         , "  return {"
+         , String.joinWith ",\n" unpackFields
+         , "  };"
+         , "}"
+         , ""
+         ]
+
+  ProductAdtStruct p ->
+    let
+      packLines = Array.concatMap (\f -> emitWriteField allLayouts ("val." <> f.psName) f) sl.fields
+      unpackFields = map (\f -> "    " <> f.psName <> ": " <> emitReadField f) sl.fields
+    in
+      [ "export function pack" <> sl.name <> "(val, view, base = 0) {" ]
+      <> packLines
+      <> [ "}"
+         , "export function unpack" <> sl.name <> "(view, base = 0) {"
+         , "  return {"
+         , "    tag: \"" <> p.ctorName <> "\","
+         , String.joinWith ",\n" unpackFields
+         , "  };"
+         , "}"
+         , ""
+         ]
+
+  SumAdtStruct s ->
+    let
+      fieldMap = Map.fromFoldable (map (\f -> Tuple f.wgslName f) sl.fields)
+      emitCtorPack :: SumCtorInfo -> Array String
+      emitCtorPack c =
+        let
+          writes = Array.concatMap
+            (\cf -> case Map.lookup cf.wgslName fieldMap of
+              Nothing -> []
+              Just fl -> emitWriteField allLayouts ("val." <> cf.psName) fl
+            )
+            c.fields
+        in
+          [ "  if (ctor === \"" <> c.name <> "\") {"
+          , "    view.setUint32(base + 0, " <> show c.tag <> ", true);"
+          ]
+          <> map (\l -> "  " <> l) writes
+          <> [ "    return;"
+             , "  }"
+             ]
+
+      emitCtorUnpack :: SumCtorInfo -> Array String
+      emitCtorUnpack c =
+        let
+          reads = map
+            (\cf -> case Map.lookup cf.wgslName fieldMap of
+              Nothing -> "      " <> cf.psName <> ": 0"
+              Just fl -> "      " <> cf.psName <> ": " <> emitReadField fl
+            )
+            c.fields
+        in
+          [ "  if (tag === " <> show c.tag <> ") {"
+          , "    return {"
+          , "      tag: \"" <> c.name <> "\"" <> (if Array.null reads then "" else ",")
+          , String.joinWith ",\n" reads
+          , "    };"
+          , "  }"
+          ]
+    in
+      [ "export function pack" <> sl.name <> "(val, view, base = 0) {"
+      , "  new Uint8Array(view.buffer, view.byteOffset + base, " <> show sl.size <> ").fill(0);"
+      , "  const rawCtor = (val && typeof val.tag === 'string') ? val.tag : (val && val.constructor && val.constructor.name !== 'Object') ? val.constructor.name : '';"
+      , "  const ctor = [" <> String.joinWith ", " (map (\c -> "\"" <> c.name <> "\"") s.constructors) <> "].includes(rawCtor) ? rawCtor : rawCtor.replace(/\\d+$/, '');"
+      ]
+      <> Array.concatMap emitCtorPack s.constructors
+      <> [ "  throw new Error('Unknown " <> sl.name <> " constructor: ' + ctor);"
+         , "}"
+         , "export function unpack" <> sl.name <> "(view, base = 0) {"
+         , "  const tag = view.getUint32(base + 0, true);"
+         ]
+      <> Array.concatMap emitCtorUnpack s.constructors
+      <> [ "  throw new Error('Unknown " <> sl.name <> " tag: ' + tag);"
+         , "}"
+         , ""
+         ]
+
+emitWriteField :: Map String StructLayout -> String -> FieldLayout -> Array String
+emitWriteField _ expr f =
+  let off = "base + " <> show f.offset
+  in case f.ty of
+    TF32 -> [ "  view.setFloat32(" <> off <> ", " <> expr <> ", true);" ]
+    TI32 -> [ "  view.setInt32(" <> off <> ", " <> expr <> ", true);" ]
+    TU32 ->
+      if f.isBoolAsU32 then
+        [ "  view.setUint32(" <> off <> ", " <> expr <> " ? 1 : 0, true);" ]
+      else
+        [ "  view.setUint32(" <> off <> ", " <> expr <> " >>> 0, true);" ]
+    TBool -> [ "  view.setUint32(" <> off <> ", " <> expr <> " ? 1 : 0, true);" ]
+    TVoid -> []
+    TVec2 ->
+      [ "  { const _v = readVec2(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); }" ]
+    TVec3 ->
+      [ "  { const _v = readVec3(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); }" ]
+    TVec4 ->
+      [ "  { const _v = readVec4(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); view.setFloat32(" <> off <> " + 12, _v[3], true); }" ]
+    TStruct childName ->
+      [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
+    TArray _ _ -> []
+
+emitReadField :: FieldLayout -> String
+emitReadField f =
+  let off = "base + " <> show f.offset
+  in case f.ty of
+    TF32 -> "view.getFloat32(" <> off <> ", true)"
+    TI32 -> "view.getInt32(" <> off <> ", true)"
+    TU32 ->
+      if f.isBoolAsU32 then "(view.getUint32(" <> off <> ", true) !== 0)"
+      else "view.getUint32(" <> off <> ", true)"
+    TBool -> "(view.getUint32(" <> off <> ", true) !== 0)"
+    TVoid -> "undefined"
+    TVec2 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true) }"
+    TVec3 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }"
+    TVec4 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }"
+    TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
+    TArray _ _ -> "[]"

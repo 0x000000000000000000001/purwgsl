@@ -1,0 +1,16 @@
+node_modules/
+output/
+.spago/
+.purmeta/
+.DS_Store
+.psc-ide-port
+bin/purwgsl.js
+bin/purwgsl.js.tmp
+tests/.tmp/
+tests/fixtures/output/
+tests/fixtures/.spago/
+tests/fixtures/.purmeta/
+demo/particles/output/
+demo/particles/.spago/
+demo/particles/.purmeta/
+tools/wgpu-verify/target/

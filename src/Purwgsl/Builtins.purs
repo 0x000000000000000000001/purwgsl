@@ -1,0 +1,165 @@
+module Purwgsl.Builtins
+  ( BuiltinLowering(..)
+  , builtinInlineDirectives
+  , wgslForeignSemantics
+  , lookupBuiltin
+  , lookupBuiltinConst
+  , isBuiltinQualified
+  ) where
+
+import Prelude
+
+import Data.Array as Array
+import Data.Map (Map)
+import Data.Map as Map
+import Data.Maybe (Maybe(..), isJust)
+import Data.Tuple (Tuple(..))
+import PureScript.Backend.Optimizer.CoreFn (Ident(..), ModuleName(..), Qualified(..))
+import PureScript.Backend.Optimizer.Semantics (EvalRef(..), ExternSpine(..), InlineAccessor(..), InlineDirective(..), InlineDirectiveMap, evalPrimOp)
+import PureScript.Backend.Optimizer.Semantics.Foreign (ForeignEval, coreForeignSemantics)
+import PureScript.Backend.Optimizer.Syntax (BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorOrd(..))
+import Purwgsl.WgslAst (WgslExpr(..))
+
+data BuiltinLowering
+  = BuiltinFn String Int
+  | BuiltinBinOp String
+  | BuiltinScale -- scale s v -> (v * s)
+  | BuiltinField String
+  | BuiltinSafeNormalize Int -- vecN safe normalize (guards length == 0)
+  | BuiltinCast String -- e.g. f32(x) or i32(floor(x))
+  | BuiltinFloorToInt
+
+lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
+lookupBuiltin q = Map.lookup q builtinMap
+
+lookupBuiltinConst :: Qualified Ident -> Maybe WgslExpr
+lookupBuiltinConst q = Map.lookup q builtinConstMap
+
+isBuiltinQualified :: Qualified Ident -> Boolean
+isBuiltinQualified q = isJust (lookupBuiltin q) || isJust (lookupBuiltinConst q)
+
+qIdent :: String -> String -> Qualified Ident
+qIdent modName ident = Qualified (Just (ModuleName modName)) (Ident ident)
+
+builtinConstMap :: Map (Qualified Ident) WgslExpr
+builtinConstMap = Map.fromFoldable
+  [ Tuple (qIdent "Purwgsl.Math" "pi") (ELitF32 3.141592653589793)
+  , Tuple (qIdent "Purwgsl.Math" "tau") (ELitF32 6.283185307179586)
+  , Tuple (qIdent "Data.Number" "pi") (ELitF32 3.141592653589793)
+  , Tuple (qIdent "Data.Number" "tau") (ELitF32 6.283185307179586)
+  , Tuple (qIdent "Data.Number" "e") (ELitF32 2.718281828459045)
+  ]
+
+builtinMap :: Map (Qualified Ident) BuiltinLowering
+builtinMap = Map.fromFoldable
+  [ -- Purwgsl.Vec (Vec2)
+    Tuple (qIdent "Purwgsl.Vec" "vec2") (BuiltinFn "vec2<f32>" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "Vec2") (BuiltinFn "vec2<f32>" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "vec2X") (BuiltinField "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec2Y") (BuiltinField "y")
+  , Tuple (qIdent "Purwgsl.Vec" "add2") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub2") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul2") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Vec" "scale2") BuiltinScale
+  , Tuple (qIdent "Purwgsl.Vec" "dot2") (BuiltinFn "dot" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "length2") (BuiltinFn "length" 1)
+  , Tuple (qIdent "Purwgsl.Vec" "normalize2") (BuiltinSafeNormalize 2)
+  , Tuple (qIdent "Purwgsl.Vec" "mix2") (BuiltinFn "mix" 3)
+
+  -- Purwgsl.Vec (Vec3)
+  , Tuple (qIdent "Purwgsl.Vec" "vec3") (BuiltinFn "vec3<f32>" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "Vec3") (BuiltinFn "vec3<f32>" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "vec3X") (BuiltinField "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3Y") (BuiltinField "y")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3Z") (BuiltinField "z")
+  , Tuple (qIdent "Purwgsl.Vec" "add3") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub3") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul3") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Vec" "scale3") BuiltinScale
+  , Tuple (qIdent "Purwgsl.Vec" "dot3") (BuiltinFn "dot" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "cross3") (BuiltinFn "cross" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "length3") (BuiltinFn "length" 1)
+  , Tuple (qIdent "Purwgsl.Vec" "normalize3") (BuiltinSafeNormalize 3)
+  , Tuple (qIdent "Purwgsl.Vec" "mix3") (BuiltinFn "mix" 3)
+
+  -- Purwgsl.Vec (Vec4)
+  , Tuple (qIdent "Purwgsl.Vec" "vec4") (BuiltinFn "vec4<f32>" 4)
+  , Tuple (qIdent "Purwgsl.Vec" "Vec4") (BuiltinFn "vec4<f32>" 4)
+  , Tuple (qIdent "Purwgsl.Vec" "vec4X") (BuiltinField "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec4Y") (BuiltinField "y")
+  , Tuple (qIdent "Purwgsl.Vec" "vec4Z") (BuiltinField "z")
+  , Tuple (qIdent "Purwgsl.Vec" "vec4W") (BuiltinField "w")
+  , Tuple (qIdent "Purwgsl.Vec" "add4") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub4") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul4") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Vec" "scale4") BuiltinScale
+  , Tuple (qIdent "Purwgsl.Vec" "dot4") (BuiltinFn "dot" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "length4") (BuiltinFn "length" 1)
+  , Tuple (qIdent "Purwgsl.Vec" "mix4") (BuiltinFn "mix" 3)
+
+  -- Purwgsl.Math
+  , Tuple (qIdent "Purwgsl.Math" "sqrt") (BuiltinFn "sqrt" 1)
+  , Tuple (qIdent "Purwgsl.Math" "sin") (BuiltinFn "sin" 1)
+  , Tuple (qIdent "Purwgsl.Math" "cos") (BuiltinFn "cos" 1)
+  , Tuple (qIdent "Purwgsl.Math" "tan") (BuiltinFn "tan" 1)
+  , Tuple (qIdent "Purwgsl.Math" "atan2") (BuiltinFn "atan2" 2)
+  , Tuple (qIdent "Purwgsl.Math" "abs") (BuiltinFn "abs" 1)
+  , Tuple (qIdent "Purwgsl.Math" "minF") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Purwgsl.Math" "maxF") (BuiltinFn "max" 2)
+  , Tuple (qIdent "Purwgsl.Math" "clampF") (BuiltinFn "clamp" 3)
+  , Tuple (qIdent "Purwgsl.Math" "floor") (BuiltinFn "floor" 1)
+  , Tuple (qIdent "Purwgsl.Math" "ceil") (BuiltinFn "ceil" 1)
+  , Tuple (qIdent "Purwgsl.Math" "fract") (BuiltinFn "fract" 1)
+  , Tuple (qIdent "Purwgsl.Math" "pow") (BuiltinFn "pow" 2)
+  , Tuple (qIdent "Purwgsl.Math" "exp") (BuiltinFn "exp" 1)
+  , Tuple (qIdent "Purwgsl.Math" "log") (BuiltinFn "log" 1)
+  , Tuple (qIdent "Purwgsl.Math" "mix") (BuiltinFn "mix" 3)
+  , Tuple (qIdent "Purwgsl.Math" "smoothstep") (BuiltinFn "smoothstep" 3)
+
+  -- Data.Number direct interop
+  , Tuple (qIdent "Data.Number" "sqrt") (BuiltinFn "sqrt" 1)
+  , Tuple (qIdent "Data.Number" "sin") (BuiltinFn "sin" 1)
+  , Tuple (qIdent "Data.Number" "cos") (BuiltinFn "cos" 1)
+  , Tuple (qIdent "Data.Number" "tan") (BuiltinFn "tan" 1)
+  , Tuple (qIdent "Data.Number" "atan2") (BuiltinFn "atan2" 2)
+  , Tuple (qIdent "Data.Number" "abs") (BuiltinFn "abs" 1)
+  , Tuple (qIdent "Data.Number" "floor") (BuiltinFn "floor" 1)
+  , Tuple (qIdent "Data.Number" "ceil") (BuiltinFn "ceil" 1)
+  , Tuple (qIdent "Data.Number" "pow") (BuiltinFn "pow" 2)
+  , Tuple (qIdent "Data.Number" "exp") (BuiltinFn "exp" 1)
+  , Tuple (qIdent "Data.Number" "log") (BuiltinFn "log" 1)
+
+  -- Data.Int interop
+  , Tuple (qIdent "Data.Int" "toNumber") (BuiltinCast "f32")
+  , Tuple (qIdent "Data.Int" "floor") BuiltinFloorToInt
+  ]
+
+-- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to
+-- | native WGSL vector ops and math intrinsics.
+builtinInlineDirectives :: InlineDirectiveMap
+builtinInlineDirectives =
+  let
+    allKeys = Array.fromFoldable (Map.keys builtinMap) <> Array.fromFoldable (Map.keys builtinConstMap)
+  in
+    Map.fromFoldable (map (\k -> Tuple (EvalExtern k) (Map.singleton InlineRef InlineNever)) allKeys)
+
+-- | Extend PBO's `coreForeignSemantics` with `ordNumberImpl` and `ordBooleanImpl`
+-- | so all `<`, `<=`, `>`, `>=` comparisons lower directly to native WGSL `PrimOp`s.
+wgslForeignSemantics :: Map (Qualified Ident) ForeignEval
+wgslForeignSemantics =
+  Map.union
+    (Map.fromFoldable
+      [ Tuple (qIdent "Data.Ord" "ordNumberImpl") (primOrdImpl OpNumberOrd)
+      , Tuple (qIdent "Data.Ord" "ordBooleanImpl") (primOrdImpl OpBooleanOrd)
+      ]
+    )
+    coreForeignSemantics
+  where
+  primOrdImpl op env _ = case _ of
+    [ ExternApp [ _, _, _, a, b ], ExternPrimOp (OpIsTag (Qualified (Just (ModuleName "Data.Ordering")) (Ident tag))) ] ->
+      case tag of
+        "LT" -> Just $ evalPrimOp env $ Op2 (op OpLt) a b
+        "GT" -> Just $ evalPrimOp env $ Op2 (op OpGt) a b
+        "EQ" -> Just $ evalPrimOp env $ Op2 (op OpEq) a b
+        _ -> Nothing
+    _ -> Nothing

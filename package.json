@@ -1,0 +1,23 @@
+{
+  "name": "purwgsl",
+  "version": "0.1.0",
+  "description": "A super-optimized PureScript-to-WGSL compiler, leveraging WebGPU for portable compute, graphics shaders, and massive GPU parallelism",
+  "type": "module",
+  "bin": {
+    "purwgsl": "bin/purwgsl.js"
+  },
+  "engines": {
+    "node": ">=20",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "build": "spago build && node tools/bundle.mjs",
+    "test": "node tests/run.mjs",
+    "verify:build": "cargo build --release --manifest-path tools/wgpu-verify/Cargo.toml",
+    "demo:build": "node demo/particles/build.mjs",
+    "demo:serve": "node demo/particles/serve.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

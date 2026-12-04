@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const testsDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(testsDir, '..');
+const fixturesDir = path.join(testsDir, 'fixtures');
+const tmpDir = path.join(testsDir, '.tmp');
+const purwgslBin = path.join(repoRoot, 'bin/purwgsl');
+const wgpuVerifyBin = path.join(repoRoot, 'tools/wgpu-verify/target/release/wgpu-verify');
+
+function resolveTastPurs() {
+  if (process.env.PURWGSL_TAST_PURS) return process.env.PURWGSL_TAST_PURS;
+  const localPurs = path.join(os.homedir(), '.local/bin/purs');
+  if (fs.existsSync(localPurs)) return localPurs;
+  return 'purs';
+}
+
+function runChecked(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, { encoding: 'utf8', ...opts });
+  if (res.status !== 0) {
+    throw new Error(
+      `Command failed (${res.status}): ${cmd} ${args.join(' ')}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}`,
+    );
+  }
+  return res.stdout;
+}
+
+fs.mkdirSync(tmpDir, { recursive: true });
+
+const hasWgpuVerify = fs.existsSync(wgpuVerifyBin);
+if (!hasWgpuVerify) {
+  console.log('[test] Note: wgpu-verify binary not built yet; skipping hardware GPU execution.');
+}
+
+// ---------------------------------------------------------------------------
+// 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
+// ---------------------------------------------------------------------------
+console.log('=== [1/4] Validating Particles demo WGSL (compute + render) ===');
+const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
+assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', particlesWgsl]).trim());
+
+  // Also extract and validate the inline RENDER_SHADER from demo/particles/index.html
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/particles/index.html'), 'utf8');
+  const match = html.match(/const RENDER_SHADER = \/\* wgsl \*\/ `([\s\S]*?)`;/);
+  assert.ok(match, 'Could not extract RENDER_SHADER from index.html');
+  const renderWgslPath = path.join(tmpDir, 'render.wgsl');
+  fs.writeFileSync(renderWgslPath, match[1]);
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', renderWgslPath]).trim());
+}
+
+// ---------------------------------------------------------------------------
+// 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
+// ---------------------------------------------------------------------------
+console.log('=== [2/4] Compiling & validating Smoke fixture ===');
+const tastPurs = resolveTastPurs();
+runChecked('spago', ['build'], {
+  cwd: fixturesDir,
+  env: { ...process.env, PATH: `${path.dirname(tastPurs)}:${process.env.PATH ?? ''}` },
+});
+const smokeSources = execFileSync('spago', ['sources'], { cwd: fixturesDir, encoding: 'utf8' })
+  .split(/\r?\n/)
+  .map((l) => l.trim())
+  .filter((l) => l.length > 0 && !l.startsWith('Reading') && !l.startsWith('✓'));
+runChecked(tastPurs, ['compile', '--codegen', 'js,corefn', ...smokeSources], { cwd: fixturesDir });
+
+const smokeOutDir = path.join(tmpDir, 'smoke');
+runChecked(purwgslBin, [
+  '--output',
+  path.join(fixturesDir, 'output'),
+  '--main',
+  'Smoke',
+  '--kernel',
+  'stepSmoke',
+  '--params-name',
+  'CfgParams',
+  '--item-name',
+  'SmokeItem',
+  '--out-dir',
+  smokeOutDir,
+]);
+
+const smokeWgslPath = path.join(smokeOutDir, 'smoke.wgsl');
+const smokeWgsl = fs.readFileSync(smokeWgslPath, 'utf8');
+assert.ok(smokeWgsl.includes('@align(16) @size(16) cfg: SmallCfg'), 'Expected @align(16) @size(16) for 12B uniform nested struct');
+assert.ok(smokeWgsl.includes('loop {'), 'Expected LetRec tail loop lowered to WGSL loop');
+assert.ok(smokeWgsl.includes('continue;'), 'Expected WGSL continue in tail loop');
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', smokeWgslPath]).trim());
+
+  const SmokePS = await import(pathToFileURL(path.join(fixturesDir, 'output/Smoke/index.js')).href);
+  const VecPS = await import(pathToFileURL(path.join(fixturesDir, 'output/Purwgsl.Vec/index.js')).href);
+  const SmokeLayout = await import(pathToFileURL(path.join(smokeOutDir, 'smoke.layout.js')).href);
+
+  const ops = [
+    ['Scale', new SmokePS.Scale(1.75), true],
+    ['Bias', new SmokePS.Bias(0.5, 2.25), false],
+    ['ZeroOp', SmokePS.ZeroOp.value, true],
+  ];
+
+  for (const [label, opAdt, active] of ops) {
+    const params = {
+      cfg: new SmokePS.SmallCfg(0.25, 1.5, -0.4),
+      op: opAdt,
+      iterations: 5,
+      active,
+    };
+    const count = 32;
+    const stride = SmokeLayout.LAYOUT.SmokeItem.stride;
+    const pBytes = new Uint8Array(SmokeLayout.LAYOUT.CfgParams.stride);
+    SmokeLayout.packCfgParams(params, new DataView(pBytes.buffer), 0);
+
+    const itemsIn = new Uint8Array(count * stride);
+    const inView = new DataView(itemsIn.buffer);
+    for (let i = 0; i < count; i++) {
+      SmokeLayout.packSmokeItem(
+        { pos: new VecPS.Vec2(i * 0.1 - 1.0, 0.5 - i * 0.05), value: i * 0.3 - 2.0, count: i },
+        inView,
+        i * stride,
+      );
+    }
+
+    const pFile = path.join(smokeOutDir, `params_${label}.bin`);
+    const inFile = path.join(smokeOutDir, `items_in_${label}.bin`);
+    const outFile = path.join(smokeOutDir, `items_out_${label}.bin`);
+    fs.writeFileSync(pFile, pBytes);
+    fs.writeFileSync(inFile, itemsIn);
+
+    runChecked(wgpuVerifyBin, ['run', smokeWgslPath, '64', String(stride), pFile, inFile, outFile, '1']);
+    const outBytes = fs.readFileSync(outFile);
+    const outView = new DataView(outBytes.buffer, outBytes.byteOffset, outBytes.byteLength);
+
+    let maxDiff = 0;
+    for (let i = 0; i < count; i++) {
+      const init = SmokeLayout.unpackSmokeItem(inView, i * stride);
+      const cpuIn = {
+        pos: new VecPS.Vec2(init.pos.value0, init.pos.value1),
+        value: init.value,
+        count: init.count,
+      };
+      const cpuOut = SmokePS.stepSmoke(params)(cpuIn);
+      const gpuOut = SmokeLayout.unpackSmokeItem(outView, i * stride);
+      assert.equal(gpuOut.count, cpuOut.count, `Int count mismatch for ${label}[${i}]`);
+      maxDiff = Math.max(
+        maxDiff,
+        Math.abs(cpuOut.pos.value0 - gpuOut.pos.value0),
+        Math.abs(cpuOut.pos.value1 - gpuOut.pos.value1),
+        Math.abs(cpuOut.value - gpuOut.value),
+      );
+    }
+    assert.ok(maxDiff < 1e-4, `Smoke CPU/GPU mismatch for ${label}: maxDiff=${maxDiff}`);
+    console.log(`  PASS Smoke [${label}, active=${active}] CPU ≡ GPU (max Δ = ${maxDiff.toExponential(2)})`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
+// ---------------------------------------------------------------------------
+console.log('=== [3/4] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
+const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
+
+// Verify layout round-trip even without GPU
+{
+  const testParams = {
+    force: new ParticlesPS.Vortex(new ParticlesPS.Vec2(0.3, -0.4), 2.5, 0.7),
+    dt: 0.016,
+    damping: 0.992,
+    bounds: new ParticlesPS.Vec2(1.6, 1.0),
+    time: 3.5,
+  };
+  const buf = new Uint8Array(ParticlesLayout.LAYOUT.Params.stride);
+  const view = new DataView(buf.buffer);
+  ParticlesLayout.packParams(testParams, view, 0);
+  const unpacked = ParticlesLayout.unpackParams(view, 0);
+  assert.equal(unpacked.force.tag, 'Vortex');
+  assert.ok(Math.abs(unpacked.dt - 0.016) < 1e-6);
+  assert.ok(Math.abs(unpacked.bounds.value0 - 1.6) < 1e-6);
+}
+
+if (hasWgpuVerify) {
+  const sampleCount = 256;
+  const stride = ParticlesLayout.LAYOUT.Particle.stride;
+  const inBytes = new Uint8Array(sampleCount * stride);
+  const inView = new DataView(inBytes.buffer);
+  let seed = 42 >>> 0;
+  const rand = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < sampleCount; i++) {
+    ParticlesLayout.packParticle(
+      {
+        pos: new ParticlesPS.Vec2((rand() * 2 - 1) * 1.5, (rand() * 2 - 1) * 0.95),
+        vel: new ParticlesPS.Vec2((rand() * 2 - 1) * 1.2, (rand() * 2 - 1) * 1.2),
+        life: rand(),
+        seed: rand() * 6.28,
+      },
+      inView,
+      i * stride,
+    );
+  }
+  const inFile = path.join(tmpDir, 'particles_in.bin');
+  fs.writeFileSync(inFile, inBytes);
+
+  const forces = [
+    ['Vortex', new ParticlesPS.Vortex(new ParticlesPS.Vec2(0.25, -0.15), 2.8, 0.72)],
+    ['Repulsor', new ParticlesPS.Repulsor(new ParticlesPS.Vec2(-0.2, 0.3), 3.6, 0.95)],
+    ['Attractor', new ParticlesPS.Attractor(new ParticlesPS.Vec2(0.1, 0.1), 0.55, 0.035)],
+    ['Gravity', new ParticlesPS.Gravity(0.25, -1.9)],
+  ];
+
+  for (const [name, forceAdt] of forces) {
+    const params = {
+      force: forceAdt,
+      dt: 0.016,
+      damping: 0.992,
+      bounds: new ParticlesPS.Vec2(1.6, 1.0),
+      time: 1.25,
+    };
+    const pBytes = new Uint8Array(ParticlesLayout.LAYOUT.Params.stride);
+    ParticlesLayout.packParams(params, new DataView(pBytes.buffer), 0);
+    const pFile = path.join(tmpDir, `p_${name}.bin`);
+    const outFile = path.join(tmpDir, `out_${name}.bin`);
+    fs.writeFileSync(pFile, pBytes);
+
+    runChecked(wgpuVerifyBin, ['run', particlesWgsl, '64', String(stride), pFile, inFile, outFile, '1']);
+    const outBytes = fs.readFileSync(outFile);
+    const outView = new DataView(outBytes.buffer, outBytes.byteOffset, outBytes.byteLength);
+
+    let maxDiff = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const init = ParticlesLayout.unpackParticle(inView, i * stride);
+      const cpuIn = {
+        pos: new ParticlesPS.Vec2(init.pos.value0, init.pos.value1),
+        vel: new ParticlesPS.Vec2(init.vel.value0, init.vel.value1),
+        life: init.life,
+        seed: init.seed,
+      };
+      const cpuOut = ParticlesPS.stepParticle(params)(cpuIn);
+      const gpuOut = ParticlesLayout.unpackParticle(outView, i * stride);
+      maxDiff = Math.max(
+        maxDiff,
+        Math.abs(cpuOut.pos.value0 - gpuOut.pos.value0),
+        Math.abs(cpuOut.pos.value1 - gpuOut.pos.value1),
+        Math.abs(cpuOut.vel.value0 - gpuOut.vel.value0),
+        Math.abs(cpuOut.vel.value1 - gpuOut.vel.value1),
+        Math.abs(cpuOut.life - gpuOut.life),
+        Math.abs(cpuOut.seed - gpuOut.seed),
+      );
+    }
+    assert.ok(maxDiff < 1e-4, `Particles parity failed for ${name}: maxDiff=${maxDiff}`);
+    console.log(`  PASS Particles [${name}] (${sampleCount} pts) CPU ≡ GPU (max Δ = ${maxDiff.toExponential(2)})`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
+  // ---------------------------------------------------------------------------
+  console.log('=== [4/4] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  const benchCount = 100000;
+  const benchSteps = 10;
+  const benchParams = {
+    force: new ParticlesPS.Vortex(new ParticlesPS.Vec2(0.1, -0.1), 2.8, 0.72),
+    dt: 0.016,
+    damping: 0.992,
+    bounds: new ParticlesPS.Vec2(1.6, 1.0),
+    time: 2.0,
+  };
+  const benchPBytes = new Uint8Array(ParticlesLayout.LAYOUT.Params.stride);
+  ParticlesLayout.packParams(benchParams, new DataView(benchPBytes.buffer), 0);
+  const benchPFile = path.join(tmpDir, 'bench_params.bin');
+  const benchInFile = path.join(tmpDir, 'bench_in.bin');
+  const benchOutFile = path.join(tmpDir, 'bench_out.bin');
+  fs.writeFileSync(benchPFile, benchPBytes);
+
+  const cpuArr = new Array(benchCount);
+  const benchInBytes = new Uint8Array(benchCount * stride);
+  const benchInView = new DataView(benchInBytes.buffer);
+  for (let i = 0; i < benchCount; i++) {
+    const p = {
+      pos: new ParticlesPS.Vec2(((i % 1000) / 500 - 1) * 1.4, (Math.floor(i / 1000) / 50 - 1) * 0.9),
+      vel: new ParticlesPS.Vec2(0.1, -0.1),
+      life: 0.5,
+      seed: (i % 360) * 0.017,
+    };
+    cpuArr[i] = p;
+    ParticlesLayout.packParticle(p, benchInView, i * stride);
+  }
+  fs.writeFileSync(benchInFile, benchInBytes);
+
+  // Warmup + measure CPU
+  const stepFn = ParticlesPS.stepParticle(benchParams);
+  const tCpu0 = performance.now();
+  for (let s = 0; s < benchSteps; s++) {
+    for (let i = 0; i < benchCount; i++) {
+      cpuArr[i] = stepFn(cpuArr[i]);
+    }
+  }
+  const cpuMs = performance.now() - tCpu0;
+
+  // Measure real hardware GPU via wgpu
+  const gpuJson = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'run',
+      particlesWgsl,
+      '64',
+      String(stride),
+      benchPFile,
+      benchInFile,
+      benchOutFile,
+      String(benchSteps),
+    ]).trim(),
+  );
+
+  const speedup = cpuMs / gpuJson.gpuMs;
+  console.log(`  Adapter:     ${gpuJson.adapter} (${gpuJson.backend})`);
+  console.log(`  CPU (JS):    ${cpuMs.toFixed(2)} ms total (${(cpuMs / benchSteps).toFixed(2)} ms/step)`);
+  console.log(`  GPU (WGSL):  ${gpuJson.gpuMs.toFixed(2)} ms total (${(gpuJson.gpuMs / benchSteps).toFixed(2)} ms/step)`);
+  console.log(`  Speedup:     ${speedup.toFixed(1)}x faster on GPU`);
+}
+
+console.log('\nALL PURWGSL TESTS PASSED!');

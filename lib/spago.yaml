@@ -1,0 +1,5 @@
+package:
+  name: purwgsl-lib
+  dependencies:
+    - numbers
+    - prelude

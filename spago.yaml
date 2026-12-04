@@ -1,0 +1,34 @@
+package:
+  name: purwgsl
+  dependencies:
+    - aff
+    - argonaut-codecs
+    - argonaut-core
+    - arrays
+    - bifunctors
+    - console
+    - effect
+    - either
+    - exceptions
+    - foldable-traversable
+    - integers
+    - lists
+    - maybe
+    - newtype
+    - node-buffer
+    - node-fs
+    - node-process
+    - numbers
+    - ordered-collections
+    - parallel
+    - prelude
+    - strings
+    - transformers
+    - tuples
+    - backend-optimizer
+workspace:
+  packageSet:
+    registry: 77.10.1
+  extraPackages:
+    backend-optimizer:
+      path: ../purescript-backend-optimizer

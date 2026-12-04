@@ -1,0 +1,1330 @@
+module Purwgsl.CodeGen
+  ( CompileConfig
+  , CompileOutput
+  , compileToWgsl
+  ) where
+
+import Prelude
+
+import Control.Monad.State (StateT, get, gets, modify_, runStateT)
+import Control.Monad.Trans.Class (lift)
+import Data.Array as Array
+import Data.Array.NonEmpty as NEA
+import Data.Either (Either(..))
+import Data.Foldable (foldl)
+import Data.Map (Map)
+import Data.Map as Map
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Newtype (unwrap)
+import Data.Set (Set)
+import Data.Set as Set
+import Data.String as String
+import Data.String.Pattern (Pattern(..))
+import Data.Traversable (traverse)
+import Data.Tuple (Tuple(..))
+import PureScript.Backend.Optimizer.Convert (BackendModule)
+import PureScript.Backend.Optimizer.CoreFn (ConstructorType(..), ExprType(..), Ident(..), Literal(..), ModuleName(..), Prop(..), Qualified(..))
+import PureScript.Backend.Optimizer.Semantics (NeutralExpr(..))
+import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
+import PureScript.Backend.Optimizer.Syntax as Syn
+import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
+import Purwgsl.Layout (LayoutBundle, computeLayouts, emitLayoutJs)
+import Purwgsl.Printer (printModule)
+import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType)
+import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslType(..), sanitizeIdent, zeroExprForType)
+
+type CompileConfig =
+  { mainModule :: ModuleName
+  , kernel :: Maybe String
+  , workgroupSize :: Int
+  , paramsName :: String
+  , itemName :: String
+  }
+
+type CompileOutput =
+  { wgsl :: String
+  , layoutJs :: String
+  , layoutBundle :: LayoutBundle
+  , wgslModule :: WgslModule
+  }
+
+type FnSig =
+  { wgslName :: String
+  , params :: Array WgslType
+  , ret :: WgslType
+  }
+
+type CGState =
+  { registry :: TypeRegistry
+  , globalExprs :: Map (Qualified Ident) NeutralExpr
+  , globalTypes :: Map (Qualified Ident) ExprType
+  , fnSigs :: Map (Qualified Ident) FnSig
+  , emittedFns :: Array WgslFn
+  , visiting :: Set (Qualified Ident)
+  , usedFnNames :: Set String
+  , nextTemp :: Int
+  , needSafeNorm2 :: Boolean
+  , needSafeNorm3 :: Boolean
+  , mainMod :: ModuleName
+  }
+
+type LocalInfo =
+  { name :: String
+  , ty :: WgslType
+  }
+
+type TailLoopTarget =
+  { fnLevel :: Level
+  , paramVars :: Array String
+  , resultVar :: Maybe String
+  }
+
+type Scope =
+  { locals :: Map Level LocalInfo
+  , usedNames :: Set String
+  , tailLoop :: Maybe TailLoopTarget
+  }
+
+type CG a = StateT CGState (Either String) a
+
+failCG :: forall a. String -> CG a
+failCG msg = lift (Left msg)
+
+freshTemp :: String -> CG String
+freshTemp prefix = do
+  n <- gets _.nextTemp
+  modify_ (\s -> s { nextTemp = n + 1 })
+  pure ("_" <> prefix <> show n)
+
+resolveTypeCG :: ExprType -> CG WgslType
+resolveTypeCG ty = do
+  reg <- gets _.registry
+  case resolveExprType ty reg of
+    Left err -> failCG err
+    Right (Tuple wgslTy reg') -> do
+      modify_ (\s -> s { registry = reg' })
+      pure wgslTy
+
+registerNamedRecordCG :: String -> ExprType -> CG WgslType
+registerNamedRecordCG preferred ty = do
+  reg <- gets _.registry
+  case registerNamedRecord preferred ty reg of
+    Left err -> failCG err
+    Right (Tuple wgslTy reg') -> do
+      modify_ (\s -> s { registry = reg' })
+      pure wgslTy
+
+-- | Compile optimized PBO modules into WGSL source and an aligned JS host
+-- | memory-layout bridge.
+compileToWgsl
+  :: CompileConfig
+  -> Map (Qualified Ident) ExprType
+  -> Array BackendModule
+  -> Either String CompileOutput
+compileToWgsl cfg rawTypes modules = do
+  let
+    initReg = foldl (\r m -> registerDataDecls m.name m.dataDecls r) emptyRegistry modules
+    globalExprs = foldl collectModuleExprs Map.empty modules
+    globalTypes = Map.union (foldl collectExprTypes Map.empty modules) rawTypes
+    initState :: CGState
+    initState =
+      { registry: initReg
+      , globalExprs
+      , globalTypes
+      , fnSigs: Map.empty
+      , emittedFns: []
+      , visiting: Set.empty
+      , usedFnNames: Set.singleton "main"
+      , nextTemp: 0
+      , needSafeNorm2: false
+      , needSafeNorm3: false
+      , mainMod: cfg.mainModule
+      }
+  Tuple result finalState <- runStateT (compileProgram cfg modules) initState
+  let
+    layoutBundle = computeLayouts result.uniformStructs finalState.registry
+    helpers = buildBuiltinHelpers finalState
+    wgslModule :: WgslModule
+    wgslModule =
+      { header:
+          [ "Generated by purwgsl from PureScript module " <> unwrap cfg.mainModule
+          , "Types and memory layouts derived directly from PureScript TAST (tcorefn)."
+          ]
+      , structs: layoutBundle.wgslStructs
+      , bindings: result.bindings
+      , functions: helpers <> finalState.emittedFns <> result.entrypoints
+      }
+    wgsl = printModule wgslModule
+    layoutJs = emitLayoutJs (unwrap cfg.mainModule) result.kernelMeta layoutBundle finalState.registry
+  Right { wgsl, layoutJs, layoutBundle, wgslModule }
+
+collectModuleExprs :: Map (Qualified Ident) NeutralExpr -> BackendModule -> Map (Qualified Ident) NeutralExpr
+collectModuleExprs acc mod =
+  foldl
+    (\m group ->
+      foldl (\m' (Tuple ident expr) -> Map.insert (Qualified (Just mod.name) ident) expr m') m group.bindings
+    )
+    acc
+    mod.bindings
+
+collectExprTypes :: Map (Qualified Ident) ExprType -> BackendModule -> Map (Qualified Ident) ExprType
+collectExprTypes acc mod =
+  foldl
+    (\m group ->
+      foldl
+        (\m' (Tuple ident expr) -> case extractOuterType expr of
+          Just ty -> Map.insert (Qualified (Just mod.name) ident) ty m'
+          Nothing -> m'
+        )
+        m
+        group.bindings
+    )
+    acc
+    mod.bindings
+
+extractOuterType :: NeutralExpr -> Maybe ExprType
+extractOuterType (NeutralExpr syn) = case syn of
+  Typed ty _ -> Just ty
+  _ -> Nothing
+
+buildBuiltinHelpers :: CGState -> Array WgslFn
+buildBuiltinHelpers st =
+  (if st.needSafeNorm2 then [ safeNormFn 2 TVec2 ] else [])
+    <> (if st.needSafeNorm3 then [ safeNormFn 3 TVec3 ] else [])
+  where
+  safeNormFn n vecTy =
+    let
+      fnName = "purwgsl_normalize" <> show n
+      zeroVec = zeroExprForType vecTy
+    in
+      { attrs: []
+      , name: fnName
+      , params: [ { name: "v", ty: vecTy, builtin: Nothing } ]
+      , ret: vecTy
+      , body:
+          [ SLet "len" (Just TF32) (ECall "length" [ EVar "v" ])
+          , SIf (EBinOp "==" (EVar "len") (ELitF32 0.0))
+              [ SReturn (Just zeroVec) ]
+              [ SReturn (Just (EBinOp "/" (EVar "v") (EVar "len"))) ]
+          ]
+      }
+
+type ProgramResult =
+  { bindings :: Array WgslBinding
+  , entrypoints :: Array WgslFn
+  , uniformStructs :: Set String
+  , kernelMeta :: Maybe { paramsStruct :: Maybe String, itemStruct :: Maybe String, workgroupSize :: Int }
+  }
+
+compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
+compileProgram cfg modules = case cfg.kernel of
+  Just kernelName -> do
+    let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
+    -- Pre-register nice struct names for kernel Params & Item records from TAST!
+    st0 <- get
+    case Map.lookup qKernel st0.globalTypes of
+      Just rawSig -> do
+        let sig = extractFuncSignature rawSig
+        case sig.args of
+          [ paramsTy, itemTy ] -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.itemName itemTy
+            pure unit
+          [ paramsTy, _idxTy, itemTy ] -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.itemName itemTy
+            pure unit
+          [ itemTy ] -> do
+            _ <- registerNamedRecordCG cfg.itemName itemTy
+            pure unit
+          _ -> pure unit
+      Nothing -> pure unit
+
+    fnSig <- ensureFunction qKernel
+    buildComputeEntrypoint cfg fnSig
+
+  Nothing -> do
+    -- Library mode: compile all pure non-constructor bindings in mainModule
+    case Array.find (\m -> m.name == cfg.mainModule) modules of
+      Nothing -> failCG ("Main module not found: " <> unwrap cfg.mainModule)
+      Just mainMod -> do
+        let
+          targets = Array.concatMap
+            (\g -> Array.mapMaybe
+              (\(Tuple ident expr) ->
+                if isConstructorExpr expr then Nothing
+                else Just (Qualified (Just mainMod.name) ident)
+              )
+              g.bindings
+            )
+            mainMod.bindings
+        _ <- traverse ensureFunction targets
+        pure
+          { bindings: []
+          , entrypoints: []
+          , uniformStructs: Set.empty
+          , kernelMeta: Nothing
+          }
+
+isConstructorExpr :: NeutralExpr -> Boolean
+isConstructorExpr (NeutralExpr syn) = case syn of
+  Typed _ inner -> isConstructorExpr inner
+  CtorDef _ _ _ _ -> true
+  _ -> false
+
+buildComputeEntrypoint :: CompileConfig -> FnSig -> CG ProgramResult
+buildComputeEntrypoint cfg sig =
+  let
+    wgAttr = "@compute @workgroup_size(" <> show cfg.workgroupSize <> ")"
+    gidParam = { name: "gid", ty: TStruct "vec3<u32>", builtin: Just "global_invocation_id" }
+    guardStmt = SIf
+      (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_items") ]))
+      [ SReturn Nothing ]
+      []
+    idxStmt = SLet "idx" (Just TU32) (EField (EVar "gid") "x")
+  in
+    case sig.params of
+      [ paramsTy, itemTy ] | itemTy == sig.ret -> do
+        let
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_items", ty: TArray itemTy Nothing }
+            ]
+          entryFn =
+            { attrs: [ wgAttr ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , body:
+                [ guardStmt
+                , idxStmt
+                , SAssign
+                    (EIndex (EVar "buf_items") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", EIndex (EVar "buf_items") (EVar "idx") ])
+                ]
+            }
+          kernelMeta = Just
+            { paramsStruct: structNameOf paramsTy
+            , itemStruct: structNameOf itemTy
+            , workgroupSize: cfg.workgroupSize
+            }
+        pure { bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, kernelMeta }
+
+      [ paramsTy, TI32, itemTy ] | itemTy == sig.ret -> do
+        let
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_items", ty: TArray itemTy Nothing }
+            ]
+          entryFn =
+            { attrs: [ wgAttr ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , body:
+                [ guardStmt
+                , idxStmt
+                , SAssign
+                    (EIndex (EVar "buf_items") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", ECall "i32" [ EVar "idx" ], EIndex (EVar "buf_items") (EVar "idx") ])
+                ]
+            }
+          kernelMeta = Just
+            { paramsStruct: structNameOf paramsTy
+            , itemStruct: structNameOf itemTy
+            , workgroupSize: cfg.workgroupSize
+            }
+        pure { bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, kernelMeta }
+
+      [ itemTy ] | itemTy == sig.ret -> do
+        let
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageReadWrite, name: "buf_items", ty: TArray itemTy Nothing }
+            ]
+          entryFn =
+            { attrs: [ wgAttr ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , body:
+                [ guardStmt
+                , idxStmt
+                , SAssign
+                    (EIndex (EVar "buf_items") (EVar "idx"))
+                    (ECall sig.wgslName [ EIndex (EVar "buf_items") (EVar "idx") ])
+                ]
+            }
+          kernelMeta = Just
+            { paramsStruct: Nothing
+            , itemStruct: structNameOf itemTy
+            , workgroupSize: cfg.workgroupSize
+            }
+        pure { bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, kernelMeta }
+
+      _ ->
+        failCG
+          ( "Kernel '" <> sig.wgslName
+              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, or `Params -> Int -> Item -> Item` (with matching input/output item type)."
+          )
+
+structNameOf :: WgslType -> Maybe String
+structNameOf = case _ of
+  TStruct n -> Just n
+  _ -> Nothing
+
+-- | Ensure a top-level PureScript binding is compiled into a WGSL function.
+ensureFunction :: Qualified Ident -> CG FnSig
+ensureFunction qIdent = do
+  st <- get
+  case Map.lookup qIdent st.fnSigs of
+    Just sig -> pure sig
+    Nothing -> do
+      when (Set.member qIdent st.visiting) $
+        failCG ("Direct recursion is forbidden in WGSL (function " <> showQual qIdent <> "). Use a local tail-recursive loop instead.")
+      expr <- case Map.lookup qIdent st.globalExprs of
+        Just e -> pure e
+        Nothing -> failCG ("Unresolved PureScript binding in WGSL codegen: " <> showQual qIdent)
+      let
+        peeled = peelLambdas expr
+        rawType = case Map.lookup qIdent st.globalTypes of
+          Just t -> Just t
+          Nothing -> peeled.outerType
+      rawSig <- case rawType of
+        Just t -> pure (extractFuncSignature t)
+        Nothing -> failCG ("Missing TAST type annotation for binding: " <> showQual qIdent)
+      let
+        paramCount = Array.length peeled.params
+        -- If the function's TAST signature has more args than syntactic params
+        -- (eta-reduced), we only take up to paramCount; if fewer, error.
+        argExprTypes = Array.take paramCount rawSig.args
+        retExprType =
+          if Array.length rawSig.args > paramCount then
+            Func (Array.drop paramCount rawSig.args) rawSig.ret
+          else rawSig.ret
+      when (Array.length argExprTypes /= paramCount) $
+        failCG ("Arity mismatch between TAST type and lambda parameters for " <> showQual qIdent)
+
+      paramWgslTypes <- traverse resolveTypeCG argExprTypes
+      retWgslType <- resolveTypeCG retExprType
+
+      wgslName <- allocateFnName qIdent
+      let sig = { wgslName, params: paramWgslTypes, ret: retWgslType }
+      modify_ (\s -> s { visiting = Set.insert qIdent s.visiting, fnSigs = Map.insert qIdent sig s.fnSigs })
+
+      let
+        initScopeAndParams = foldl
+          (\acc (Tuple (Tuple mbIdent lvl) ty) ->
+            let
+              rawBase = case mbIdent of
+                Just (Ident n) -> sanitizeIdent n
+                Nothing -> "arg"
+              uniqueName = freshLocalName rawBase acc.scope.usedNames
+              param = { name: uniqueName, ty, builtin: Nothing }
+              scope' = acc.scope
+                { locals = Map.insert lvl { name: uniqueName, ty } acc.scope.locals
+                , usedNames = Set.insert uniqueName acc.scope.usedNames
+                }
+            in
+              { scope: scope', params: Array.snoc acc.params param }
+          )
+          { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [] }
+          (Array.zip peeled.params paramWgslTypes)
+
+      bodyStmts <- lowerReturn initScopeAndParams.scope (Just retWgslType) peeled.body
+
+      let
+        fn :: WgslFn
+        fn =
+          { attrs: []
+          , name: wgslName
+          , params: initScopeAndParams.params
+          , ret: retWgslType
+          , body: bodyStmts
+          }
+      modify_ (\s -> s
+        { visiting = Set.delete qIdent s.visiting
+        , emittedFns = Array.snoc s.emittedFns fn
+        })
+      pure sig
+
+allocateFnName :: Qualified Ident -> CG String
+allocateFnName (Qualified mbMod (Ident ident)) = do
+  st <- get
+  let
+    raw = case mbMod of
+      Just m | m == st.mainMod -> sanitizeIdent ident
+      Just (ModuleName m) ->
+        let shortMod = fromMaybe m (Array.last (String.split (Pattern ".") m))
+        in sanitizeIdent (shortMod <> "_" <> ident)
+      Nothing -> sanitizeIdent ident
+    chosen = ensureFreshFn raw st.usedFnNames
+  modify_ (\s -> s { usedFnNames = Set.insert chosen s.usedFnNames })
+  pure chosen
+  where
+  ensureFreshFn base used =
+    if not (Set.member base used) then base
+    else go 2
+    where
+    go n =
+      let cand = base <> "_" <> show n
+      in if not (Set.member cand used) then cand else go (n + 1)
+
+freshLocalName :: String -> Set String -> String
+freshLocalName base used =
+  if not (Set.member base used) then base
+  else go 1
+  where
+  go n =
+    let cand = base <> "_" <> show n
+    in if not (Set.member cand used) then cand else go (n + 1)
+
+peelLambdas :: NeutralExpr -> { params :: Array (Tuple (Maybe Ident) Level), body :: NeutralExpr, outerType :: Maybe ExprType }
+peelLambdas = go [] Nothing
+  where
+  go acc firstTy (NeutralExpr syn) = case syn of
+    Typed ty inner ->
+      let nextTy = case firstTy of
+            Nothing -> Just ty
+            Just _ -> firstTy
+      in go acc nextTy inner
+    Abs ps inner -> go (acc <> NEA.toArray ps) firstTy inner
+    UncurriedAbs ps inner -> go (acc <> ps) firstTy inner
+    _ -> { params: acc, body: NeutralExpr syn, outerType: firstTy }
+
+-- | Lower an expression in tail (return) position.
+lowerReturn :: Scope -> Maybe WgslType -> NeutralExpr -> CG (Array WgslStmt)
+lowerReturn scope expectedTy expr = case expr of
+  NeutralExpr (Typed ty inner) -> do
+    wTy <- resolveTypeCG ty
+    lowerReturn scope (Just wTy) inner
+
+  NeutralExpr (Syn.TypeApp inner _) ->
+    lowerReturn scope expectedTy inner
+
+  NeutralExpr (Let mbIdent lvl valExpr bodyExpr) ->
+    lowerLet scope mbIdent lvl valExpr \scope' -> lowerReturn scope' expectedTy bodyExpr
+
+  NeutralExpr (Branch branches fallback) ->
+    lowerBranch scope expectedTy branches fallback (\sc ty e -> lowerReturn sc ty e)
+
+  NeutralExpr (LetRec baseLvl bindings bodyExpr) ->
+    lowerLetRec scope expectedTy Nothing baseLvl bindings bodyExpr
+
+  NeutralExpr (App fn args) ->
+    case checkTailLoopCall scope fn (NEA.toArray args) of
+      Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
+      Nothing -> lowerExprReturn scope expectedTy expr
+
+  NeutralExpr (UncurriedApp fn args) ->
+    case checkTailLoopCall scope fn args of
+      Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
+      Nothing -> lowerExprReturn scope expectedTy expr
+
+  _ -> lowerExprReturn scope expectedTy expr
+
+lowerExprReturn :: Scope -> Maybe WgslType -> NeutralExpr -> CG (Array WgslStmt)
+lowerExprReturn scope expectedTy expr = do
+  { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+  pure (Array.snoc stmts (SReturn (Just wgslExpr)))
+
+-- | Lower an expression whose result should be assigned to `targetVar`.
+lowerAssign :: Scope -> Maybe WgslType -> String -> NeutralExpr -> CG (Array WgslStmt)
+lowerAssign scope expectedTy targetVar expr = case expr of
+  NeutralExpr (Typed ty inner) -> do
+    wTy <- resolveTypeCG ty
+    lowerAssign scope (Just wTy) targetVar inner
+
+  NeutralExpr (Syn.TypeApp inner _) ->
+    lowerAssign scope expectedTy targetVar inner
+
+  NeutralExpr (Let mbIdent lvl valExpr bodyExpr) ->
+    lowerLet scope mbIdent lvl valExpr \scope' -> lowerAssign scope' expectedTy targetVar bodyExpr
+
+  NeutralExpr (Branch branches fallback) ->
+    lowerBranch scope expectedTy branches fallback (\sc ty e -> lowerAssign sc ty targetVar e)
+
+  NeutralExpr (LetRec baseLvl bindings bodyExpr) ->
+    lowerLetRec scope expectedTy (Just targetVar) baseLvl bindings bodyExpr
+
+  NeutralExpr (App fn args) ->
+    case checkTailLoopCall scope fn (NEA.toArray args) of
+      Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
+      Nothing -> do
+        { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+        pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
+
+  NeutralExpr (UncurriedApp fn args) ->
+    case checkTailLoopCall scope fn args of
+      Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
+      Nothing -> do
+        { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+        pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
+
+  _ -> do
+    { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+    pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
+
+lowerLet
+  :: Scope
+  -> Maybe Ident
+  -> Level
+  -> NeutralExpr
+  -> (Scope -> CG (Array WgslStmt))
+  -> CG (Array WgslStmt)
+lowerLet scope mbIdent lvl valExpr cont = do
+  let
+    rawBase = case mbIdent of
+      Just (Ident n) -> sanitizeIdent n
+      Nothing -> "tmp"
+    varName = freshLocalName rawBase scope.usedNames
+  if needsStatements valExpr then do
+    valTy <- inferExprWgslType scope valExpr
+    assignStmts <- lowerAssign scope (Just valTy) varName valExpr
+    let
+      scope' = scope
+        { locals = Map.insert lvl { name: varName, ty: valTy } scope.locals
+        , usedNames = Set.insert varName scope.usedNames
+        }
+    restStmts <- cont scope'
+    pure ([ SVar varName (Just valTy) Nothing ] <> assignStmts <> restStmts)
+  else do
+    { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
+    let
+      scope' = scope
+        { locals = Map.insert lvl { name: varName, ty: valTy } scope.locals
+        , usedNames = Set.insert varName scope.usedNames
+        }
+    restStmts <- cont scope'
+    pure (preStmts <> [ SLet varName (Just valTy) wgslVal ] <> restStmts)
+
+needsStatements :: NeutralExpr -> Boolean
+needsStatements (NeutralExpr syn) = case syn of
+  Typed _ inner -> needsStatements inner
+  Syn.TypeApp inner _ -> needsStatements inner
+  Branch _ _ -> true
+  Let _ _ _ _ -> true
+  LetRec _ _ _ -> true
+  _ -> false
+
+-- | Lower a multi-branch `Branch` into WGSL `if / else if / else`.
+-- | If the fallback is `Fail` or `PrimUndefined` (exhaustive ADT match from PBO),
+-- | the last branch becomes the unconditional `else` so WGSL sees definite return.
+lowerBranch
+  :: Scope
+  -> Maybe WgslType
+  -> NEA.NonEmptyArray (Pair NeutralExpr)
+  -> NeutralExpr
+  -> (Scope -> Maybe WgslType -> NeutralExpr -> CG (Array WgslStmt))
+  -> CG (Array WgslStmt)
+lowerBranch scope expectedTy branches fallback lowerBody =
+  let
+    branchArr = NEA.toArray branches
+  in
+    if isUnreachableExpr fallback then
+      case Array.unsnoc branchArr of
+        Nothing -> failCG "Empty branch in WGSL codegen"
+        Just { init, last: Pair _ lastBody } ->
+          lowerChain init lastBody
+    else
+      lowerChain branchArr fallback
+  where
+  lowerChain pairs finalElse = case Array.uncons pairs of
+    Nothing -> lowerBody scope expectedTy finalElse
+    Just { head: Pair condExpr thenExpr, tail: rest } -> do
+      { stmts: condStmts, expr: condWgsl } <- lowerExpr scope (Just TBool) condExpr
+      thenStmts <- lowerBody scope expectedTy thenExpr
+      elseStmts <- lowerChain rest finalElse
+      pure (condStmts <> [ SIf condWgsl thenStmts elseStmts ])
+
+isUnreachableExpr :: NeutralExpr -> Boolean
+isUnreachableExpr (NeutralExpr syn) = case syn of
+  Typed _ inner -> isUnreachableExpr inner
+  Fail _ -> true
+  PrimUndefined -> true
+  _ -> false
+
+-- | Lower a single self-tail-recursive `LetRec` (`let go a b = ... in go x y`)
+-- | into a WGSL `loop { ... }` with mutable state variables.
+lowerLetRec
+  :: Scope
+  -> Maybe WgslType
+  -> Maybe String
+  -> Level
+  -> NEA.NonEmptyArray (Tuple Ident NeutralExpr)
+  -> NeutralExpr
+  -> CG (Array WgslStmt)
+lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
+  case NEA.toArray bindings of
+    [ Tuple _ fnExpr ] -> do
+      let peeled = peelLambdas fnExpr
+      case unwrapAppToLevel baseLvl bodyExpr of
+        Nothing ->
+          failCG "Only direct self-tail-recursive local loops (`let go ... in go ...`) are supported in WGSL."
+        Just initArgExprs -> do
+          when (Array.length initArgExprs /= Array.length peeled.params) $
+            failCG "Loop argument count mismatch in LetRec."
+          initLowered <- traverse (lowerExpr scope Nothing) initArgExprs
+          let
+            preStmts = Array.concatMap _.stmts initLowered
+            setup = foldl
+              (\acc (Tuple (Tuple mbIdent lvl) lowered) ->
+                let
+                  base = case mbIdent of
+                    Just (Ident n) -> sanitizeIdent n
+                    Nothing -> "loop_v"
+                  vName = freshLocalName base acc.scope.usedNames
+                  scope' = acc.scope
+                    { locals = Map.insert lvl { name: vName, ty: lowered.ty } acc.scope.locals
+                    , usedNames = Set.insert vName acc.scope.usedNames
+                    }
+                  decl = SVar vName (Just lowered.ty) (Just lowered.expr)
+                in
+                  { scope: scope', vars: Array.snoc acc.vars vName, decls: Array.snoc acc.decls decl }
+              )
+              { scope, vars: [], decls: [] }
+              (Array.zip peeled.params initLowered)
+            loopScope = setup.scope
+              { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: mbTargetVar } }
+          case mbTargetVar of
+            Nothing -> do
+              resTy <- case expectedTy of
+                Just t -> pure t
+                Nothing -> inferExprWgslType loopScope peeled.body
+              resVar <- freshTemp "res"
+              let loopScope' = loopScope { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: Just resVar } }
+              stmts <- lowerAssign loopScope' (Just resTy) resVar peeled.body
+              pure
+                ( preStmts
+                    <> setup.decls
+                    <> [ SVar resVar (Just resTy) Nothing
+                       , SLoop (appendBreakToLeaves stmts)
+                       , SReturn (Just (EVar resVar))
+                       ]
+                )
+            Just tv -> do
+              stmts <- lowerAssign loopScope expectedTy tv peeled.body
+              pure (preStmts <> setup.decls <> [ SLoop (appendBreakToLeaves stmts) ])
+    _ ->
+      failCG "Mutually recursive LetRec blocks are not supported in WGSL."
+
+appendBreakToLeaves :: Array WgslStmt -> Array WgslStmt
+appendBreakToLeaves stmts = case Array.unsnoc stmts of
+  Nothing -> [ SBreak ]
+  Just { init, last } -> case last of
+    SContinue -> stmts
+    SReturn _ -> stmts
+    SBreak -> stmts
+    SIf c t e -> Array.snoc init (SIf c (appendBreakToLeaves t) (appendBreakToLeaves e))
+    _ -> Array.snoc stmts SBreak
+
+unwrapAppToLevel :: Level -> NeutralExpr -> Maybe (Array NeutralExpr)
+unwrapAppToLevel targetLvl expr =
+  let Tuple headExpr args = collectAppSpine expr
+  in case stripTypeExpr headExpr of
+    NeutralExpr (Local _ lvl) | lvl == targetLvl -> Just args
+    _ -> Nothing
+
+checkTailLoopCall :: Scope -> NeutralExpr -> Array NeutralExpr -> Maybe (Tuple TailLoopTarget (Array NeutralExpr))
+checkTailLoopCall scope fn args = do
+  target <- scope.tailLoop
+  let Tuple headExpr extraArgs = collectAppSpine fn
+  case stripTypeExpr headExpr of
+    NeutralExpr (Local _ lvl) | lvl == target.fnLevel ->
+      Just (Tuple target (extraArgs <> args))
+    _ -> Nothing
+
+lowerTailContinue :: Scope -> TailLoopTarget -> Array NeutralExpr -> CG (Array WgslStmt)
+lowerTailContinue scope target argExprs = do
+  lowered <- traverse (lowerExpr scope Nothing) argExprs
+  let preStmts = Array.concatMap _.stmts lowered
+  -- Stage next values into temporaries first so simultaneous updates (e.g. swap a b) are safe
+  temps <- traverse
+    (\l -> do
+      t <- freshTemp "next"
+      pure { name: t, ty: l.ty, expr: l.expr }
+    )
+    lowered
+  let
+    stageStmts = map (\t -> SLet t.name (Just t.ty) t.expr) temps
+    assignStmts = Array.zipWith (\v t -> SAssign (EVar v) (EVar t.name)) target.paramVars temps
+  pure (preStmts <> stageStmts <> assignStmts <> [ SContinue ])
+
+type LoweredExpr =
+  { stmts :: Array WgslStmt
+  , expr :: WgslExpr
+  , ty :: WgslType
+  }
+
+-- | Lower an expression to a WGSL expression + any hoisted prelude statements + its type.
+lowerExpr :: Scope -> Maybe WgslType -> NeutralExpr -> CG LoweredExpr
+lowerExpr scope expectedTy expr = case expr of
+  NeutralExpr (Typed ty inner) -> do
+    wTy <- resolveTypeCG ty
+    lowerExpr scope (Just wTy) inner
+
+  NeutralExpr (Syn.TypeApp inner _) ->
+    lowerExpr scope expectedTy inner
+
+  NeutralExpr (Lit lit) -> lowerLit scope expectedTy lit
+
+  NeutralExpr (Local _ lvl) ->
+    case Map.lookup lvl scope.locals of
+      Just info -> pure { stmts: [], expr: EVar info.name, ty: info.ty }
+      Nothing -> failCG ("Unbound local variable at level " <> show (unwrap lvl))
+
+  NeutralExpr (Var qIdent) -> lowerVar qIdent expectedTy
+
+  NeutralExpr (App _ _) -> lowerApp scope expectedTy expr
+  NeutralExpr (UncurriedApp _ _) -> lowerApp scope expectedTy expr
+
+  NeutralExpr (CtorSaturated qIdent ctorType _ (Ident ctorName) fieldPairs) ->
+    lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs
+
+  NeutralExpr (Accessor target acc) ->
+    lowerAccessor scope expectedTy target acc
+
+  NeutralExpr (Update target props) ->
+    lowerUpdate scope expectedTy target props
+
+  NeutralExpr (PrimOp op) ->
+    lowerPrimOp scope expectedTy op
+
+  -- Statement-producing expressions hoisted into a fresh temporary
+  NeutralExpr (Let _ _ _ _) -> hoistToTemp scope expectedTy expr
+  NeutralExpr (Branch _ _) -> hoistToTemp scope expectedTy expr
+  NeutralExpr (LetRec _ _ _) -> hoistToTemp scope expectedTy expr
+
+  NeutralExpr (Abs _ _) ->
+    failCG "Higher-order closures cannot be materialized as runtime WGSL values."
+  NeutralExpr (UncurriedAbs _ _) ->
+    failCG "Higher-order closures cannot be materialized as runtime WGSL values."
+  NeutralExpr (CtorDef _ _ _ _) ->
+    failCG "Unapplied ADT constructor value cannot be materialized in WGSL."
+  NeutralExpr (EffectBind _ _ _ _) ->
+    failCG "Effectful computations cannot run inside pure WGSL shaders."
+  NeutralExpr (EffectPure _) ->
+    failCG "Effectful computations cannot run inside pure WGSL shaders."
+  NeutralExpr (EffectDefer _) ->
+    failCG "Effectful computations cannot run inside pure WGSL shaders."
+  NeutralExpr (UncurriedEffectApp _ _) ->
+    failCG "Effectful calls cannot run inside pure WGSL shaders."
+  NeutralExpr (UncurriedEffectAbs _ _) ->
+    failCG "Effectful closures cannot run inside pure WGSL shaders."
+  NeutralExpr (PrimEffect _) ->
+    failCG "Mutable Effect refs cannot run inside pure WGSL shaders."
+  NeutralExpr (Fail msg) ->
+    failCG ("Reached partial/Fail expression in WGSL codegen: " <> msg)
+  NeutralExpr PrimUndefined ->
+    case expectedTy of
+      Just ty -> pure { stmts: [], expr: zeroExprForType ty, ty }
+      Nothing -> pure { stmts: [], expr: ELitU32 0, ty: TU32 }
+
+hoistToTemp :: Scope -> Maybe WgslType -> NeutralExpr -> CG LoweredExpr
+hoistToTemp scope expectedTy expr = do
+  ty <- case expectedTy of
+    Just t -> pure t
+    Nothing -> inferExprWgslType scope expr
+  tmp <- freshTemp "val"
+  stmts <- lowerAssign scope (Just ty) tmp expr
+  pure { stmts: [ SVar tmp (Just ty) Nothing ] <> stmts, expr: EVar tmp, ty }
+
+lowerLit :: Scope -> Maybe WgslType -> Literal NeutralExpr -> CG LoweredExpr
+lowerLit scope expectedTy = case _ of
+  LitNumber n -> pure { stmts: [], expr: ELitF32 n, ty: TF32 }
+  LitInt i -> pure { stmts: [], expr: ELitI32 i, ty: TI32 }
+  LitBoolean b -> pure { stmts: [], expr: ELitBool b, ty: TBool }
+  LitString s -> failCG ("String literal '" <> s <> "' is not supported in WGSL.")
+  LitChar c -> failCG ("Char literal '" <> show c <> "' is not supported in WGSL.")
+  LitArray _ -> failCG "Dynamic array literals are not yet supported in WGSL expressions."
+  LitRecord props -> lowerLitRecord scope expectedTy props
+
+lowerLitRecord :: Scope -> Maybe WgslType -> Array (Prop NeutralExpr) -> CG LoweredExpr
+lowerLitRecord scope expectedTy props = do
+  -- Evaluate all fields first
+  evaluated <- traverse
+    (\(Prop key valExpr) -> do
+      res <- lowerExpr scope Nothing valExpr
+      pure (Tuple key res)
+    )
+    props
+  let
+    preStmts = Array.concatMap (\(Tuple _ r) -> r.stmts) evaluated
+    fieldMap = Map.fromFoldable (map (\(Tuple k r) -> Tuple k r) evaluated)
+  -- Resolve target struct (prefer expectedTy so exact struct name & field order match!)
+  structInfo <- case expectedTy of
+    Just (TStruct sName) -> do
+      reg <- gets _.registry
+      case lookupStruct sName reg of
+        Just info -> pure info
+        Nothing -> failCG ("Unknown record struct: " <> sName)
+    _ -> do
+      reg <- gets _.registry
+      let fieldTypes = map (\(Tuple k r) -> Tuple k r.ty) evaluated
+      case lookupRecordByFields fieldTypes reg of
+        Just info -> pure info
+        Nothing -> do
+          -- Register anonymous record struct on demand from evaluated field types
+          let rowFields = map (\(Tuple k r) -> Tuple k (wgslToApproxExprType r.ty)) evaluated
+          wTy <- resolveTypeCG (Record (Row rowFields Nothing))
+          case wTy of
+            TStruct sName -> do
+              reg' <- gets _.registry
+              case lookupStruct sName reg' of
+                Just info -> pure info
+                Nothing -> failCG ("Failed to register record struct: " <> sName)
+            _ -> failCG "Expected struct type for record literal."
+
+  case structInfo.kind of
+    RecordStruct structFields -> do
+      orderedArgs <- traverse
+        (\sf -> case Map.lookup sf.psName fieldMap of
+          Just r -> pure (encodeStructField sf r.expr)
+          Nothing -> failCG ("Missing field '" <> sf.psName <> "' when constructing WGSL struct " <> structInfo.name)
+        )
+        structFields
+      pure { stmts: preStmts, expr: ECall structInfo.name orderedArgs, ty: TStruct structInfo.name }
+    _ ->
+      failCG ("Expected RecordStruct for record literal, got: " <> structInfo.name)
+
+-- Temporary fallback only if a LitRecord had no TAST Typed annotation
+wgslToApproxExprType :: WgslType -> ExprType
+wgslToApproxExprType = case _ of
+  TF32 -> Number
+  TI32 -> Int
+  TU32 -> Unit
+  TBool -> Boolean
+  TVec2 -> ADT "Purwgsl.Vec.Vec2" [ "Purwgsl", "Vec", "Vec2" ] []
+  TVec3 -> ADT "Purwgsl.Vec.Vec3" [ "Purwgsl", "Vec", "Vec3" ] []
+  TVec4 -> ADT "Purwgsl.Vec.Vec4" [ "Purwgsl", "Vec", "Vec4" ] []
+  _ -> Number
+
+encodeStructField :: StructFieldInfo -> WgslExpr -> WgslExpr
+encodeStructField sf e =
+  if sf.isBoolAsU32 then ECall "select" [ ELitU32 0, ELitU32 1, e ]
+  else e
+
+decodeStructField :: StructFieldInfo -> WgslExpr -> { expr :: WgslExpr, ty :: WgslType }
+decodeStructField sf e =
+  if sf.isBoolAsU32 then { expr: EBinOp "!=" e (ELitU32 0), ty: TBool }
+  else { expr: e, ty: sf.ty }
+
+lowerVar :: Qualified Ident -> Maybe WgslType -> CG LoweredExpr
+lowerVar qIdent expectedTy =
+  case lookupBuiltinConst qIdent of
+    Just constExpr -> pure { stmts: [], expr: constExpr, ty: TF32 }
+    Nothing -> do
+      -- Check if it's a nullary ADT constructor (e.g., `Nothing`, `Red`)
+      reg <- gets _.registry
+      let ctorFqn = qualToFqn qIdent
+      case lookupSumCtor ctorFqn reg of
+        Just { structInfo, ctorIndex } ->
+          constructSumCtor structInfo ctorIndex []
+        Nothing -> do
+          -- Also check if expectedTy is a SumAdtStruct whose constructor matches Ident
+          let Ident ctorName = unwrapQualIdent qIdent
+          case expectedTy of
+            Just (TStruct sName) -> case lookupStruct sName reg of
+              Just info@( { kind: SumAdtStruct s } ) ->
+                case Array.find (\c -> c.name == ctorName) s.constructors of
+                  Just c -> constructSumCtor info c.tag []
+                  Nothing -> callZeroArgFn qIdent
+              _ -> callZeroArgFn qIdent
+            _ -> callZeroArgFn qIdent
+
+callZeroArgFn :: Qualified Ident -> CG LoweredExpr
+callZeroArgFn qIdent = do
+  sig <- ensureFunction qIdent
+  if Array.null sig.params then
+    pure { stmts: [], expr: ECall sig.wgslName [], ty: sig.ret }
+  else
+    failCG ("Function '" <> showQual qIdent <> "' used as a first-class value without arguments (unsupported in WGSL).")
+
+lowerApp :: Scope -> Maybe WgslType -> NeutralExpr -> CG LoweredExpr
+lowerApp scope _ expr = do
+  let Tuple headExpr argExprs = collectAppSpine expr
+  case stripTypeExpr headExpr of
+    NeutralExpr (Var qIdent) ->
+      case lookupBuiltin qIdent of
+        Just lowering -> lowerBuiltinCall scope lowering argExprs
+        Nothing -> do
+          -- Check if callee is an ADT constructor call
+          reg <- gets _.registry
+          let ctorFqn = qualToFqn qIdent
+          case lookupSumCtor ctorFqn reg of
+            Just { structInfo, ctorIndex } -> do
+              loweredArgs <- traverse (lowerExpr scope Nothing) argExprs
+              let preStmts = Array.concatMap _.stmts loweredArgs
+              res <- constructSumCtor structInfo ctorIndex (map _.expr loweredArgs)
+              pure (res { stmts = preStmts <> res.stmts })
+            Nothing -> do
+              sig <- ensureFunction qIdent
+              when (Array.length argExprs /= Array.length sig.params) $
+                failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show (Array.length sig.params) <> " args, got " <> show (Array.length argExprs) <> ") is not supported in WGSL.")
+              loweredArgs <- traverse
+                (\(Tuple a pTy) -> lowerExpr scope (Just pTy) a)
+                (Array.zip argExprs sig.params)
+              let preStmts = Array.concatMap _.stmts loweredArgs
+              pure { stmts: preStmts, expr: ECall sig.wgslName (map _.expr loweredArgs), ty: sig.ret }
+    _ ->
+      failCG ("Unsupported indirect/closure function call in WGSL (callee is not a static function).")
+
+lowerBuiltinCall :: Scope -> BuiltinLowering -> Array NeutralExpr -> CG LoweredExpr
+lowerBuiltinCall scope lowering argExprs = do
+  lowered <- traverse (lowerExpr scope Nothing) argExprs
+  let
+    preStmts = Array.concatMap _.stmts lowered
+    es = map _.expr lowered
+    ts = map _.ty lowered
+  case lowering of
+    BuiltinFn wgslFn arity -> do
+      when (Array.length es /= arity) $
+        failCG ("WGSL builtin '" <> wgslFn <> "' expected " <> show arity <> " arguments, got " <> show (Array.length es))
+      let
+        retTy = case wgslFn of
+          "vec2<f32>" -> TVec2
+          "vec3<f32>" -> TVec3
+          "vec4<f32>" -> TVec4
+          "dot" -> TF32
+          "length" -> TF32
+          "cross" -> TVec3
+          _ -> fromMaybe TF32 (Array.head ts)
+      pure { stmts: preStmts, expr: ECall wgslFn es, ty: retTy }
+
+    BuiltinBinOp op -> case es, ts of
+      [ a, b ], [ t1, _ ] -> pure { stmts: preStmts, expr: EBinOp op a b, ty: t1 }
+      _, _ -> failCG ("WGSL binary op '" <> op <> "' expected 2 arguments.")
+
+    BuiltinScale -> case es, ts of
+      [ s, v ], [ _, vTy ] -> pure { stmts: preStmts, expr: EBinOp "*" v s, ty: vTy }
+      _, _ -> failCG "WGSL scale expected 2 arguments (scalar, vector)."
+
+    BuiltinField field -> case es of
+      [ v ] -> pure { stmts: preStmts, expr: EField v field, ty: TF32 }
+      _ -> failCG ("WGSL field accessor '." <> field <> "' expected 1 argument.")
+
+    BuiltinSafeNormalize n -> case es of
+      [ v ] -> do
+        if n == 2 then do
+          modify_ (\s -> s { needSafeNorm2 = true })
+          pure { stmts: preStmts, expr: ECall "purwgsl_normalize2" [ v ], ty: TVec2 }
+        else do
+          modify_ (\s -> s { needSafeNorm3 = true })
+          pure { stmts: preStmts, expr: ECall "purwgsl_normalize3" [ v ], ty: TVec3 }
+      _ -> failCG "WGSL normalize expected 1 argument."
+
+    BuiltinCast target -> case es of
+      [ x ] ->
+        let retTy = if target == "f32" then TF32 else if target == "i32" then TI32 else TU32
+        in pure { stmts: preStmts, expr: ECall target [ x ], ty: retTy }
+      _ -> failCG ("WGSL cast '" <> target <> "' expected 1 argument.")
+
+    BuiltinFloorToInt -> case es of
+      [ x ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "floor" [ x ] ], ty: TI32 }
+      _ -> failCG "WGSL Data.Int.floor expected 1 argument."
+
+lowerCtorSaturated
+  :: Scope
+  -> Maybe WgslType
+  -> Qualified Ident
+  -> ConstructorType
+  -> String
+  -> Array (Tuple String NeutralExpr)
+  -> CG LoweredExpr
+lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
+  lowered <- traverse (\(Tuple _ e) -> lowerExpr scope Nothing e) fieldPairs
+  let
+    preStmts = Array.concatMap _.stmts lowered
+    argExprs = map _.expr lowered
+    fqn = qualToFqn qIdent
+  case fqn of
+    "Purwgsl.Vec.Vec2" -> pure { stmts: preStmts, expr: ECall "vec2<f32>" argExprs, ty: TVec2 }
+    "Purwgsl.Vec.Vec3" -> pure { stmts: preStmts, expr: ECall "vec3<f32>" argExprs, ty: TVec3 }
+    "Purwgsl.Vec.Vec4" -> pure { stmts: preStmts, expr: ECall "vec4<f32>" argExprs, ty: TVec4 }
+    _ -> do
+      reg <- gets _.registry
+      case expectedTy of
+        Just (TStruct sName) -> case lookupStruct sName reg of
+          Just info -> constructAdtFromInfo preStmts info ctorName argExprs
+          Nothing -> failCG ("Unknown ADT struct in CtorSaturated: " <> sName)
+        _ -> case ctorType of
+          SumType -> case lookupSumCtor fqn reg of
+            Just { structInfo, ctorIndex } -> do
+              res <- constructSumCtor structInfo ctorIndex argExprs
+              pure (res { stmts = preStmts <> res.stmts })
+            Nothing -> failCG ("Unregistered sum ADT constructor: " <> fqn)
+          ProductType -> case Map.lookup fqn reg.ctorToStruct >>= (\e -> Map.lookup e.structName reg.structs) of
+            Just info -> constructAdtFromInfo preStmts info ctorName argExprs
+            Nothing -> failCG ("Unregistered product ADT constructor: " <> fqn)
+
+constructAdtFromInfo :: Array WgslStmt -> StructInfo -> String -> Array WgslExpr -> CG LoweredExpr
+constructAdtFromInfo preStmts info ctorName argExprs = case info.kind of
+  ProductAdtStruct p ->
+    let
+      encoded =
+        if Array.null argExprs then [ ELitU32 0 ]
+        else Array.zipWith encodeStructField p.fields argExprs
+    in
+      pure { stmts: preStmts, expr: ECall info.name encoded, ty: TStruct info.name }
+  SumAdtStruct s ->
+    case Array.find (\c -> c.name == ctorName) s.constructors of
+      Just c -> do
+        res <- constructSumCtor info c.tag argExprs
+        pure (res { stmts = preStmts <> res.stmts })
+      Nothing -> failCG ("Constructor '" <> ctorName <> "' not found in sum struct " <> info.name)
+  RecordStruct _ ->
+    failCG ("Expected ADT struct for constructor '" <> ctorName <> "', got record " <> info.name)
+
+constructSumCtor :: StructInfo -> Int -> Array WgslExpr -> CG LoweredExpr
+constructSumCtor info ctorTag argExprs = case info.kind of
+  SumAdtStruct s ->
+    let
+      payloadArgs = Array.concatMap
+        (\c ->
+          if c.tag == ctorTag then
+            Array.zipWith encodeStructField c.fields argExprs
+          else
+            map (\f -> zeroExprForType f.ty) c.fields
+        )
+        s.constructors
+      allArgs = Array.cons (ELitU32 ctorTag) payloadArgs
+    in
+      pure { stmts: [], expr: ECall info.name allArgs, ty: TStruct info.name }
+  _ -> failCG ("Expected SumAdtStruct for " <> info.name)
+
+lowerAccessor :: Scope -> Maybe WgslType -> NeutralExpr -> BackendAccessor -> CG LoweredExpr
+lowerAccessor scope _ targetExpr acc = do
+  target <- lowerExpr scope Nothing targetExpr
+  case acc of
+    GetProp propName -> case target.ty of
+      TStruct sName -> do
+        reg <- gets _.registry
+        case lookupStruct sName reg of
+          Just { kind: RecordStruct fields } ->
+            case Array.find (\f -> f.psName == propName) fields of
+              Just sf ->
+                let decoded = decodeStructField sf (EField target.expr sf.wgslName)
+                in pure { stmts: target.stmts, expr: decoded.expr, ty: decoded.ty }
+              Nothing -> failCG ("Field '" <> propName <> "' not found in WGSL struct " <> sName)
+          _ -> failCG ("Cannot access property '" <> propName <> "' on non-record struct " <> sName)
+      _ -> failCG ("Cannot access property '" <> propName <> "' on non-struct value.")
+
+    GetIndex idx ->
+      let
+        elemTy = case target.ty of
+          TArray el _ -> el
+          _ -> TF32
+      in
+        pure { stmts: target.stmts, expr: EIndex target.expr (ELitI32 idx), ty: elemTy }
+
+    GetCtorField _ _ _ (Ident ctorName) _ fieldIdx ->
+      case target.ty of
+        TVec2 -> vecField target fieldIdx [ "x", "y" ]
+        TVec3 -> vecField target fieldIdx [ "x", "y", "z" ]
+        TVec4 -> vecField target fieldIdx [ "x", "y", "z", "w" ]
+        TStruct sName -> do
+          reg <- gets _.registry
+          case lookupStruct sName reg of
+            Just { kind: ProductAdtStruct p } ->
+              case Array.index p.fields fieldIdx of
+                Just sf ->
+                  let decoded = decodeStructField sf (EField target.expr sf.wgslName)
+                  in pure { stmts: target.stmts, expr: decoded.expr, ty: decoded.ty }
+                Nothing -> failCG ("Field index " <> show fieldIdx <> " out of bounds for product ADT " <> sName)
+            Just { kind: SumAdtStruct s } ->
+              case Array.find (\c -> c.name == ctorName) s.constructors of
+                Just c -> case Array.index c.fields fieldIdx of
+                  Just sf ->
+                    let decoded = decodeStructField sf (EField target.expr sf.wgslName)
+                    in pure { stmts: target.stmts, expr: decoded.expr, ty: decoded.ty }
+                  Nothing -> failCG ("Field index " <> show fieldIdx <> " out of bounds for constructor " <> ctorName)
+                Nothing -> failCG ("Constructor '" <> ctorName <> "' not found in sum ADT " <> sName)
+            _ -> failCG ("Expected ADT struct for GetCtorField, got " <> sName)
+        _ -> failCG ("Cannot extract constructor field '" <> ctorName <> "." <> show fieldIdx <> "' from non-ADT value.")
+  where
+  vecField target idx names = case Array.index names idx of
+    Just axis -> pure { stmts: target.stmts, expr: EField target.expr axis, ty: TF32 }
+    Nothing -> failCG ("Vector component index out of bounds: " <> show idx)
+
+lowerUpdate :: Scope -> Maybe WgslType -> NeutralExpr -> Array (Prop NeutralExpr) -> CG LoweredExpr
+lowerUpdate scope _ targetExpr props = do
+  target <- lowerExpr scope Nothing targetExpr
+  evaluated <- traverse
+    (\(Prop k v) -> do
+      r <- lowerExpr scope Nothing v
+      pure (Tuple k r)
+    )
+    props
+  let
+    propStmts = Array.concatMap (\(Tuple _ r) -> r.stmts) evaluated
+    updateMap = Map.fromFoldable (map (\(Tuple k r) -> Tuple k r.expr) evaluated)
+  case target.ty of
+    TStruct sName -> do
+      reg <- gets _.registry
+      case lookupStruct sName reg of
+        Just { kind: RecordStruct fields } -> do
+          { baseStmts, baseExpr } <- case target.expr of
+            EVar _ -> pure { baseStmts: [], baseExpr: target.expr }
+            _ -> do
+              tmp <- freshTemp "rec"
+              pure { baseStmts: [ SLet tmp (Just (TStruct sName)) target.expr ], baseExpr: EVar tmp }
+          let
+            args = map
+              (\sf -> case Map.lookup sf.psName updateMap of
+                Just newExpr -> encodeStructField sf newExpr
+                Nothing -> EField baseExpr sf.wgslName
+              )
+              fields
+          pure
+            { stmts: target.stmts <> baseStmts <> propStmts
+            , expr: ECall sName args
+            , ty: TStruct sName
+            }
+        _ -> failCG ("Cannot update fields of non-record struct " <> sName)
+    _ -> failCG "Cannot perform record update on non-struct value."
+
+lowerPrimOp :: Scope -> Maybe WgslType -> BackendOperator NeutralExpr -> CG LoweredExpr
+lowerPrimOp scope _ = case _ of
+  Op1 op1 aExpr -> do
+    a <- lowerExpr scope Nothing aExpr
+    case op1 of
+      OpBooleanNot -> pure { stmts: a.stmts, expr: EUnary "!" a.expr, ty: TBool }
+      OpIntBitNot -> pure { stmts: a.stmts, expr: EUnary "~" a.expr, ty: TI32 }
+      OpIntNegate -> pure { stmts: a.stmts, expr: EUnary "-" a.expr, ty: TI32 }
+      OpNumberNegate -> pure { stmts: a.stmts, expr: EUnary "-" a.expr, ty: TF32 }
+      OpArrayLength -> pure { stmts: a.stmts, expr: ECall "i32" [ ECall "arrayLength" [ ERef a.expr ] ], ty: TI32 }
+      OpIsTag (Qualified _ (Ident ctorName)) -> case a.ty of
+        TStruct sName -> do
+          reg <- gets _.registry
+          case lookupStruct sName reg of
+            Just { kind: SumAdtStruct s } ->
+              case Array.find (\c -> c.name == ctorName) s.constructors of
+                Just c -> pure
+                  { stmts: a.stmts
+                  , expr: EBinOp "==" (EField a.expr "tag") (ELitU32 c.tag)
+                  , ty: TBool
+                  }
+                Nothing -> failCG ("OpIsTag constructor '" <> ctorName <> "' not found in " <> sName)
+            Just { kind: ProductAdtStruct _ } ->
+              pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+            _ -> failCG ("OpIsTag on non-ADT struct " <> sName)
+        TVec2 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec3 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        _ -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-ADT value.")
+
+  Op2 op2 aExpr bExpr -> do
+    a <- lowerExpr scope Nothing aExpr
+    b <- lowerExpr scope Nothing bExpr
+    let stmts = a.stmts <> b.stmts
+    case op2 of
+      OpArrayIndex ->
+        let elemTy = case a.ty of
+              TArray el _ -> el
+              _ -> TF32
+        in pure { stmts, expr: EIndex a.expr b.expr, ty: elemTy }
+      OpBooleanAnd -> pure { stmts, expr: EBinOp "&&" a.expr b.expr, ty: TBool }
+      OpBooleanOr -> pure { stmts, expr: EBinOp "||" a.expr b.expr, ty: TBool }
+      OpBooleanOrd ord -> pure { stmts, expr: EBinOp (ordOp ord) a.expr b.expr, ty: TBool }
+      OpIntOrd ord -> pure { stmts, expr: EBinOp (ordOp ord) a.expr b.expr, ty: TBool }
+      OpNumberOrd ord -> pure { stmts, expr: EBinOp (ordOp ord) a.expr b.expr, ty: TBool }
+      OpIntNum num -> pure { stmts, expr: EBinOp (numOp num) a.expr b.expr, ty: TI32 }
+      OpNumberNum num -> pure { stmts, expr: EBinOp (numOp num) a.expr b.expr, ty: TF32 }
+      OpIntBitAnd -> pure { stmts, expr: EBinOp "&" a.expr b.expr, ty: TI32 }
+      OpIntBitOr -> pure { stmts, expr: EBinOp "|" a.expr b.expr, ty: TI32 }
+      OpIntBitXor -> pure { stmts, expr: EBinOp "^" a.expr b.expr, ty: TI32 }
+      OpIntBitShiftLeft -> pure { stmts, expr: EBinOp "<<" a.expr (ECall "u32" [ b.expr ]), ty: TI32 }
+      OpIntBitShiftRight -> pure { stmts, expr: EBinOp ">>" a.expr (ECall "u32" [ b.expr ]), ty: TI32 }
+      OpIntBitZeroFillShiftRight ->
+        pure { stmts, expr: ECall "i32" [ EBinOp ">>" (ECall "u32" [ a.expr ]) (ECall "u32" [ b.expr ]) ], ty: TI32 }
+      OpStringAppend -> failCG "String concatenation is not supported in WGSL."
+      OpStringOrd _ -> failCG "String comparison is not supported in WGSL."
+      OpCharOrd _ -> failCG "Char comparison is not supported in WGSL."
+
+numOp :: BackendOperatorNum -> String
+numOp = case _ of
+  OpAdd -> "+"
+  OpSubtract -> "-"
+  OpMultiply -> "*"
+  OpDivide -> "/"
+  OpMod -> "%"
+
+ordOp :: BackendOperatorOrd -> String
+ordOp = case _ of
+  OpEq -> "=="
+  OpNotEq -> "!="
+  OpLt -> "<"
+  OpLte -> "<="
+  OpGt -> ">"
+  OpGte -> ">="
+
+-- | Infer the WGSL type of an expression using TAST `Typed` annotations and
+-- | structural propagation.
+inferExprWgslType :: Scope -> NeutralExpr -> CG WgslType
+inferExprWgslType scope expr = case expr of
+  NeutralExpr (Typed ty _) -> resolveTypeCG ty
+  NeutralExpr (Syn.TypeApp inner _) -> inferExprWgslType scope inner
+  NeutralExpr (Lit lit) -> case lit of
+    LitNumber _ -> pure TF32
+    LitInt _ -> pure TI32
+    LitBoolean _ -> pure TBool
+    _ -> failCG "Cannot infer WGSL type of unsupported literal."
+  NeutralExpr (Local _ lvl) -> case Map.lookup lvl scope.locals of
+    Just info -> pure info.ty
+    Nothing -> failCG ("Unbound local during type inference at level " <> show (unwrap lvl))
+  NeutralExpr (Let _ _ _ body) -> inferExprWgslType scope body
+  NeutralExpr (Branch branches _) ->
+    let Pair _ firstBody = NEA.head branches
+    in inferExprWgslType scope firstBody
+  NeutralExpr (LetRec _ _ body) -> inferExprWgslType scope body
+  NeutralExpr (PrimOp op) -> case op of
+    Op1 OpBooleanNot _ -> pure TBool
+    Op1 (OpIsTag _) _ -> pure TBool
+    Op1 OpIntBitNot _ -> pure TI32
+    Op1 OpIntNegate _ -> pure TI32
+    Op1 OpNumberNegate _ -> pure TF32
+    Op1 OpArrayLength _ -> pure TI32
+    Op2 (OpNumberNum _) _ _ -> pure TF32
+    Op2 (OpIntNum _) _ _ -> pure TI32
+    Op2 OpIntBitAnd _ _ -> pure TI32
+    Op2 OpIntBitOr _ _ -> pure TI32
+    Op2 OpIntBitXor _ _ -> pure TI32
+    Op2 OpIntBitShiftLeft _ _ -> pure TI32
+    Op2 OpIntBitShiftRight _ _ -> pure TI32
+    Op2 OpIntBitZeroFillShiftRight _ _ -> pure TI32
+    _ -> pure TBool
+  _ -> do
+    res <- lowerExpr scope Nothing expr
+    pure res.ty
+
+collectAppSpine :: NeutralExpr -> Tuple NeutralExpr (Array NeutralExpr)
+collectAppSpine = go []
+  where
+  go acc (NeutralExpr syn) = case syn of
+    Typed _ inner -> go acc inner
+    Syn.TypeApp inner _ -> go acc inner
+    App f args -> go (NEA.toArray args <> acc) f
+    UncurriedApp f args -> go (args <> acc) f
+    other -> Tuple (NeutralExpr other) acc
+
+stripTypeExpr :: NeutralExpr -> NeutralExpr
+stripTypeExpr (NeutralExpr syn) = case syn of
+  Typed _ inner -> stripTypeExpr inner
+  Syn.TypeApp inner _ -> stripTypeExpr inner
+  other -> NeutralExpr other
+
+qualToFqn :: Qualified Ident -> String
+qualToFqn (Qualified mbMod (Ident name)) = case mbMod of
+  Just (ModuleName m) -> m <> "." <> name
+  Nothing -> name
+
+unwrapQualIdent :: Qualified Ident -> Ident
+unwrapQualIdent (Qualified _ i) = i
+
+showQual :: Qualified Ident -> String
+showQual = qualToFqn

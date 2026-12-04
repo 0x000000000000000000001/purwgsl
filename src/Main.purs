@@ -15,14 +15,13 @@ import Data.String as String
 import Data.String.Pattern (Pattern(..), Replacement(..))
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
-import Effect.Aff (Aff, launchAff_, throwError)
+import Effect.Aff (Aff, runAff_, throwError)
 import Effect.Class (liftEffect)
 import Effect.Console as Console
-import Effect.Exception (error)
+import Effect.Exception (error, message)
 import Effect.Ref as Ref
 import Node.Encoding (Encoding(..))
 import Node.FS.Aff as FS
-import Node.Process as Process
 import PureScript.Backend.Optimizer.Builder (buildModules)
 import PureScript.Backend.Optimizer.Convert (BackendModule)
 import PureScript.Backend.Optimizer.CoreFn (Ann(..), Bind(..), Binding(..), ExprType, Ident(..), Module(..), ModuleName(..), Qualified(..))
@@ -31,28 +30,66 @@ import PureScript.Backend.Optimizer.Directives.Defaults (defaultDirectives)
 import Purwgsl.BuildInputs (loadModules, selectReachableModules)
 import Purwgsl.Builtins (builtinInlineDirectives, wgslForeignSemantics)
 import Purwgsl.CodeGen (compileToWgsl)
+import Purwgsl.Frontend.Compile (runMuFrontend)
+import Purwgsl.Frontend.MuHost as MuHost
 import Purwgsl.Monomorphize (monomorphizeModules)
 import Purwgsl.Options (CliOptions, parseOptions, usageText)
 
 foreign import mkdirRecursive :: String -> Effect Unit
 foreign import dirnamePath :: String -> String
+foreign import cliArgs :: Effect (Array String)
+foreign import exitFailure :: Effect Unit
 
 main :: Effect Unit
-main = launchAff_ do
-  rawArgs <- liftEffect Process.argv
-  let cliArgs = Array.concatMap (String.split (Pattern " ")) rawArgs
-  opts <- case parseOptions cliArgs of
+main = runAff_ onComplete do
+  rawArgs <- liftEffect cliArgs
+  let expandedArgs = Array.concatMap (String.split (Pattern " ")) rawArgs
+  opts <- case parseOptions expandedArgs of
     Left msg -> throwError (error msg)
     Right parsed -> pure parsed
   if opts.showHelp then
     liftEffect (Console.log usageText)
   else
     runCompile opts
+  where
+  onComplete = case _ of
+    Right _ -> pure unit
+    Left err -> do
+      Console.error ("[purwgsl] error: " <> message err)
+      exitFailure
 
 runCompile :: CliOptions -> Aff Unit
 runCompile opts = do
   let targetMod = ModuleName opts.mainModule
-  allMods <- loadModules opts.outputDir
+  useMu <- liftEffect (shouldUseMu opts)
+  allMods <-
+    if useMu then do
+      let
+        spagoMode = opts.spagoMode || Array.null opts.sources
+        cacheOutputDir =
+          if opts.explicitOutput then opts.outputDir
+          else if opts.projectDir == "." then opts.outputDir
+          else opts.projectDir <> "/output"
+      res <- runMuFrontend
+        { workspaceDir: opts.projectDir
+        , spagoMode
+        , spagoTest: opts.spagoTest
+        , spagoPackage: opts.spagoPackage
+        , sources: opts.sources
+        , outputDir: cacheOutputDir
+        , emitTcorefn: opts.emitTcorefn
+        , forceBuild: opts.forceBuild
+        , jsonErrors: opts.jsonErrors
+        , censorCodes: opts.censorCodes
+        , strictWarnings: opts.strictWarnings
+        , mainModule: Just opts.mainModule
+        , pruneToMain: true
+        , quiet: not opts.verbose
+        }
+      pure res.modules
+    else
+      loadModules opts.outputDir
+
   reachableMods <- case selectReachableModules targetMod allMods of
     Left err -> throwError (error err)
     Right mods -> pure mods
@@ -116,6 +153,21 @@ runCompile opts = do
             Nothing -> ""
             Just k -> "." <> k)
       <> " -> " <> wgslPath <> " & " <> layoutPath
+
+shouldUseMu :: CliOptions -> Effect Boolean
+shouldUseMu opts
+  | opts.spagoMode || not (Array.null opts.sources) = pure true
+  | opts.fromCorefn = pure false
+  | opts.explicitOutput = do
+      hasCorefn <- MuHost.hasCorefnOutput opts.outputDir
+      if hasCorefn then pure false
+      else MuHost.fileExists (opts.projectDir <> "/spago.yaml")
+  | otherwise = do
+      hasYaml <- MuHost.fileExists (opts.projectDir <> "/spago.yaml")
+      if not hasYaml then pure false
+      else do
+        hasCorefn <- MuHost.hasCorefnOutput opts.outputDir
+        pure (not hasCorefn)
 
 collectRawCoreFnTypes :: forall f. Foldable f => f (Module Ann) -> Map (Qualified Ident) ExprType
 collectRawCoreFnTypes = foldl addMod Map.empty

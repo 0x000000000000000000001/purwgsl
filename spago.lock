@@ -16,9 +16,11 @@
             "either",
             "exceptions",
             "foldable-traversable",
+            "foreign-object",
             "integers",
             "lists",
             "maybe",
+            "mu",
             "newtype",
             "node-buffer",
             "node-fs",
@@ -700,6 +702,9 @@
     "extra_packages": {
       "backend-optimizer": {
         "path": "../purescript-backend-optimizer"
+      },
+      "mu": {
+        "path": "../mu"
       }
     }
   },
@@ -1295,6 +1300,22 @@
         "invariant",
         "newtype",
         "prelude"
+      ]
+    },
+    "mu": {
+      "type": "local",
+      "path": "../mu",
+      "dependencies": [
+        "arrays",
+        "effect",
+        "either",
+        "foldable-traversable",
+        "integers",
+        "maybe",
+        "ordered-collections",
+        "prelude",
+        "strings",
+        "tuples"
       ]
     },
     "newtype": {

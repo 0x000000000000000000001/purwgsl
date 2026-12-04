@@ -6,3 +6,9 @@ export const mkdirRecursive = (dir) => () => {
 };
 
 export const dirnamePath = (p) => path.dirname(p);
+
+export const cliArgs = () => process.argv.slice(2);
+
+export const exitFailure = () => {
+  process.exit(1);
+};

@@ -11,9 +11,11 @@ package:
     - either
     - exceptions
     - foldable-traversable
+    - foreign-object
     - integers
     - lists
     - maybe
+    - mu
     - newtype
     - node-buffer
     - node-fs
@@ -32,3 +34,5 @@ workspace:
   extraPackages:
     backend-optimizer:
       path: ../purescript-backend-optimizer
+    mu:
+      path: ../mu

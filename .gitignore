@@ -6,6 +6,7 @@ output/
 .psc-ide-port
 bin/purwgsl.js
 bin/purwgsl.js.tmp
+bin/purwgsl-native
 tests/.tmp/
 tests/fixtures/output/
 tests/fixtures/.spago/

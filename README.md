@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>🚀 Live WebGPU Demo (100k Particles: CPU JS vs GPU WGSL)</strong></a>
+  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>🚀 Live WebGPU Demo (250k Particles: CPU JS vs GPU WGSL)</strong></a>
 </p>
 
 ---

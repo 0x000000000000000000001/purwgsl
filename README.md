@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/purwgsl-logo-badge.png" alt="purwgsl logo" height="80" />
+</p>
+
 <h1 align="center">⚡<br>purwgsl</h1>
 
 <p align="center">
@@ -24,12 +28,13 @@
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
 It compiles records, tagged ADTs, vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer bridge.
+Graphics (vertex/fragment) shaders and prebuilt release binaries: **(WIP)**.
 
 ## Quick start
 
-Prebuilt release binaries and one-line installer: **(WIP)** — build from source under [Development](#development) first.
+Prebuilt releases / one-line installer: **(WIP)** — build from source under [Development](#development) first.
 
-Project scaffolding (`purwgsl init`): **(WIP)**.
+Project scaffolding (`purwgsl init`) and `--watch` dev loop: **(WIP)**.
 
 Compile a PureScript compute kernel to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
 
@@ -105,11 +110,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 ## Performance
 
-Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`).
+Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`) · Quality record: **(WIP)**.
 
-### Runtime
+### Runtime (WIP)
 
-**~107× faster than `purs` JS** (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
+**~107× faster than `purs` JS** on the particles kernel *(early WIP — single kernel measured so far; full GPU benchmark suite WIP)* (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-dark.svg">
@@ -123,9 +128,9 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live interactive demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl)</sub>
+<sub>Live interactive demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) · Full GPU benchmark suite (WIP)</sub>
 
-### Compilation
+### Compilation (WIP)
 
 **(WIP)** — compilation benchmarks are not yet published.
 

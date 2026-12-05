@@ -53,17 +53,19 @@ const THEMES = {
 const CHARTS = [
   {
     id: "bench-runtime",
+    caption: "100k particles (WIP)",
     ariaLabel: "Particles runtime (100k particles x 10 steps): purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)",
     unit: "ms",
     maxVal: 350,
     ticks: [0, 50, 100, 150, 200, 250, 300, 350],
     rows: [
-      { label: "purwgsl (Metal)", value: 2.7, display: "2.70 ms", color: "green", bold: true },
+      { label: "purwgsl Metal (WIP)", value: 2.7, display: "2.70 ms", color: "green", bold: true },
       { label: "purs JS (Node)", value: 288.0, display: "288.00 ms", color: "red", bold: false },
     ],
   },
   {
     id: "bench-runtime-ratio-js",
+    caption: "100k particles (WIP)",
     ariaLabel: "Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)",
     unit: "x",
     title: "Ratio /JS",
@@ -72,7 +74,7 @@ const CHARTS = [
     maxVal: 1.2,
     ticks: [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2],
     rows: [
-      { label: "purwgsl (Metal)", value: 0.0094, display: "0.0094x", color: "green", bold: true },
+      { label: "purwgsl Metal (WIP)", value: 0.0094, display: "0.0094x", color: "green", bold: true },
       { label: "purs JS (Node)", value: 1.0, display: "1.00x", color: "red", bold: false },
     ],
   },
@@ -120,6 +122,12 @@ function renderSvg(chart, mode) {
     gridLines.push(
       `  <line x1="${x.toFixed(1)}" y1="${padTop - 4}" x2="${x.toFixed(1)}" y2="${axisY}" stroke="${th.grid}" stroke-width="1"${tick > 0 ? ' stroke-dasharray="3 4"' : ""}/>`,
       `  <text x="${x.toFixed(1)}" y="${axisY + 18}" text-anchor="${anchor}" font-family="${font}" font-size="11.5" fill="${th.axisText}">${tickLabel}</text>`,
+    );
+  }
+
+  if (chart.caption) {
+    gridLines.push(
+      `  <text x="${plotLeft - 14}" y="${axisY + 18}" text-anchor="end" font-family="${font}" font-size="11" fill="${th.axisText}">${esc(chart.caption)}</text>`,
     );
   }
 

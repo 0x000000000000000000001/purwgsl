@@ -147,7 +147,7 @@ runCompile opts = do
   FS.writeTextFile UTF8 wgslPath compiled.wgsl
   FS.writeTextFile UTF8 layoutPath compiled.layoutJs
 
-  liftEffect $ Console.log $
+  liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
       <> (case opts.kernel of
             Nothing -> ""

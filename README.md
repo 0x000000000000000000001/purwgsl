@@ -2,7 +2,7 @@
   <img src="assets/purwgsl-logo-badge.png" alt="purwgsl logo" height="80" />
 </p>
 
-<h1 align="center">⚡<br>purwgsl</h1>
+<h1 align="center">⚡<br>purwgsl (WIP)</h1>
 
 <p align="center">
   Compile PureScript to <strong>WGSL</strong> and <strong>WebGPU compute shaders</strong>.
@@ -23,18 +23,20 @@
 ---
 
 > [!NOTE]
-> **Experimental (WIP).** Targets the static, allocation-free GPU subset of PureScript (`String`, `Char`, `Effect`, runtime closures, recursive ADTs, and non-tail recursion are rejected at compile time).
+> **Experimental.** Currently compiles pure, allocation-free PureScript (records, tagged ADTs, vectors, math, tail-recursive loops) to WGSL compute shaders. Host I/O (`Effect`) stays on the CPU; `String`, `Char`, `ST`, closures, and recursive ADTs are not supported yet.
 
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
 It compiles records, tagged ADTs, vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer bridge.
-Graphics (vertex/fragment) shaders and prebuilt release binaries: **(WIP)**.
 
 ## Quick start
 
-Prebuilt releases / one-line installer: **(WIP)** — build from source under [Development](#development) first.
+Build `purwgsl` from source (requires [`gopurs`](https://github.com/0x000000000000000000001/gopurs) and Go for the native binary, or Node.js for the JS host):
 
-Project scaffolding (`purwgsl init`) and `--watch` dev loop: **(WIP)**.
+```bash
+git clone https://github.com/0x000000000000000000001/purwgsl.git && cd purwgsl
+bash tools/build-native.sh   # Builds bin/purwgsl-native (add bin/ to your PATH)
+```
 
 Compile a PureScript compute kernel to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
 
@@ -45,13 +47,13 @@ purwgsl --main Particles --kernel stepParticle --out-dir dist
 Or run the included 250k-particle WebGPU demo locally:
 
 ```bash
-npm run demo:build && npm run demo:serve   # http://127.0.0.1:4173
+npm run demo:serve           # Serves http://127.0.0.1:4173 (run npm run demo:build to rebuild)
 ```
 
-Upstream `purs`/`iris` stays untouched for IDE/LSP ([`purescript-language-server`](https://github.com/nwolverson/purescript-language-server)).
+Keep your existing PureScript IDE/LSP setup (see [Editor and LSP](#editor-and-lsp)).
 
 <details>
-<summary>See generated PureScript → WGSL output, or other build modes</summary>
+<summary>See generated PureScript → WGSL output</summary>
 
 From [`demo/particles/src/Particles.purs`](demo/particles/src/Particles.purs):
 
@@ -100,21 +102,33 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 ```
 
-- **Autonomous native binary (built with `gopurs`):** `bash tools/build-native.sh` (outputs `bin/purwgsl-native`, zero Node.js at runtime).
-- **Pre-generated TAST CoreFn:** `purwgsl --from-corefn --output output --main Particles --kernel stepParticle`.
-- **Optional Node.js host:** `npm ci && npm run build`, then `PURWGSL_JS=1 ./bin/purwgsl --help`.
-- **Nix:** (WIP).
-- **Full CLI flags:** run `purwgsl --help`.
+</details>
+
+<details>
+<summary>Other build options or Node.js host</summary>
+
+```bash
+# Customize cache/output directories (defaults: --output output, --out-dir dist)
+purwgsl --output build --out-dir shaders --main Particles --kernel stepParticle
+
+# Compile from pre-generated TAST CoreFn instead of embedded mu
+purwgsl --from-corefn --output output --main Particles --kernel stepParticle
+
+# Optional Node.js host instead of the native binary
+npm ci && npm run build && PURWGSL_JS=1 ./bin/purwgsl --help
+```
+
+- **All CLI flags:** run `purwgsl --help`.
 
 </details>
 
 ## Performance
 
-Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`) · Quality record: **(WIP)**.
+Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`).
 
-### Runtime (WIP)
+### Runtime
 
-**~107× faster than `purs` JS** on the particles kernel *(early WIP — single kernel measured so far; full GPU benchmark suite WIP)* (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
+**~107× faster than `purs` JS** on the particles kernel (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-dark.svg">
@@ -128,34 +142,38 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live interactive demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) · Full GPU benchmark suite (WIP)</sub>
-
-### Compilation (WIP)
-
-**(WIP)** — compilation benchmarks are not yet published.
+<sub>Live demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl)</sub>
 
 ## Guides
 
 | I want to… | Read |
 | --- | --- |
 | Try the live WebGPU demo (250k particles) | [Live demo](https://0x000000000000000000001.github.io/purwgsl/) · [Particles source](demo/particles/src/Particles.purs) |
-| Build my first compute shader | (WIP) |
 | Use GPU vectors & math builtins | [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
 | Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [particles.layout.js](demo/particles/dist/particles.layout.js) |
-| Look up CLI flags (`--kernel`, `--workgroup-size`, …) | Run `purwgsl --help` *(CLI guide WIP)* |
-| Check limitations or troubleshoot | (WIP) |
-| Understand the compiler internals | (WIP) |
+| Look up CLI flags (`--kernel`, `--workgroup-size`, …) | Run `purwgsl --help` |
+
+## Editor and LSP
+
+`purwgsl` does not replace your editor's LSP. Keep using [`purescript-language-server`](https://github.com/nwolverson/purescript-language-server) (`purs ide`) or `purescript-analyzer` (`iris`) in VS Code, Cursor, Neovim, Emacs, Helix, or Zed.
+
+- **Projects without `.js` FFI files:** set `"purescript.codegenTargets": ["corefn"]` in your editor's LSP settings (for example `.vscode/settings.json`). This stops `purs ide` from requiring `.js` FFI modules; `purwgsl` ignores upstream non-TAST `corefn.json` files automatically so both tools coexist cleanly in `output/` (or pass `--output <dir>` to isolate generated files and caches).
+- **Build from your editor:** wire `purwgsl` directly as your LSP build command (`purwgsl` emits `purs`-compatible `--json-errors` diagnostics):
+
+```json
+{
+  "purescript.codegenTargets": ["corefn"],
+  "purescript.buildCommand": "purwgsl --json-errors --main Particles --kernel stepParticle --out-dir dist"
+}
+```
 
 ## Development
 
 ```bash
-git clone https://github.com/0x000000000000000000001/purwgsl.git && cd purwgsl
-bash tools/build-native.sh        # Autonomous native binary (mu + PBO + purwgsl via gopurs)
+bash tools/build-native.sh        # Rebuild the native binary (mu + PBO + purwgsl via gopurs)
 npm ci && npm run build           # Or build the JS host (bin/purwgsl.js)
 npm run verify:build && npm test  # Optional wgpu/naga GPU verifier + test suite
 ```
-
-Contributor & testing guides: **(WIP)**.
 
 ## Credits and license
 

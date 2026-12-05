@@ -1,25 +1,52 @@
-# ⚡ purwgsl
+<h1 align="center">⚡<br>purwgsl</h1>
 
-PureScript-to-WGSL compiler (WebGPU compute shaders).
+<p align="center">
+  Compile PureScript to <strong>WGSL</strong> and <strong>WebGPU compute shaders</strong>.
+</p>
 
-**Live demo (250k particles, CPU JS vs GPU WGSL):** https://0x000000000000000000001.github.io/purwgsl/
+<p align="center">
+  <strong>The exact same PureScript</strong> running on <strong>CPU (JS)</strong> and <strong>GPU (Metal, Vulkan, DX12, Browser)</strong>.
+</p>
+
+<p align="center">
+  <strong>Zero Node.js · Zero <a href="https://github.com/purescript/purescript"><code>purs</code></a> · Just WebGPU</strong>
+</p>
+
+<p align="center">
+  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>Live demo (250k particles, CPU JS vs GPU WGSL) →</strong></a>
+</p>
 
 ---
 
-> Early proof of concept. Written in PureScript on top of the [TAST `purs` fork](https://github.com/0x000000000000000000001/purescript) and [`purescript-backend-optimizer`](https://github.com/0x000000000000000000001/purescript-backend-optimizer) (same architecture as [`phpurs`](https://github.com/0x000000000000000000001/phpurs) and [`gopurs`](https://github.com/0x000000000000000000001/gopurs)).
+> [!NOTE]
+> **Experimental (WIP).** Targets the static, allocation-free GPU subset of PureScript (`String`, `Char`, `Effect`, runtime closures, recursive ADTs, and non-tail recursion are rejected at compile time).
 
-## What it does
+`purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
+[`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
+It compiles records, tagged ADTs, vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer bridge.
 
-`purwgsl` compiles a pure, first-order subset of PureScript to **WGSL** (WebGPU Shading Language) so the **exact same PureScript code** can run on CPU (via standard JS codegen) and on GPU (via WebGPU — browser, Metal, Vulkan, DX12).
+## Quick start
 
-Because the TAST fork preserves expression types, `dataDecls`, `classDecls`, and `TypeApp`, the backend does not have to guess layouts:
+Prebuilt release binaries and one-line installer: **(WIP)** — build from source under [Development](#development) first.
 
-- **Records & ADTs** (`dataDecls`) compile to flat, host-shareable WGSL `struct`s (both product types and tagged sum types with exhaustive `if / else if / else` dispatch).
-- **Host buffer bridge**: computes W3C WGSL §14.4 alignments/sizes (including `@align(16)` / `@size(...)` for nested `uniform` structs) and emits a `*.layout.js` file with `pack*` / `unpack*` functions that read PureScript JS records and ADT constructors directly.
-- **Vectors & math** ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs), [`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)): plain PureScript on CPU, native `vec2<f32>` / `vec3<f32>` / `vec4<f32>` and WGSL math builtins on GPU.
-- **Typeclasses & loops**: standard numeric/comparison operators and polymorphic helpers are specialized by PBO; local self-tail-recursive loops (`let go ... in go ...`) lower to WGSL `loop { ... continue; }`.
+Project scaffolding (`purwgsl init`): **(WIP)**.
 
-## Example
+Compile a PureScript compute kernel to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
+
+```bash
+purwgsl --main Particles --kernel stepParticle --out-dir dist
+```
+
+Or run the included 250k-particle WebGPU demo locally:
+
+```bash
+npm run demo:build && npm run demo:serve   # http://127.0.0.1:4173
+```
+
+Upstream `purs`/`iris` stays untouched for IDE/LSP ([`purescript-language-server`](https://github.com/nwolverson/purescript-language-server)).
+
+<details>
+<summary>See generated PureScript → WGSL output, or other build modes</summary>
 
 From [`demo/particles/src/Particles.purs`](demo/particles/src/Particles.purs):
 
@@ -36,10 +63,9 @@ type Params =
   { force :: Force, dt :: Number, damping :: Number, bounds :: Vec2, time :: Number }
 
 stepParticle :: Params -> Particle -> Particle
-stepParticle params p = ...
 ```
 
-Running `purwgsl --main Particles --kernel stepParticle` produces [`particles.wgsl`](demo/particles/dist/particles.wgsl):
+Emits [`particles.wgsl`](demo/particles/dist/particles.wgsl) (plus [`particles.layout.js`](demo/particles/dist/particles.layout.js) with `pack*`/`unpack*` for PureScript JS records & ADTs):
 
 ```wgsl
 struct Force {
@@ -58,64 +84,76 @@ struct Params {
   time: f32,
 }
 
-struct Particle {
-  pos: vec2<f32>,
-  vel: vec2<f32>,
-  life: f32,
-  seed: f32,
-}
-
 @group(0) @binding(0) var<uniform> u_params: Params;
 @group(0) @binding(1) var<storage, read_write> buf_items: array<Particle>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  if (gid.x >= arrayLength(&buf_items)) {
-    return;
-  }
+  if (gid.x >= arrayLength(&buf_items)) { return; }
   let idx: u32 = gid.x;
   buf_items[idx] = stepParticle(u_params, buf_items[idx]);
 }
 ```
 
-And a matching [`particles.layout.js`](demo/particles/dist/particles.layout.js) so the JS host can write a PureScript `Params` record (containing a `Force` ADT value) straight into a WebGPU uniform buffer without hand-computing offsets.
+- **Autonomous native binary (built with `gopurs`):** `bash tools/build-native.sh` (outputs `bin/purwgsl-native`, zero Node.js at runtime).
+- **Pre-generated TAST CoreFn:** `purwgsl --from-corefn --output output --main Particles --kernel stepParticle`.
+- **Optional Node.js host:** `npm ci && npm run build`, then `PURWGSL_JS=1 ./bin/purwgsl --help`.
+- **Nix:** (WIP).
+- **Full CLI flags:** run `purwgsl --help`.
 
-## Particles demo & parity check
+</details>
 
-The [demo](https://0x000000000000000000001.github.io/purwgsl/) runs `Particles.stepParticle` on **250,000 particles** with a live **CPU (JS) / GPU (WGSL)** switch, all 4 `Force` ADT modes, a live CPU ≡ GPU readback check, and a side-by-side PureScript / WGSL inspector.
+## Performance
 
-On an Apple M4 Pro (Metal via `wgpu`/`naga`, 100k particles × 10 steps in `npm test`):
-- PureScript JS (Node): ~288 ms (~28.8 ms/step)
-- `purwgsl` WGSL (Metal): ~2.7 ms (~0.27 ms/step)
-- CPU vs GPU max delta across all 4 `Force` constructors: `1.2e-7`
+Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`).
 
-## Building & running locally
+### Runtime
 
-Needs Node.js >= 20, Spago 1.x, the TAST `purs` binary (`~/.local/bin/purs` or `PURWGSL_TAST_PURS`), and a sibling checkout of `purescript-backend-optimizer` at `../purescript-backend-optimizer`.
+**~107× faster than `purs` JS** (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-runtime-light.svg">
+  <img alt="Particles runtime (100k particles x 10 steps): purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)" src="docs/assets/bench-runtime-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-ratio-js-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-runtime-ratio-js-light.svg">
+  <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
+</picture>
+
+<sub>Live interactive demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl)</sub>
+
+### Compilation
+
+**(WIP)** — compilation benchmarks are not yet published.
+
+## Guides
+
+| I want to… | Read |
+| --- | --- |
+| Try the live WebGPU demo (250k particles) | [Live demo](https://0x000000000000000000001.github.io/purwgsl/) · [Particles source](demo/particles/src/Particles.purs) |
+| Build my first compute shader | (WIP) |
+| Use GPU vectors & math builtins | [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
+| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [particles.layout.js](demo/particles/dist/particles.layout.js) |
+| Look up CLI flags (`--kernel`, `--workgroup-size`, …) | Run `purwgsl --help` *(CLI guide WIP)* |
+| Check limitations or troubleshoot | (WIP) |
+| Understand the compiler internals | (WIP) |
+
+## Development
 
 ```bash
-# Build the compiler (outputs bin/purwgsl.js)
-npm install
-npm run build
-
-# Compile Particles.purs to both JS and WGSL + layout bridge
-npm run demo:build
-
-# Serve the demo locally at http://127.0.0.1:4173
-npm run demo:serve
+git clone https://github.com/0x000000000000000000001/purwgsl.git && cd purwgsl
+bash tools/build-native.sh        # Autonomous native binary (mu + PBO + purwgsl via gopurs)
+npm ci && npm run build           # Or build the JS host (bin/purwgsl.js)
+npm run verify:build && npm test  # Optional wgpu/naga GPU verifier + test suite
 ```
 
-To run the test suite (including `naga` WGSL/MSL validation and native GPU execution if Rust is installed):
+Contributor & testing guides: **(WIP)**.
 
-```bash
-npm run verify:build   # optional, builds tools/wgpu-verify once
-npm test
-```
+## Credits and license
 
-## Current limits
+Built on [mu](https://github.com/0x000000000000000000001/mu) and [Arista's purescript-backend-optimizer](https://github.com/aristanetworks/purescript-backend-optimizer), compiled natively with [gopurs](https://github.com/0x000000000000000000001/gopurs), inspired by [purescript-native](https://github.com/andyarvanitis/purescript-native).
 
-This targets the static, allocation-free GPU subset of PureScript. `String`, `Char`, `Effect`, runtime closures, recursive ADTs (lists/trees), and non-tail recursion are rejected at compile time.
-
-## License
-
-[MIT](LICENSE)
+[MIT license](LICENSE)

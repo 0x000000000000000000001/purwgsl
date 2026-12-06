@@ -1,0 +1,6 @@
+# Show only WGSL in GitHub's language statistics.
+* linguist-detectable=false
+*.wgsl linguist-detectable=true
+*.wgsl linguist-vendored=false
+*.wgsl linguist-documentation=false
+*.wgsl linguist-generated=false

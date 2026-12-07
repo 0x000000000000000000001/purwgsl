@@ -30,7 +30,7 @@ import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), computeLayouts, emitLayoutJs)
 import Purwgsl.Printer (printModule)
-import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType)
+import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
 
 type CompileConfig =
@@ -49,6 +49,8 @@ type CompileOutput =
   , wgslModule :: WgslModule
   }
 
+type FnKey = Tuple (Qualified Ident) (Array (Tuple Int String))
+
 type FnSig =
   { wgslName :: String
   , params :: Array WgslType
@@ -59,9 +61,9 @@ type CGState =
   { registry :: TypeRegistry
   , globalExprs :: Map (Qualified Ident) NeutralExpr
   , globalTypes :: Map (Qualified Ident) ExprType
-  , fnSigs :: Map (Qualified Ident) FnSig
+  , fnSigs :: Map FnKey FnSig
   , emittedFns :: Array WgslFn
-  , visiting :: Set (Qualified Ident)
+  , visiting :: Set FnKey
   , usedFnNames :: Set String
   , nextTemp :: Int
   , needSafeNorm2 :: Boolean
@@ -72,11 +74,12 @@ type CGState =
 type LocalInfo =
   { name :: String
   , ty :: WgslType
+  , isStorageBinding :: Boolean
   }
 
 type TailLoopTarget =
   { fnLevel :: Level
-  , paramVars :: Array String
+  , paramVars :: Array (Maybe String)
   , resultVar :: Maybe String
   }
 
@@ -223,27 +226,35 @@ compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
 compileProgram cfg modules = case cfg.kernel, cfg.fragment of
   Just kernelName, _ -> do
     let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
-    -- Pre-register nice struct names for kernel Params & Item records from TAST!
+    -- Pre-register nice struct names for kernel Params & Item records from TAST,
+    -- and detect read-only storage array parameters (`Array InItem`).
     st0 <- get
-    case Map.lookup qKernel st0.globalTypes of
+    initStorageBindings <- case Map.lookup qKernel st0.globalTypes of
       Just rawSig -> do
         let sig = extractFuncSignature rawSig
         case sig.args of
+          [ paramsTy, arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.itemName inItemTy
+            pure [ Tuple 1 "buf_in" ]
+          [ arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.itemName inItemTy
+            pure [ Tuple 0 "buf_in" ]
           [ paramsTy, itemTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure unit
+            pure []
           [ paramsTy, _idxTy, itemTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure unit
+            pure []
           [ itemTy ] -> do
             _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure unit
-          _ -> pure unit
-      Nothing -> pure unit
+            pure []
+          _ -> pure []
+      Nothing -> pure []
 
-    fnSig <- ensureFunction qKernel
+    fnSig <- ensureFunctionSpec qKernel initStorageBindings
     buildComputeEntrypoint cfg fnSig
 
   Nothing, Just fragName -> do
@@ -330,8 +341,11 @@ buildComputeEntrypoint cfg sig =
             }
           shaderMeta = Just $ ComputeShaderMeta
             { paramsStruct: structNameOf paramsTy
+            , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
             , workgroupSize: cfg.workgroupSize
+            , pingPong: false
+            , mode: "in-place"
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
 
@@ -360,8 +374,11 @@ buildComputeEntrypoint cfg sig =
             }
           shaderMeta = Just $ ComputeShaderMeta
             { paramsStruct: structNameOf paramsTy
+            , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
             , workgroupSize: cfg.workgroupSize
+            , pingPong: false
+            , mode: "in-place"
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
 
@@ -386,15 +403,94 @@ buildComputeEntrypoint cfg sig =
             }
           shaderMeta = Just $ ComputeShaderMeta
             { paramsStruct: Nothing
+            , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
             , workgroupSize: cfg.workgroupSize
+            , pingPong: false
+            , mode: "in-place"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
+      [ paramsTy, TArray inItemTy Nothing, TI32 ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            ]
+          outGuardStmt = SIf
+            (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_out") ]))
+            [ SReturn Nothing ]
+            []
+          entryFn =
+            { attrs: [ wgAttr ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ outGuardStmt
+                , idxStmt
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", ECall "i32" [ EVar "idx" ] ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroupSize: cfg.workgroupSize
+            , pingPong
+            , mode: if pingPong then "ping-pong" else "map"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TArray inItemTy Nothing, TI32 ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            ]
+          outGuardStmt = SIf
+            (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_out") ]))
+            [ SReturn Nothing ]
+            []
+          entryFn =
+            { attrs: [ wgAttr ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ outGuardStmt
+                , idxStmt
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ ECall "i32" [ EVar "idx" ] ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroupSize: cfg.workgroupSize
+            , pingPong
+            , mode: if pingPong then "ping-pong" else "map"
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
 
       _ ->
         failCG
           ( "Kernel '" <> sig.wgslName
-              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, or `Params -> Int -> Item -> Item` (with matching input/output item type)."
+              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, or `Params -> Array In -> Int -> Out`."
           )
 
 -- | Emit a fullscreen triangle `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
@@ -493,12 +589,19 @@ structNameOf = case _ of
 
 -- | Ensure a top-level PureScript binding is compiled into a WGSL function.
 ensureFunction :: Qualified Ident -> CG FnSig
-ensureFunction qIdent = do
+ensureFunction qIdent = ensureFunctionSpec qIdent []
+
+-- | Ensure a top-level PureScript binding is compiled into a WGSL function,
+-- | specializing any runtime-sized storage array parameters (`Array T`) directly
+-- | to their module-scope WGSL `var<storage, read>` bindings (portable WGSL 1.0).
+ensureFunctionSpec :: Qualified Ident -> Array (Tuple Int String) -> CG FnSig
+ensureFunctionSpec qIdent storageBindings = do
+  let key = Tuple qIdent storageBindings
   st <- get
-  case Map.lookup qIdent st.fnSigs of
+  case Map.lookup key st.fnSigs of
     Just sig -> pure sig
     Nothing -> do
-      when (Set.member qIdent st.visiting) $
+      when (Set.member key st.visiting) $
         failCG ("Direct recursion is forbidden in WGSL (function " <> showQual qIdent <> "). Use a local tail-recursive loop instead.")
       expr <- case Map.lookup qIdent st.globalExprs of
         Just e -> pure e
@@ -526,28 +629,49 @@ ensureFunction qIdent = do
       paramWgslTypes <- traverse resolveTypeCG argExprTypes
       retWgslType <- resolveTypeCG retExprType
 
+      let storageMap = Map.fromFoldable storageBindings
+      -- Verify every runtime-sized storage array parameter is bound to a module storage var
+      _ <- traverse
+        (\(Tuple idx ty) -> case ty of
+          TArray _ Nothing ->
+            case Map.lookup idx storageMap of
+              Just _ -> pure unit
+              Nothing -> failCG ("Runtime-sized Array parameter #" <> show idx <> " of '" <> showQual qIdent <> "' must be bound to a GPU storage buffer.")
+          _ -> pure unit
+        )
+        (Array.mapWithIndex Tuple paramWgslTypes)
+
       wgslName <- allocateFnName qIdent
       let sig = { wgslName, params: paramWgslTypes, ret: retWgslType }
-      modify_ (\s -> s { visiting = Set.insert qIdent s.visiting, fnSigs = Map.insert qIdent sig s.fnSigs })
+      modify_ (\s -> s { visiting = Set.insert key s.visiting, fnSigs = Map.insert key sig s.fnSigs })
 
       let
         initScopeAndParams = foldl
-          (\acc (Tuple (Tuple mbIdent lvl) ty) ->
-            let
-              rawBase = case mbIdent of
-                Just (Ident n) -> sanitizeIdent n
-                Nothing -> "arg"
-              uniqueName = freshLocalName rawBase acc.scope.usedNames
-              param = { name: uniqueName, ty, builtin: Nothing }
-              scope' = acc.scope
-                { locals = Map.insert lvl { name: uniqueName, ty } acc.scope.locals
-                , usedNames = Set.insert uniqueName acc.scope.usedNames
-                }
-            in
-              { scope: scope', params: Array.snoc acc.params param }
+          (\acc (Tuple idx (Tuple (Tuple mbIdent lvl) ty)) ->
+            case Map.lookup idx storageMap of
+              Just bindingName ->
+                let
+                  scope' = acc.scope
+                    { locals = Map.insert lvl { name: bindingName, ty, isStorageBinding: true } acc.scope.locals
+                    }
+                in
+                  { scope: scope', params: acc.params }
+              Nothing ->
+                let
+                  rawBase = case mbIdent of
+                    Just (Ident n) -> sanitizeIdent n
+                    Nothing -> "arg"
+                  uniqueName = freshLocalName rawBase acc.scope.usedNames
+                  param = { name: uniqueName, ty, builtin: Nothing }
+                  scope' = acc.scope
+                    { locals = Map.insert lvl { name: uniqueName, ty, isStorageBinding: false } acc.scope.locals
+                    , usedNames = Set.insert uniqueName acc.scope.usedNames
+                    }
+                in
+                  { scope: scope', params: Array.snoc acc.params param }
           )
           { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [] }
-          (Array.zip peeled.params paramWgslTypes)
+          (Array.mapWithIndex Tuple (Array.zip peeled.params paramWgslTypes))
 
       bodyStmts <- lowerReturn initScopeAndParams.scope (Just retWgslType) peeled.body
 
@@ -562,7 +686,7 @@ ensureFunction qIdent = do
           , body: bodyStmts
           }
       modify_ (\s -> s
-        { visiting = Set.delete qIdent s.visiting
+        { visiting = Set.delete key s.visiting
         , emittedFns = Array.snoc s.emittedFns fn
         })
       pure sig
@@ -684,6 +808,13 @@ lowerAssign scope expectedTy targetVar expr = case expr of
     { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
     pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
 
+lookupStorageBinding :: Scope -> NeutralExpr -> Maybe LocalInfo
+lookupStorageBinding scope expr = case stripTypeExpr expr of
+  NeutralExpr (Local _ lvl) -> do
+    info <- Map.lookup lvl scope.locals
+    if info.isStorageBinding then Just info else Nothing
+  _ -> Nothing
+
 lowerLet
   :: Scope
   -> Maybe Ident
@@ -691,31 +822,36 @@ lowerLet
   -> NeutralExpr
   -> (Scope -> CG (Array WgslStmt))
   -> CG (Array WgslStmt)
-lowerLet scope mbIdent lvl valExpr cont = do
-  let
-    rawBase = case mbIdent of
-      Just (Ident n) -> sanitizeIdent n
-      Nothing -> "tmp"
-    varName = freshLocalName rawBase scope.usedNames
-  if needsStatements valExpr then do
-    valTy <- inferExprWgslType scope valExpr
-    let assignScope = scope { usedNames = Set.insert varName scope.usedNames }
-    assignStmts <- lowerAssign assignScope (Just valTy) varName valExpr
-    let
-      scope' = assignScope
-        { locals = Map.insert lvl { name: varName, ty: valTy } scope.locals
-        }
-    restStmts <- cont scope'
-    pure ([ SVar varName (Just valTy) Nothing ] <> assignStmts <> restStmts)
-  else do
-    { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
-    let
-      scope' = scope
-        { locals = Map.insert lvl { name: varName, ty: valTy } scope.locals
-        , usedNames = Set.insert varName scope.usedNames
-        }
-    restStmts <- cont scope'
-    pure (preStmts <> [ SLet varName (Just valTy) wgslVal ] <> restStmts)
+lowerLet scope mbIdent lvl valExpr cont =
+  case lookupStorageBinding scope valExpr of
+    Just storageInfo ->
+      -- Alias a storage buffer binding without emitting an unconstructible `let arr: array<T>`
+      cont (scope { locals = Map.insert lvl storageInfo scope.locals })
+    Nothing -> do
+      let
+        rawBase = case mbIdent of
+          Just (Ident n) -> sanitizeIdent n
+          Nothing -> "tmp"
+        varName = freshLocalName rawBase scope.usedNames
+      if needsStatements valExpr then do
+        valTy <- inferExprWgslType scope valExpr
+        let assignScope = scope { usedNames = Set.insert varName scope.usedNames }
+        assignStmts <- lowerAssign assignScope (Just valTy) varName valExpr
+        let
+          scope' = assignScope
+            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false } scope.locals
+            }
+        restStmts <- cont scope'
+        pure ([ SVar varName (Just valTy) Nothing ] <> assignStmts <> restStmts)
+      else do
+        { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
+        let
+          scope' = scope
+            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false } scope.locals
+            , usedNames = Set.insert varName scope.usedNames
+            }
+        restStmts <- cont scope'
+        pure (preStmts <> [ SLet varName (Just valTy) wgslVal ] <> restStmts)
 
 needsStatements :: NeutralExpr -> Boolean
 needsStatements (NeutralExpr syn) = case syn of
@@ -783,23 +919,31 @@ lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
         Just initArgExprs -> do
           when (Array.length initArgExprs /= Array.length peeled.params) $
             failCG "Loop argument count mismatch in LetRec."
-          initLowered <- traverse (lowerExpr scope Nothing) initArgExprs
+          initLowered <- traverse (\a -> Tuple (lookupStorageBinding scope a) <$> lowerExpr scope Nothing a) initArgExprs
           let
-            preStmts = Array.concatMap _.stmts initLowered
+            preStmts = Array.concatMap (\(Tuple _ l) -> l.stmts) initLowered
             setup = foldl
-              (\acc (Tuple (Tuple mbIdent lvl) lowered) ->
-                let
-                  base = case mbIdent of
-                    Just (Ident n) -> sanitizeIdent n
-                    Nothing -> "loop_v"
-                  vName = freshLocalName base acc.scope.usedNames
-                  scope' = acc.scope
-                    { locals = Map.insert lvl { name: vName, ty: lowered.ty } acc.scope.locals
-                    , usedNames = Set.insert vName acc.scope.usedNames
-                    }
-                  decl = SVar vName (Just lowered.ty) (Just lowered.expr)
-                in
-                  { scope: scope', vars: Array.snoc acc.vars vName, decls: Array.snoc acc.decls decl }
+              (\acc (Tuple (Tuple mbIdent lvl) (Tuple mbStorage lowered)) ->
+                case mbStorage of
+                  Just storageInfo ->
+                    let
+                      scope' = acc.scope
+                        { locals = Map.insert lvl storageInfo acc.scope.locals }
+                    in
+                      { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
+                  Nothing ->
+                    let
+                      base = case mbIdent of
+                        Just (Ident n) -> sanitizeIdent n
+                        Nothing -> "loop_v"
+                      vName = freshLocalName base acc.scope.usedNames
+                      scope' = acc.scope
+                        { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false } acc.scope.locals
+                        , usedNames = Set.insert vName acc.scope.usedNames
+                        }
+                      decl = SVar vName (Just lowered.ty) (Just lowered.expr)
+                    in
+                      { scope: scope', vars: Array.snoc acc.vars (Just vName), decls: Array.snoc acc.decls decl }
               )
               { scope, vars: [], decls: [] }
               (Array.zip peeled.params initLowered)
@@ -855,18 +999,25 @@ checkTailLoopCall scope fn args = do
 
 lowerTailContinue :: Scope -> TailLoopTarget -> Array NeutralExpr -> CG (Array WgslStmt)
 lowerTailContinue scope target argExprs = do
-  lowered <- traverse (lowerExpr scope Nothing) argExprs
-  let preStmts = Array.concatMap _.stmts lowered
+  let
+    runtimePairs = Array.mapMaybe
+      (\(Tuple mbVar argExpr) -> case mbVar of
+        Just v -> Just (Tuple v argExpr)
+        Nothing -> Nothing
+      )
+      (Array.zip target.paramVars argExprs)
+  lowered <- traverse (\(Tuple v a) -> Tuple v <$> lowerExpr scope Nothing a) runtimePairs
+  let preStmts = Array.concatMap (\(Tuple _ l) -> l.stmts) lowered
   -- Stage next values into temporaries first so simultaneous updates (e.g. swap a b) are safe
   temps <- traverse
-    (\l -> do
+    (\(Tuple v l) -> do
       t <- freshTemp "next"
-      pure { name: t, ty: l.ty, expr: l.expr }
+      pure { varName: v, name: t, ty: l.ty, expr: l.expr }
     )
     lowered
   let
     stageStmts = map (\t -> SLet t.name (Just t.ty) t.expr) temps
-    assignStmts = Array.zipWith (\v t -> SAssign (EVar v) (EVar t.name)) target.paramVars temps
+    assignStmts = map (\t -> SAssign (EVar t.varName) (EVar t.name)) temps
   pure (preStmts <> stageStmts <> assignStmts <> [ SContinue ])
 
 type LoweredExpr =
@@ -1104,12 +1255,25 @@ lowerApp scope expectedTy expr = do
                   let preStmts = Array.concatMap _.stmts loweredArgs
                   constructAdtFromInfo preStmts info ctorName (map _.expr loweredArgs)
                 Nothing -> do
-                  sig <- ensureFunction qIdent
+                  let
+                    indexedArgs = Array.mapWithIndex Tuple argExprs
+                    storageBindings = Array.mapMaybe
+                      (\(Tuple idx a) -> Tuple idx <<< _.name <$> lookupStorageBinding scope a)
+                      indexedArgs
+                    storageIndices = Set.fromFoldable (map (\(Tuple idx _) -> idx) storageBindings)
+                  sig <- ensureFunctionSpec qIdent storageBindings
                   when (Array.length argExprs /= Array.length sig.params) $
                     failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show (Array.length sig.params) <> " args, got " <> show (Array.length argExprs) <> ") is not supported in WGSL.")
+                  let
+                    runtimePairs = Array.mapMaybe
+                      (\(Tuple idx (Tuple a pTy)) ->
+                        if Set.member idx storageIndices then Nothing
+                        else Just (Tuple a pTy)
+                      )
+                      (Array.mapWithIndex Tuple (Array.zip argExprs sig.params))
                   loweredArgs <- traverse
                     (\(Tuple a pTy) -> lowerExpr scope (Just pTy) a)
-                    (Array.zip argExprs sig.params)
+                    runtimePairs
                   let preStmts = Array.concatMap _.stmts loweredArgs
                   pure { stmts: preStmts, expr: ECall sig.wgslName (map _.expr loweredArgs), ty: sig.ret }
     _ ->
@@ -1172,6 +1336,21 @@ lowerBuiltinCall scope lowering argExprs = do
     BuiltinFloorToInt -> case es of
       [ x ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "floor" [ x ] ], ty: TI32 }
       _ -> failCG "WGSL Data.Int.floor expected 1 argument."
+
+    BuiltinArrayLength -> case es of
+      [ arr ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "arrayLength" [ ERef arr ] ], ty: TI32 }
+      _ -> failCG "WGSL Purwgsl.Buffer.length expected 1 argument."
+
+    BuiltinArrayIndex -> case es, ts of
+      [ arr, idx ], [ arrTy, idxTy ] ->
+        let
+          elemTy = case arrTy of
+            TArray el _ -> el
+            _ -> TF32
+          idxExpr = if idxTy == TI32 then ECall "u32" [ idx ] else idx
+        in
+          pure { stmts: preStmts, expr: EIndex arr idxExpr, ty: elemTy }
+      _, _ -> failCG "WGSL Purwgsl.Buffer.index expected 2 arguments."
 
 lowerCtorSaturated
   :: Scope
@@ -1369,10 +1548,12 @@ lowerPrimOp scope _ = case _ of
     let stmts = a.stmts <> b.stmts
     case op2 of
       OpArrayIndex ->
-        let elemTy = case a.ty of
-              TArray el _ -> el
-              _ -> TF32
-        in pure { stmts, expr: EIndex a.expr b.expr, ty: elemTy }
+        let
+          elemTy = case a.ty of
+            TArray el _ -> el
+            _ -> TF32
+          idxExpr = if b.ty == TI32 then ECall "u32" [ b.expr ] else b.expr
+        in pure { stmts, expr: EIndex a.expr idxExpr, ty: elemTy }
       OpBooleanAnd -> pure { stmts, expr: EBinOp "&&" a.expr b.expr, ty: TBool }
       OpBooleanOr -> pure { stmts, expr: EBinOp "||" a.expr b.expr, ty: TBool }
       OpBooleanOrd ord -> pure { stmts, expr: EBinOp (ordOp ord) a.expr b.expr, ty: TBool }

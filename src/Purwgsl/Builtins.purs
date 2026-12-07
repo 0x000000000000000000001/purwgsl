@@ -29,6 +29,8 @@ data BuiltinLowering
   | BuiltinSafeNormalize Int -- vecN safe normalize (guards length == 0)
   | BuiltinCast String -- e.g. f32(x) or i32(floor(x))
   | BuiltinFloorToInt
+  | BuiltinArrayLength
+  | BuiltinArrayIndex
 
 lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
 lookupBuiltin q = Map.lookup q builtinMap
@@ -147,6 +149,10 @@ builtinMap = Map.fromFoldable
   -- Data.Int interop
   , Tuple (qIdent "Data.Int" "toNumber") (BuiltinCast "f32")
   , Tuple (qIdent "Data.Int" "floor") BuiltinFloorToInt
+
+  -- Purwgsl.Buffer (read-only storage buffers)
+  , Tuple (qIdent "Purwgsl.Buffer" "length") BuiltinArrayLength
+  , Tuple (qIdent "Purwgsl.Buffer" "index") BuiltinArrayIndex
   ]
 
 -- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to

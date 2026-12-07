@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Boids Flocking (Ping-Pong Storage Buffers CPU JS vs GPU WGSL)</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --panel: rgba(11, 16, 30, 0.82);
+      --panel-solid: #0b101e;
+      --border: rgba(110, 148, 255, 0.22);
+      --text: #e6eeff;
+      --muted: #8ea0c8;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      touch-action: none;
+    }
+    canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      cursor: crosshair;
+    }
+
+    /* Top HUD bar */
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 14px;
+      pointer-events: auto;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: flex; align-items: center; gap: 11px;
+    }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
+    .brand h1 {
+      font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em;
+    }
+    .brand h1 span { color: var(--gpu); }
+    .brand p {
+      font-size: 11.5px; color: var(--muted); margin-top: 2px;
+    }
+    .brand code {
+      font-family: var(--mono); color: #cbd5ff; font-size: 11px;
+    }
+
+    /* Mode toggle */
+    .mode-switch {
+      display: flex; gap: 6px; padding: 5px;
+    }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 8px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.16s ease; display: flex; align-items: center; gap: 7px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.22));
+      border-color: rgba(34, 211, 238, 0.55);
+      color: #ecfeff;
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.25);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.6);
+      color: #fef3c7;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.2);
+    }
+
+    /* Stats */
+    .stats {
+      display: flex; align-items: center; gap: 16px;
+    }
+    .stat { text-align: right; }
+    .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 16.5px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 13px;
+    }
+    .ctrl-group {
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .ctrl-label {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    }
+    .pill-row {
+      display: flex; gap: 4px; flex-wrap: wrap;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s ease; font-family: var(--mono);
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148, 180, 255, 0.45); }
+    .pill.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      padding: 6px 11px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .action-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(167, 139, 250, 0.25));
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    /* Parity banner */
+    #parity-badge {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      padding: 5px 9px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
+      display: none;
+    }
+    #parity-badge.pass { display: inline-block; color: var(--ok); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08); }
+    #parity-badge.fail { display: inline-block; color: var(--err); border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.1); }
+
+    /* Inspector drawer */
+    .inspector {
+      position: fixed; top: 82px; right: 16px; bottom: 88px;
+      width: min(940px, calc(100vw - 32px));
+      background: rgba(8, 12, 24, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: none; flex-direction: column;
+      z-index: 20; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+    }
+    .inspector.open { display: flex; }
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+    }
+    .inspector-tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--text);
+    }
+    .inspector-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+    }
+    .split-code {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%;
+    }
+    @media (max-width: 780px) {
+      .split-code { grid-template-columns: 1fr; }
+      .brand p { display: none; }
+      .stats { gap: 10px; }
+      .stat-value { font-size: 14px; }
+    }
+    .code-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.16); border-radius: 10px;
+      overflow: hidden;
+    }
+    .code-pane-title {
+      padding: 8px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--accent);
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(110, 148, 255, 0.14);
+      display: flex; justify-content: space-between;
+    }
+    .code-pane pre {
+      flex: 1; overflow: auto; padding: 12px; font-family: var(--mono); font-size: 11.5px;
+      line-height: 1.5; color: #d6e4ff; white-space: pre;
+    }
+    .layout-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;
+    }
+    .layout-card {
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.18); border-radius: 10px;
+      padding: 12px;
+    }
+    .layout-card h3 {
+      font-family: var(--mono); font-size: 13px; color: var(--gpu); margin-bottom: 6px;
+    }
+    .layout-meta {
+      font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px;
+    }
+    table.layout-tbl {
+      width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px;
+    }
+    table.layout-tbl th, table.layout-tbl td {
+      text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    table.layout-tbl th { color: var(--muted); font-weight: 500; }
+
+    #status-banner {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      z-index: 30; display: none; max-width: 640px; text-align: center;
+      background: rgba(251, 113, 133, 0.14); border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #ffe4e6; padding: 10px 16px; border-radius: 12px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div id="status-banner"></div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
+      <div>
+        <h1><span>purwgsl</span>: Boids Flocking <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
+        <p>Inter-thread <code>storage, read</code> + ping-pong: <code>stepBoid :: Params -&gt; Array Boid -&gt; Int -&gt; Boid</code></p>
+      </div>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (Ping-Pong WGSL)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="stat-step-label">GPU Submit</div>
+        <div id="stat-step" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Boids</div>
+        <div id="stat-count" class="stat-value">4,096</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Pairs / Frame</div>
+        <div id="stat-pairs" class="stat-value ok-color">16.8M</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Cue ADT (PureScript Sum Type)</span>
+        <div class="pill-row" id="cue-pills">
+          <button class="pill active" data-cue="Predator">Predator</button>
+          <button class="pill" data-cue="Beacon">Beacon</button>
+          <button class="pill" data-cue="VortexCue">VortexCue</button>
+          <button class="pill" data-cue="FreeFlock">FreeFlock</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Flock Size (O(N²) neighbors)</span>
+        <div class="pill-row" id="count-pills">
+          <button class="pill" data-count="512">512</button>
+          <button class="pill" data-count="1024">1k</button>
+          <button class="pill" data-count="2048">2k</button>
+          <button class="pill active" data-count="4096">4k</button>
+          <button class="pill" data-count="8192">8k</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Actions</span>
+        <div class="pill-row">
+          <button id="btn-reset" class="action-btn">Reset</button>
+          <button id="btn-parity" class="action-btn">Verify CPU ≡ GPU</button>
+          <button id="btn-inspector" class="action-btn primary">Inspect PS ↔ WGSL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span id="parity-badge"></span>
+      <span style="font-size:11.5px;color:var(--muted);">Move cursor to guide or scatter flocks · Hold click to boost</span>
+    </div>
+  </div>
+
+  <div id="inspector" class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-tabs">
+        <button class="tab-btn active" data-tab="code">PureScript ↔ Generated WGSL</button>
+        <button class="tab-btn" data-tab="layout">TAST Memory Layout (WGSL §14.4)</button>
+      </div>
+      <button id="btn-close-inspector" class="action-btn">Close</button>
+    </div>
+    <div class="inspector-body">
+      <div id="tab-code" class="split-code">
+        <div class="code-pane">
+          <div class="code-pane-title"><span>src/Boids.purs</span><span>Shared CPU + GPU Source</span></div>
+          <pre id="code-ps">Loading...</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-title"><span>dist/boids.wgsl</span><span>Compiled by purwgsl (ping-pong)</span></div>
+          <pre id="code-wgsl">Loading...</pre>
+        </div>
+      </div>
+      <div id="tab-layout" class="layout-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as BoidsPS from './dist/boids.cpu.js';
+    import { LAYOUT, KERNEL, packParams, packBoid, unpackBoid } from './dist/boids.layout.js';
+
+    const RENDER_SHADER = /* wgsl */ `
+      struct Boid {
+        pos: vec2<f32>,
+        vel: vec2<f32>,
+        species: i32,
+        energy: f32,
+      }
+      struct RenderUniforms {
+        bounds: vec2<f32>,
+        size: f32,
+        aspect: f32,
+      }
+      struct VSOut {
+        @builtin(position) pos: vec4<f32>,
+        @location(0) color: vec3<f32>,
+        @location(1) alpha: f32,
+      }
+      @group(0) @binding(0) var<storage, read> boids: array<Boid>;
+      @group(0) @binding(1) var<uniform> u_render: RenderUniforms;
+
+      @vertex
+      fn vs_main(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VSOut {
+        // Sleek swept-wing dart (2 triangles sharing nose and notched tail)
+        var verts = array<vec2<f32>, 6>(
+          vec2<f32>( 1.15,  0.00),
+          vec2<f32>(-0.78,  0.56),
+          vec2<f32>(-0.36,  0.00),
+          vec2<f32>( 1.15,  0.00),
+          vec2<f32>(-0.36,  0.00),
+          vec2<f32>(-0.78, -0.56)
+        );
+        let b = boids[iid];
+        let vlen = length(b.vel);
+        let fwd = select(vec2<f32>(1.0, 0.0), b.vel / vlen, vlen > 0.0001);
+        let right = vec2<f32>(-fwd.y, fwd.x);
+        let local = verts[vid];
+        let scale = u_render.size * (0.85 + b.energy * 0.45);
+        let worldOff = (fwd * local.x + right * local.y) * scale;
+        let ndc = vec2<f32>((b.pos.x + worldOff.x) / u_render.bounds.x, (b.pos.y + worldOff.y) / u_render.bounds.y);
+
+        var baseCol = vec3<f32>(0.15, 0.86, 0.98);
+        if (b.species == 1i) {
+          baseCol = vec3<f32>(0.76, 0.48, 1.00);
+        } else if (b.species == 2i) {
+          baseCol = vec3<f32>(1.00, 0.72, 0.24);
+        }
+        let tipBoost = select(0.75, 1.35, vid == 0u || vid == 3u);
+        let glow = (0.62 + b.energy * 0.72) * tipBoost;
+
+        var out: VSOut;
+        out.pos = vec4<f32>(ndc, 0.0, 1.0);
+        out.color = baseCol * glow;
+        out.alpha = 0.72 + b.energy * 0.26;
+        return out;
+      }
+
+      @fragment
+      fn fs_main(vs_in: VSOut) -> @location(0) vec4<f32> {
+        return vec4<f32>(vs_in.color, vs_in.alpha);
+      }
+    `;
+
+    const canvas = document.getElementById('canvas');
+    const statusBanner = document.getElementById('status-banner');
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const statFps = document.getElementById('stat-fps');
+    const statStep = document.getElementById('stat-step');
+    const statCount = document.getElementById('stat-count');
+    const statPairs = document.getElementById('stat-pairs');
+    const parityBadge = document.getElementById('parity-badge');
+    const inspector = document.getElementById('inspector');
+
+    const state = {
+      mode: 'gpu',
+      cueMode: 'Predator',
+      boidCount: 4096,
+      mouseWorld: { x: 0, y: 0 },
+      mouseActive: false,
+      mouseDown: false,
+      bounds: { x: 1.6, y: 1.0 },
+      aspect: 1.6,
+      time: 0,
+      hasWebGPU: false,
+      device: null,
+      context: null,
+      format: null,
+      computePipeline: null,
+      renderPipeline: null,
+      boidBufA: null,
+      boidBufB: null,
+      paramsBuffer: null,
+      renderUniformBuffer: null,
+      computeBgAtoB: null,
+      computeBgBtoA: null,
+      renderBgA: null,
+      renderBgB: null,
+      pingIdx: 0, // 0 => active state is in boidBufA, 1 => boidBufB
+      stagingBytes: null,
+      stagingView: null,
+      cpuBoids: [],
+    };
+
+    function showError(msg) {
+      statusBanner.textContent = msg;
+      statusBanner.style.display = 'block';
+    }
+
+    function createInitialBoids(count) {
+      const list = new Array(count);
+      let s = 4242 >>> 0;
+      const rand = () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < count; i++) {
+        const species = i % 3;
+        const clusterAng = (species / 3) * Math.PI * 2 + 0.4;
+        const cx = Math.cos(clusterAng) * state.bounds.x * 0.42;
+        const cy = Math.sin(clusterAng) * state.bounds.y * 0.36;
+        const a = rand() * Math.PI * 2;
+        const r = Math.pow(rand(), 0.55) * 0.42;
+        const px = Math.max(-state.bounds.x * 0.92, Math.min(state.bounds.x * 0.92, cx + Math.cos(a) * r));
+        const py = Math.max(-state.bounds.y * 0.92, Math.min(state.bounds.y * 0.92, cy + Math.sin(a) * r));
+        const heading = clusterAng + Math.PI * 0.5 + (rand() - 0.5) * 1.1;
+        const speed = 0.45 + rand() * 0.35;
+        list[i] = {
+          pos: new BoidsPS.Vec2(px, py),
+          vel: new BoidsPS.Vec2(Math.cos(heading) * speed, Math.sin(heading) * speed),
+          species,
+          energy: 0.3 + rand() * 0.35,
+        };
+      }
+      return list;
+    }
+
+    function buildCueADT(cx, cy) {
+      const boost = state.mouseDown ? 2.1 : 1.0;
+      const c = new BoidsPS.Vec2(cx, cy);
+      switch (state.cueMode) {
+        case 'Predator':
+          return new BoidsPS.Predator(c, 0.52 * (state.mouseDown ? 1.35 : 1.0), 4.6 * boost);
+        case 'Beacon':
+          return new BoidsPS.Beacon(c, 1.15, 2.4 * boost);
+        case 'VortexCue':
+          return new BoidsPS.VortexCue(c, 2.5 * boost, 0.72 * boost);
+        case 'FreeFlock':
+          return BoidsPS.FreeFlock.value;
+        default:
+          return BoidsPS.FreeFlock.value;
+      }
+    }
+
+    function currentParams(dt) {
+      const cx = state.mouseActive
+        ? state.mouseWorld.x
+        : Math.sin(state.time * 0.55) * state.bounds.x * 0.55;
+      const cy = state.mouseActive
+        ? state.mouseWorld.y
+        : Math.cos(state.time * 0.78) * state.bounds.y * 0.48;
+      return {
+        cue: buildCueADT(cx, cy),
+        bounds: new BoidsPS.Vec2(state.bounds.x, state.bounds.y),
+        dt,
+        viewRadius: state.boidCount >= 4096 ? 0.16 : 0.21,
+        sepRadius: state.boidCount >= 4096 ? 0.045 : 0.062,
+        sepWeight: 2.05,
+        alignWeight: 1.55,
+        cohWeight: 1.35,
+        maxSpeed: 1.08,
+        minSpeed: 0.36,
+      };
+    }
+
+    function formatPairs(n) {
+      const pairs = n * n;
+      if (pairs >= 1e6) return `${(pairs / 1e6).toFixed(1)}M`;
+      return `${Math.round(pairs / 1e3)}k`;
+    }
+
+    function allocateBoidBuffers(count) {
+      state.boidCount = count;
+      state.pingIdx = 0;
+      statCount.textContent = count.toLocaleString('en-US');
+      statPairs.textContent = formatPairs(count);
+      const stride = LAYOUT.Boid.stride;
+      state.cpuBoids = createInitialBoids(count);
+      state.stagingBytes = new Uint8Array(count * stride);
+      state.stagingView = new DataView(state.stagingBytes.buffer);
+      for (let i = 0; i < count; i++) {
+        packBoid(state.cpuBoids[i], state.stagingView, i * stride);
+      }
+
+      if (!state.hasWebGPU) return;
+      if (state.boidBufA) state.boidBufA.destroy();
+      if (state.boidBufB) state.boidBufB.destroy();
+
+      const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+      state.boidBufA = state.device.createBuffer({ size: state.stagingBytes.byteLength, usage });
+      state.boidBufB = state.device.createBuffer({ size: state.stagingBytes.byteLength, usage });
+      state.device.queue.writeBuffer(state.boidBufA, 0, state.stagingBytes);
+      state.device.queue.writeBuffer(state.boidBufB, 0, state.stagingBytes);
+
+      const cLayout = state.computePipeline.getBindGroupLayout(0);
+      state.computeBgAtoB = state.device.createBindGroup({
+        layout: cLayout,
+        entries: [
+          { binding: 0, resource: { buffer: state.paramsBuffer } },
+          { binding: 1, resource: { buffer: state.boidBufA } },
+          { binding: 2, resource: { buffer: state.boidBufB } },
+        ],
+      });
+      state.computeBgBtoA = state.device.createBindGroup({
+        layout: cLayout,
+        entries: [
+          { binding: 0, resource: { buffer: state.paramsBuffer } },
+          { binding: 1, resource: { buffer: state.boidBufB } },
+          { binding: 2, resource: { buffer: state.boidBufA } },
+        ],
+      });
+
+      const rLayout = state.renderPipeline.getBindGroupLayout(0);
+      state.renderBgA = state.device.createBindGroup({
+        layout: rLayout,
+        entries: [
+          { binding: 0, resource: { buffer: state.boidBufA } },
+          { binding: 1, resource: { buffer: state.renderUniformBuffer } },
+        ],
+      });
+      state.renderBgB = state.device.createBindGroup({
+        layout: rLayout,
+        entries: [
+          { binding: 0, resource: { buffer: state.boidBufB } },
+          { binding: 1, resource: { buffer: state.renderUniformBuffer } },
+        ],
+      });
+    }
+
+    async function syncGpuToCpu() {
+      if (!state.hasWebGPU) return;
+      const activeBuf = state.pingIdx === 0 ? state.boidBufA : state.boidBufB;
+      if (!activeBuf) return;
+      const byteSize = state.boidCount * LAYOUT.Boid.stride;
+      const readBuf = state.device.createBuffer({
+        size: byteSize,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const enc = state.device.createCommandEncoder();
+      enc.copyBufferToBuffer(activeBuf, 0, readBuf, 0, byteSize);
+      state.device.queue.submit([enc.finish()]);
+      await readBuf.mapAsync(GPUMapMode.READ);
+      const view = new DataView(readBuf.getMappedRange().slice(0));
+      readBuf.unmap();
+      readBuf.destroy();
+
+      const stride = LAYOUT.Boid.stride;
+      for (let i = 0; i < state.boidCount; i++) {
+        const u = unpackBoid(view, i * stride);
+        state.cpuBoids[i] = {
+          pos: new BoidsPS.Vec2(u.pos.value0, u.pos.value1),
+          vel: new BoidsPS.Vec2(u.vel.value0, u.vel.value1),
+          species: u.species,
+          energy: u.energy,
+        };
+      }
+    }
+
+    function syncCpuToGpu() {
+      if (!state.hasWebGPU) return;
+      const stride = LAYOUT.Boid.stride;
+      for (let i = 0; i < state.boidCount; i++) {
+        packBoid(state.cpuBoids[i], state.stagingView, i * stride);
+      }
+      const activeBuf = state.pingIdx === 0 ? state.boidBufA : state.boidBufB;
+      if (activeBuf) {
+        state.device.queue.writeBuffer(activeBuf, 0, state.stagingBytes);
+      }
+    }
+
+    // Live 3-step ping-pong CPU JS ≡ GPU WGSL parity test across all 4 Cue ADTs
+    async function verifyCpuGpuParity() {
+      if (!state.hasWebGPU) {
+        parityBadge.className = 'fail';
+        parityBadge.textContent = 'WebGPU unavailable for parity test';
+        return { ok: false, maxDiff: Infinity };
+      }
+      const sampleCount = 128;
+      const steps = 3;
+      const stride = LAYOUT.Boid.stride;
+      const samples = createInitialBoids(sampleCount);
+      const cues = [
+        ['Predator', new BoidsPS.Predator(new BoidsPS.Vec2(0.15, -0.1), 0.55, 4.2)],
+        ['Beacon', new BoidsPS.Beacon(new BoidsPS.Vec2(-0.2, 0.2), 0.9, 2.6)],
+        ['VortexCue', new BoidsPS.VortexCue(new BoidsPS.Vec2(0.0, 0.0), 2.4, 0.7)],
+        ['FreeFlock', BoidsPS.FreeFlock.value],
+      ];
+
+      const inBytes = new Uint8Array(sampleCount * stride);
+      const inView = new DataView(inBytes.buffer);
+      for (let i = 0; i < sampleCount; i++) packBoid(samples[i], inView, i * stride);
+
+      let maxDiff = 0;
+      const perCue = {};
+
+      for (const [name, cueAdt] of cues) {
+        const params = {
+          cue: cueAdt,
+          bounds: new BoidsPS.Vec2(1.6, 1.0),
+          dt: 0.016,
+          viewRadius: 0.22,
+          sepRadius: 0.065,
+          sepWeight: 1.85,
+          alignWeight: 1.4,
+          cohWeight: 1.25,
+          maxSpeed: 1.05,
+          minSpeed: 0.32,
+        };
+        const pBytes = new Uint8Array(LAYOUT.Params.stride);
+        packParams(params, new DataView(pBytes.buffer), 0);
+
+        const pBuf = state.device.createBuffer({ size: pBytes.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        const bA = state.device.createBuffer({ size: inBytes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+        const bB = state.device.createBuffer({ size: inBytes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+        const rBuf = state.device.createBuffer({ size: inBytes.byteLength, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        state.device.queue.writeBuffer(pBuf, 0, pBytes);
+        state.device.queue.writeBuffer(bA, 0, inBytes);
+
+        const cLayout = state.computePipeline.getBindGroupLayout(0);
+        const bgAB = state.device.createBindGroup({
+          layout: cLayout,
+          entries: [
+            { binding: 0, resource: { buffer: pBuf } },
+            { binding: 1, resource: { buffer: bA } },
+            { binding: 2, resource: { buffer: bB } },
+          ],
+        });
+        const bgBA = state.device.createBindGroup({
+          layout: cLayout,
+          entries: [
+            { binding: 0, resource: { buffer: pBuf } },
+            { binding: 1, resource: { buffer: bB } },
+            { binding: 2, resource: { buffer: bA } },
+          ],
+        });
+
+        const enc = state.device.createCommandEncoder();
+        for (let s = 0; s < steps; s++) {
+          const pass = enc.beginComputePass();
+          pass.setPipeline(state.computePipeline);
+          pass.setBindGroup(0, s % 2 === 0 ? bgAB : bgBA);
+          pass.dispatchWorkgroups(Math.ceil(sampleCount / KERNEL.workgroupSize));
+          pass.end();
+        }
+        enc.copyBufferToBuffer(steps % 2 === 1 ? bB : bA, 0, rBuf, 0, inBytes.byteLength);
+        state.device.queue.submit([enc.finish()]);
+
+        await rBuf.mapAsync(GPUMapMode.READ);
+        const outView = new DataView(rBuf.getMappedRange().slice(0));
+        rBuf.unmap();
+        pBuf.destroy();
+        bA.destroy();
+        bB.destroy();
+        rBuf.destroy();
+
+        let cpuCur = new Array(sampleCount);
+        for (let i = 0; i < sampleCount; i++) {
+          const u = unpackBoid(inView, i * stride);
+          cpuCur[i] = {
+            pos: new BoidsPS.Vec2(u.pos.value0, u.pos.value1),
+            vel: new BoidsPS.Vec2(u.vel.value0, u.vel.value1),
+            species: u.species,
+            energy: u.energy,
+          };
+        }
+        const stepP = BoidsPS.stepBoid(params);
+        for (let s = 0; s < steps; s++) {
+          const f = stepP(cpuCur);
+          const next = new Array(sampleCount);
+          for (let i = 0; i < sampleCount; i++) next[i] = f(i);
+          cpuCur = next;
+        }
+
+        let cueMax = 0;
+        for (let i = 0; i < sampleCount; i++) {
+          const g = unpackBoid(outView, i * stride);
+          const c = cpuCur[i];
+          const diffs = [
+            Math.abs(c.pos.value0 - g.pos.value0),
+            Math.abs(c.pos.value1 - g.pos.value1),
+            Math.abs(c.vel.value0 - g.vel.value0),
+            Math.abs(c.vel.value1 - g.vel.value1),
+            Math.abs(c.energy - g.energy),
+          ];
+          for (const d of diffs) {
+            if (d > cueMax) cueMax = d;
+            if (d > maxDiff) maxDiff = d;
+          }
+        }
+        perCue[name] = cueMax;
+      }
+
+      const ok = Number.isFinite(maxDiff) && maxDiff < 5e-4;
+      parityBadge.className = ok ? 'pass' : 'fail';
+      parityBadge.textContent = ok
+        ? `CPU ≡ GPU PASS (4 Cues × ${steps} ping-pong steps, max Δ = ${maxDiff.toExponential(2)})`
+        : `CPU ≠ GPU FAIL (max Δ = ${maxDiff.toExponential(2)})`;
+      window.__purwgslParity = { ok, maxDiff, perCue };
+      return window.__purwgslParity;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      state.aspect = canvas.width / canvas.height;
+      state.bounds = { x: state.aspect, y: 1.0 };
+    }
+
+    function renderInspectorLayout() {
+      const container = document.getElementById('tab-layout');
+      container.innerHTML = '';
+      for (const [name, info] of Object.entries(LAYOUT)) {
+        const card = document.createElement('div');
+        card.className = 'layout-card';
+        const rows = info.fields
+          .map(
+            (f) => `<tr>
+              <td>${f.name}</td>
+              <td>${f.type}</td>
+              <td>+${f.offset}B</td>
+              <td>${f.size}B</td>
+              <td>${f.align}B</td>
+            </tr>`,
+          )
+          .join('');
+        card.innerHTML = `
+          <h3>struct ${name}</h3>
+          <div class="layout-meta">size: ${info.size}B · align: ${info.align}B · stride: ${info.stride}B · ${info.addressSpace}</div>
+          <table class="layout-tbl">
+            <thead><tr><th>Field</th><th>WGSL Type</th><th>Offset</th><th>Size</th><th>Align</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+        container.appendChild(card);
+      }
+    }
+
+    async function init() {
+      resize();
+      window.addEventListener('resize', resize);
+
+      const [wgslText, psText] = await Promise.all([
+        fetch('./dist/boids.wgsl').then((r) => r.text()),
+        fetch('./dist/Boids.purs').then((r) => r.text()),
+      ]);
+      document.getElementById('code-wgsl').textContent = wgslText;
+      document.getElementById('code-ps').textContent = psText;
+      renderInspectorLayout();
+
+      if (navigator.gpu) {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        if (adapter) {
+          const device = await adapter.requestDevice();
+          device.addEventListener('uncapturederror', (e) => {
+            console.error('[WebGPU error]', e.error);
+            showError(`WebGPU error: ${e.error.message}`);
+          });
+          const context = canvas.getContext('webgpu');
+          const format = navigator.gpu.getPreferredCanvasFormat();
+          context.configure({ device, format, alphaMode: 'opaque' });
+
+          const computeModule = device.createShaderModule({ code: wgslText });
+          const info = await computeModule.getCompilationInfo();
+          const errors = info.messages.filter((m) => m.type === 'error');
+          if (errors.length > 0) {
+            showError(`WGSL validation failed:\n${errors.map((e) => `L${e.lineNum}:${e.linePos} ${e.message}`).join('\n')}`);
+            window.__purwgslWgslErrors = errors;
+            return;
+          }
+          window.__purwgslWgslErrors = [];
+
+          const computePipeline = device.createComputePipeline({
+            layout: 'auto',
+            compute: { module: computeModule, entryPoint: 'main' },
+          });
+
+          const renderModule = device.createShaderModule({ code: RENDER_SHADER });
+          const renderPipeline = device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module: renderModule, entryPoint: 'vs_main' },
+            fragment: {
+              module: renderModule,
+              entryPoint: 'fs_main',
+              targets: [
+                {
+                  format,
+                  blend: {
+                    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                  },
+                },
+              ],
+            },
+            primitive: { topology: 'triangle-list' },
+          });
+
+          state.device = device;
+          state.context = context;
+          state.format = format;
+          state.computePipeline = computePipeline;
+          state.renderPipeline = renderPipeline;
+          state.paramsBuffer = device.createBuffer({
+            size: LAYOUT.Params.stride,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          });
+          state.renderUniformBuffer = device.createBuffer({
+            size: 16,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          });
+          state.hasWebGPU = true;
+        }
+      }
+
+      if (!state.hasWebGPU) {
+        state.mode = 'cpu';
+        state.boidCount = 512;
+        btnGpu.classList.remove('active-gpu');
+        btnCpu.classList.add('active-cpu');
+        statFps.className = 'stat-value cpu-color';
+        document.getElementById('stat-step-label').textContent = 'CPU Step';
+        for (const el of document.querySelectorAll('#count-pills .pill')) {
+          el.classList.toggle('active', Number(el.dataset.count) === 512);
+        }
+        showError('WebGPU not available in this browser: running PureScript JS CPU fallback.');
+      }
+
+      allocateBoidBuffers(state.boidCount);
+
+      if (state.hasWebGPU) {
+        await verifyCpuGpuParity();
+      }
+
+      const updateMouse = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+        state.mouseWorld.x = nx * state.bounds.x;
+        state.mouseWorld.y = ny * state.bounds.y;
+        state.mouseActive = true;
+      };
+      canvas.addEventListener('pointermove', updateMouse);
+      canvas.addEventListener('pointerdown', (e) => { state.mouseDown = true; updateMouse(e); });
+      window.addEventListener('pointerup', () => { state.mouseDown = false; });
+      canvas.addEventListener('pointerleave', () => { state.mouseActive = false; state.mouseDown = false; });
+
+      btnGpu.addEventListener('click', () => {
+        if (!state.hasWebGPU) {
+          showError('WebGPU is required for GPU mode.');
+          return;
+        }
+        if (state.mode === 'cpu') syncCpuToGpu();
+        state.mode = 'gpu';
+        btnGpu.classList.add('active-gpu');
+        btnCpu.classList.remove('active-cpu');
+        statFps.className = 'stat-value gpu-color';
+        document.getElementById('stat-step-label').textContent = 'GPU Submit';
+      });
+      btnCpu.addEventListener('click', async () => {
+        if (state.mode === 'gpu' && state.hasWebGPU) {
+          await syncGpuToCpu();
+        }
+        state.mode = 'cpu';
+        btnCpu.classList.add('active-cpu');
+        btnGpu.classList.remove('active-gpu');
+        statFps.className = 'stat-value cpu-color';
+        document.getElementById('stat-step-label').textContent = 'CPU Step';
+      });
+
+      document.getElementById('cue-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cue]');
+        if (!btn) return;
+        state.cueMode = btn.dataset.cue;
+        for (const el of document.querySelectorAll('#cue-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+      });
+
+      document.getElementById('count-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-count]');
+        if (!btn) return;
+        for (const el of document.querySelectorAll('#count-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+        allocateBoidBuffers(Number(btn.dataset.count));
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        allocateBoidBuffers(state.boidCount);
+      });
+      document.getElementById('btn-parity').addEventListener('click', () => verifyCpuGpuParity());
+      document.getElementById('btn-inspector').addEventListener('click', () => {
+        inspector.classList.toggle('open');
+      });
+      document.getElementById('btn-close-inspector').addEventListener('click', () => {
+        inspector.classList.remove('open');
+      });
+      for (const tabBtn of document.querySelectorAll('.tab-btn')) {
+        tabBtn.addEventListener('click', () => {
+          for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('active', b === tabBtn);
+          const tab = tabBtn.dataset.tab;
+          document.getElementById('tab-code').style.display = tab === 'code' ? 'grid' : 'none';
+          document.getElementById('tab-layout').style.display = tab === 'layout' ? 'grid' : 'none';
+        });
+      }
+
+      const paramsBytes = new Uint8Array(LAYOUT.Params.stride);
+      const paramsView = new DataView(paramsBytes.buffer);
+      const renderUniformData = new Float32Array(4);
+      const ctx2d = !state.hasWebGPU ? canvas.getContext('2d') : null;
+      const speciesColors = ['#22d3ee', '#c084fc', '#fbbf24'];
+
+      let lastTs = performance.now();
+      let fpsFrames = 0;
+      let fpsAccum = 0;
+      let smoothedStepMs = 0;
+
+      function frame(now) {
+        const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+        lastTs = now;
+        state.time += rawDt;
+
+        const params = currentParams(0.016);
+        const t0 = performance.now();
+        const dartSize = state.boidCount >= 4096 ? 0.014 : state.boidCount >= 2048 ? 0.018 : 0.024;
+
+        if (state.mode === 'gpu' && state.hasWebGPU) {
+          packParams(params, paramsView, 0);
+          state.device.queue.writeBuffer(state.paramsBuffer, 0, paramsBytes);
+
+          renderUniformData[0] = state.bounds.x;
+          renderUniformData[1] = state.bounds.y;
+          renderUniformData[2] = dartSize;
+          renderUniformData[3] = state.aspect;
+          state.device.queue.writeBuffer(state.renderUniformBuffer, 0, renderUniformData);
+
+          const computeBg = state.pingIdx === 0 ? state.computeBgAtoB : state.computeBgBtoA;
+          const nextPing = 1 - state.pingIdx;
+          const renderBg = nextPing === 0 ? state.renderBgA : state.renderBgB;
+
+          const encoder = state.device.createCommandEncoder();
+          const cPass = encoder.beginComputePass();
+          cPass.setPipeline(state.computePipeline);
+          cPass.setBindGroup(0, computeBg);
+          cPass.dispatchWorkgroups(Math.ceil(state.boidCount / KERNEL.workgroupSize));
+          cPass.end();
+
+          const rPass = encoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view: state.context.getCurrentTexture().createView(),
+                clearValue: { r: 0.018, g: 0.025, b: 0.052, a: 1.0 },
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+          });
+          rPass.setPipeline(state.renderPipeline);
+          rPass.setBindGroup(0, renderBg);
+          rPass.draw(6, state.boidCount);
+          rPass.end();
+
+          state.device.queue.submit([encoder.finish()]);
+          state.pingIdx = nextPing;
+        } else {
+          // CPU path: execute the EXACT SAME PureScript `stepBoid` ping-pong loop in JS!
+          const cur = state.cpuBoids;
+          const n = cur.length;
+          const next = new Array(n);
+          const stepFrame = BoidsPS.stepBoid(params)(cur);
+          const stride = LAYOUT.Boid.stride;
+          const view = state.stagingView;
+          for (let i = 0; i < n; i++) {
+            const b = stepFrame(i);
+            next[i] = b;
+            if (state.hasWebGPU) {
+              packBoid(b, view, i * stride);
+            }
+          }
+          state.cpuBoids = next;
+
+          if (state.hasWebGPU) {
+            const activeBuf = state.pingIdx === 0 ? state.boidBufA : state.boidBufB;
+            const renderBg = state.pingIdx === 0 ? state.renderBgA : state.renderBgB;
+            state.device.queue.writeBuffer(activeBuf, 0, state.stagingBytes);
+
+            renderUniformData[0] = state.bounds.x;
+            renderUniformData[1] = state.bounds.y;
+            renderUniformData[2] = dartSize;
+            renderUniformData[3] = state.aspect;
+            state.device.queue.writeBuffer(state.renderUniformBuffer, 0, renderUniformData);
+
+            const encoder = state.device.createCommandEncoder();
+            const rPass = encoder.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: state.context.getCurrentTexture().createView(),
+                  clearValue: { r: 0.018, g: 0.025, b: 0.052, a: 1.0 },
+                  loadOp: 'clear',
+                  storeOp: 'store',
+                },
+              ],
+            });
+            rPass.setPipeline(state.renderPipeline);
+            rPass.setBindGroup(0, renderBg);
+            rPass.draw(6, state.boidCount);
+            rPass.end();
+            state.device.queue.submit([encoder.finish()]);
+          } else if (ctx2d) {
+            ctx2d.fillStyle = '#05070e';
+            ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+            const hw = canvas.width * 0.5;
+            const hh = canvas.height * 0.5;
+            for (let i = 0; i < n; i++) {
+              const b = next[i];
+              const x = (b.pos.value0 / state.bounds.x + 1) * hw;
+              const y = (1 - b.pos.value1 / state.bounds.y) * hh;
+              const ang = Math.atan2(-b.vel.value1, b.vel.value0);
+              ctx2d.save();
+              ctx2d.translate(x, y);
+              ctx2d.rotate(ang);
+              ctx2d.fillStyle = speciesColors[b.species % 3];
+              ctx2d.beginPath();
+              ctx2d.moveTo(6, 0);
+              ctx2d.lineTo(-4, 3);
+              ctx2d.lineTo(-4, -3);
+              ctx2d.closePath();
+              ctx2d.fill();
+              ctx2d.restore();
+            }
+          }
+        }
+
+        const stepMs = performance.now() - t0;
+        smoothedStepMs = smoothedStepMs === 0 ? stepMs : smoothedStepMs * 0.85 + stepMs * 0.15;
+
+        fpsFrames++;
+        fpsAccum += rawDt;
+        if (fpsAccum >= 0.25) {
+          const fps = fpsFrames / fpsAccum;
+          statFps.textContent = fps >= 10 ? String(Math.round(fps)) : fps.toFixed(1);
+          statStep.textContent = `${smoothedStepMs.toFixed(2)} ms`;
+          window.__purwgslStats = { mode: state.mode, fps, stepMs: smoothedStepMs, count: state.boidCount };
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    init().catch((err) => {
+      console.error(err);
+      showError(String(err));
+    });
+  </script>
+</body>
+</html>

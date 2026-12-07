@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>2 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>3 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -345,6 +345,32 @@
             <span class="cap-badge">class Sdf</span>
           </div>
           <div class="tile-sig">shadePixel :: Params -&gt; Vec2 -&gt; Vec4</div>
+        </div>
+      </a>
+
+      <!-- POC #03: Boids Flocking -->
+      <a class="tile" href="./boids/">
+        <div class="tile-preview">
+          <canvas id="preview-boids" width="480" height="270"></canvas>
+          <span class="tile-index">POC #03</span>
+          <span class="tile-stage">Ping-Pong @compute</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Boids Flocking (O(N²))</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Multi-species flocking with <strong>4,096 to 8,192 agents</strong> reading every neighbor from a read-only GPU storage buffer (16.8M+ pair interactions per frame) with zero-copy ping-pong swaps.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">storage, read</span>
+            <span class="cap-badge">Ping-Pong</span>
+            <span class="cap-badge">Purwgsl.Buffer</span>
+            <span class="cap-badge">Helper Specialization</span>
+            <span class="cap-badge">Cue ADT</span>
+          </div>
+          <div class="tile-sig">stepBoid :: Params -&gt; Array Boid -&gt; Int -&gt; Boid</div>
         </div>
       </a>
     </section>
@@ -515,6 +541,57 @@
 
         requestAnimationFrame(tick);
       }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateBoidsPreview() {
+      const canvas = document.getElementById('preview-boids');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const colors = ['#22d3ee', '#c084fc', '#fbbf24'];
+      const boids = Array.from({ length: 66 }, (_, i) => {
+        const sp = i % 3;
+        const base = (sp / 3) * Math.PI * 2;
+        return {
+          sp,
+          phase: base + (i / 66) * Math.PI * 2,
+          lane: ((i % 11) - 5) * 6.5,
+          speed: 0.72 + (i % 5) * 0.05,
+        };
+      });
+
+      function tick(now) {
+        const t = now * 0.001;
+        ctx.fillStyle = 'rgba(5, 8, 18, 0.28)';
+        ctx.fillRect(0, 0, W, H);
+
+        for (let i = 0; i < boids.length; i++) {
+          const b = boids[i];
+          const u = b.phase + t * b.speed;
+          const x = W * 0.5 + Math.cos(u) * (155 + b.lane) + Math.sin(u * 2.0 + b.sp) * 28;
+          const y = H * 0.5 + Math.sin(u * 1.5 + b.sp * 1.2) * (76 + b.lane * 0.6);
+          const dx = -Math.sin(u) * (155 + b.lane) + Math.cos(u * 2.0 + b.sp) * 56;
+          const dy = Math.cos(u * 1.5 + b.sp * 1.2) * 1.5 * (76 + b.lane * 0.6);
+          const ang = Math.atan2(dy, dx);
+
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(ang);
+          ctx.fillStyle = colors[b.sp];
+          ctx.beginPath();
+          ctx.moveTo(6.5, 0);
+          ctx.lineTo(-4.5, 3.2);
+          ctx.lineTo(-2.0, 0);
+          ctx.lineTo(-4.5, -3.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        requestAnimationFrame(tick);
+      }
+      ctx.fillStyle = '#050812';
+      ctx.fillRect(0, 0, W, H);
       requestAnimationFrame(tick);
     })();
   </script>

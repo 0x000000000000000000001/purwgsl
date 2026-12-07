@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/5] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/6] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/5] Compiling & validating Smoke fixture ===');
+console.log('=== [2/6] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/5] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/6] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/5] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/6] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/5] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/6] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -440,6 +440,186 @@ if (hasWgpuVerify) {
       `  PASS Raymarching [${label}] (${W}x${H}) CPU ≡ GPU: ${matchPct.toFixed(2)}% within ±2/255, mean Δ = ${meanErr.toFixed(3)}/255 (CPU ${cpuMs.toFixed(1)} ms vs GPU ${gpuInfo.gpuMs.toFixed(2)} ms)`,
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
+// ---------------------------------------------------------------------------
+console.log('=== [6/6] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
+assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
+const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
+assert.ok(boidsWgslText.includes('var<storage, read> buf_in: array<Boid>'), 'Expected read-only storage buffer buf_in');
+assert.ok(boidsWgslText.includes('var<storage, read_write> buf_out: array<Boid>'), 'Expected ping-pong output buffer buf_out');
+assert.ok(boidsWgslText.includes('arrayLength(&buf_in)'), 'Expected Buffer.length lowered to arrayLength(&buf_in)');
+assert.ok(boidsWgslText.includes('buf_in[u32('), 'Expected Buffer.index lowered to buf_in[u32(...)]');
+
+const BoidsPS = await import(pathToFileURL(path.join(repoRoot, 'demo/boids/dist/boids.cpu.js')).href);
+const BoidsLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/boids/dist/boids.layout.js')).href);
+assert.equal(BoidsLayout.KERNEL.pingPong, true);
+assert.equal(BoidsLayout.SHADER.mode, 'ping-pong');
+assert.equal(BoidsLayout.KERNEL.inItemStruct, 'Boid');
+assert.equal(BoidsLayout.KERNEL.itemStruct, 'Boid');
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', boidsWgsl]).trim());
+
+  const boidsHtml = fs.readFileSync(path.join(repoRoot, 'demo/boids/index.html'), 'utf8');
+  const boidRenderMatch = boidsHtml.match(/const RENDER_SHADER = \/\* wgsl \*\/ `([\s\S]*?)`;/);
+  assert.ok(boidRenderMatch, 'Could not extract RENDER_SHADER from demo/boids/index.html');
+  const boidRenderPath = path.join(tmpDir, 'boids_render.wgsl');
+  fs.writeFileSync(boidRenderPath, boidRenderMatch[1]);
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', boidRenderPath]).trim());
+
+  const count = 128;
+  const stride = BoidsLayout.LAYOUT.Boid.stride;
+  const inBytes = new Uint8Array(count * stride);
+  const inView = new DataView(inBytes.buffer);
+  let seed = 9001 >>> 0;
+  const rand = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < count; i++) {
+    const a = rand() * Math.PI * 2;
+    const sp = 0.4 + rand() * 0.5;
+    BoidsLayout.packBoid(
+      {
+        pos: new BoidsPS.Vec2((rand() * 2 - 1) * 1.35, (rand() * 2 - 1) * 0.85),
+        vel: new BoidsPS.Vec2(Math.cos(a) * sp, Math.sin(a) * sp),
+        species: i % 3,
+        energy: 0.35 + rand() * 0.4,
+      },
+      inView,
+      i * stride,
+    );
+  }
+  const boidInFile = path.join(tmpDir, 'boids_in.bin');
+  fs.writeFileSync(boidInFile, inBytes);
+
+  const cues = [
+    ['Predator', new BoidsPS.Predator(new BoidsPS.Vec2(0.15, -0.1), 0.55, 4.2)],
+    ['Beacon', new BoidsPS.Beacon(new BoidsPS.Vec2(-0.2, 0.2), 0.9, 2.6)],
+    ['VortexCue', new BoidsPS.VortexCue(new BoidsPS.Vec2(0.0, 0.0), 2.4, 0.7)],
+    ['FreeFlock', BoidsPS.FreeFlock.value],
+  ];
+
+  for (const [name, cueAdt] of cues) {
+    const params = {
+      cue: cueAdt,
+      bounds: new BoidsPS.Vec2(1.6, 1.0),
+      dt: 0.016,
+      viewRadius: 0.22,
+      sepRadius: 0.065,
+      sepWeight: 1.85,
+      alignWeight: 1.4,
+      cohWeight: 1.25,
+      maxSpeed: 1.05,
+      minSpeed: 0.32,
+    };
+    const pBytes = new Uint8Array(BoidsLayout.LAYOUT.Params.stride);
+    BoidsLayout.packParams(params, new DataView(pBytes.buffer), 0);
+    const pFile = path.join(tmpDir, `boids_p_${name}.bin`);
+    const outFile = path.join(tmpDir, `boids_out_${name}.bin`);
+    fs.writeFileSync(pFile, pBytes);
+
+    // Run 3 true ping-pong steps on Metal GPU (A -> B -> A -> B)
+    const steps = 3;
+    runChecked(wgpuVerifyBin, ['run-pingpong', boidsWgsl, '64', String(stride), pFile, boidInFile, outFile, String(steps)]);
+    const outBytes = fs.readFileSync(outFile);
+    const outView = new DataView(outBytes.buffer, outBytes.byteOffset, outBytes.byteLength);
+
+    // Run 3 identical ping-pong steps on CPU (PureScript JS) from f32-rounded initial state
+    let cpuCur = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const u = BoidsLayout.unpackBoid(inView, i * stride);
+      cpuCur[i] = {
+        pos: new BoidsPS.Vec2(u.pos.value0, u.pos.value1),
+        vel: new BoidsPS.Vec2(u.vel.value0, u.vel.value1),
+        species: u.species,
+        energy: u.energy,
+      };
+    }
+    const stepWithParams = BoidsPS.stepBoid(params);
+    for (let s = 0; s < steps; s++) {
+      const stepFrame = stepWithParams(cpuCur);
+      const cpuNext = new Array(count);
+      for (let i = 0; i < count; i++) cpuNext[i] = stepFrame(i);
+      cpuCur = cpuNext;
+    }
+
+    let maxDiff = 0;
+    for (let i = 0; i < count; i++) {
+      const g = BoidsLayout.unpackBoid(outView, i * stride);
+      const c = cpuCur[i];
+      assert.equal(g.species, c.species, `Boids species mismatch for ${name}[${i}]`);
+      maxDiff = Math.max(
+        maxDiff,
+        Math.abs(c.pos.value0 - g.pos.value0),
+        Math.abs(c.pos.value1 - g.pos.value1),
+        Math.abs(c.vel.value0 - g.vel.value0),
+        Math.abs(c.vel.value1 - g.vel.value1),
+        Math.abs(c.energy - g.energy),
+      );
+    }
+    assert.ok(maxDiff < 5e-4, `Boids ping-pong parity failed for ${name}: maxDiff=${maxDiff}`);
+    console.log(`  PASS Boids [${name}] (${count} boids × ${steps} ping-pong steps) CPU ≡ GPU (max Δ = ${maxDiff.toExponential(2)})`);
+  }
+
+  // O(N^2) benchmark: 4,096 boids × 3 steps (50.3M pairwise interactions)
+  const bCount = 4096;
+  const bSteps = 3;
+  const bParams = {
+    cue: new BoidsPS.VortexCue(new BoidsPS.Vec2(0.0, 0.0), 2.2, 0.65),
+    bounds: new BoidsPS.Vec2(1.6, 1.0),
+    dt: 0.016,
+    viewRadius: 0.18,
+    sepRadius: 0.055,
+    sepWeight: 1.85,
+    alignWeight: 1.4,
+    cohWeight: 1.25,
+    maxSpeed: 1.05,
+    minSpeed: 0.32,
+  };
+  const bPBytes = new Uint8Array(BoidsLayout.LAYOUT.Params.stride);
+  BoidsLayout.packParams(bParams, new DataView(bPBytes.buffer), 0);
+  const bPFile = path.join(tmpDir, 'boids_bench_p.bin');
+  const bInFile = path.join(tmpDir, 'boids_bench_in.bin');
+  const bOutFile = path.join(tmpDir, 'boids_bench_out.bin');
+  fs.writeFileSync(bPFile, bPBytes);
+
+  const bInBytes = new Uint8Array(bCount * stride);
+  const bInView = new DataView(bInBytes.buffer);
+  let bCpu = new Array(bCount);
+  for (let i = 0; i < bCount; i++) {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const b = {
+      pos: new BoidsPS.Vec2(((i % 64) / 32 - 1) * 1.4, (Math.floor(i / 64) / 32 - 1) * 0.9),
+      vel: new BoidsPS.Vec2(Math.cos(a) * 0.6, Math.sin(a) * 0.6),
+      species: i % 3,
+      energy: 0.4,
+    };
+    bCpu[i] = b;
+    BoidsLayout.packBoid(b, bInView, i * stride);
+  }
+  fs.writeFileSync(bInFile, bInBytes);
+
+  const tBoidCpu0 = performance.now();
+  const bStepFn = BoidsPS.stepBoid(bParams);
+  for (let s = 0; s < bSteps; s++) {
+    const f = bStepFn(bCpu);
+    const next = new Array(bCount);
+    for (let i = 0; i < bCount; i++) next[i] = f(i);
+    bCpu = next;
+  }
+  const boidCpuMs = performance.now() - tBoidCpu0;
+
+  const boidGpuJson = JSON.parse(
+    runChecked(wgpuVerifyBin, ['run-pingpong', boidsWgsl, '64', String(stride), bPFile, bInFile, bOutFile, String(bSteps)]).trim(),
+  );
+  console.log(
+    `  Boids Benchmark (${bCount} boids × ${bSteps} steps = ${((bCount * bCount * bSteps) / 1e6).toFixed(1)}M pairs): CPU ${boidCpuMs.toFixed(1)} ms vs GPU ${boidGpuJson.gpuMs.toFixed(2)} ms (${(boidCpuMs / boidGpuJson.gpuMs).toFixed(1)}x faster)`,
+  );
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

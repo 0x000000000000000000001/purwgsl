@@ -51,8 +51,11 @@ type LayoutBundle =
 data ShaderMeta
   = ComputeShaderMeta
       { paramsStruct :: Maybe String
+      , inItemStruct :: Maybe String
       , itemStruct :: Maybe String
       , workgroupSize :: Int
+      , pingPong :: Boolean
+      , mode :: String
       }
   | FragmentShaderMeta
       { paramsStruct :: Maybe String
@@ -220,16 +223,21 @@ emitLayoutJs moduleName mbMeta bundle reg =
       Just (ComputeShaderMeta k) ->
         [ "export const KERNEL = {"
         , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+        , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
         , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
-        , "  workgroupSize: " <> show k.workgroupSize
+        , "  workgroupSize: " <> show k.workgroupSize <> ","
+        , "  pingPong: " <> (if k.pingPong then "true" else "false")
         , "};"
         , ""
         , "export const SHADER = {"
         , "  stage: \"compute\","
+        , "  mode: \"" <> k.mode <> "\","
         , "  entryPoint: \"main\","
         , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+        , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
         , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
-        , "  workgroupSize: " <> show k.workgroupSize
+        , "  workgroupSize: " <> show k.workgroupSize <> ","
+        , "  pingPong: " <> (if k.pingPong then "true" else "false")
         , "};"
         , ""
         ]

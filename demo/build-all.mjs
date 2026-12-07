@@ -16,6 +16,10 @@ const demos = [
     slug: 'raymarching',
     files: ['raymarching.wgsl', 'raymarching.layout.js', 'raymarching.cpu.js', 'Raymarching.purs'],
   },
+  {
+    slug: 'boids',
+    files: ['boids.wgsl', 'boids.layout.js', 'boids.cpu.js', 'Boids.purs'],
+  },
 ];
 
 for (const demo of demos) {

@@ -193,6 +193,195 @@ fn run_compute(
     })
 }
 
+fn run_pingpong(
+    wgsl_path: &str,
+    workgroup_size: u32,
+    item_stride: usize,
+    params_path: &str,
+    items_in_path: &str,
+    items_out_path: &str,
+    steps: u32,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    let items_in = fs::read(items_in_path)
+        .map_err(|e| format!("Failed to read items input {items_in_path}: {e}"))?;
+    if item_stride == 0 || items_in.len() % item_stride != 0 {
+        return Err(format!(
+            "items input size {} is not a multiple of item_stride {}",
+            items_in.len(),
+            item_stride
+        ));
+    }
+    let item_count = (items_in.len() / item_stride) as u32;
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(
+            fs::read(params_path)
+                .map_err(|e| format!("Failed to read params {params_path}: {e}"))?,
+        )
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("purwgsl-pingpong"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let buf_a = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_a"),
+            size: items_in.len() as u64,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let buf_b = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_b"),
+            size: items_in.len() as u64,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buf_a, 0, &items_in);
+
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: items_in.len() as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let params_buf = params_bytes.as_ref().map(|bytes| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
+
+        let make_bg = |in_buf: &wgpu::Buffer, out_buf: &wgpu::Buffer| {
+            if let Some(ref pbuf) = params_buf {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-pp"),
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: pbuf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: in_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: out_buf.as_entire_binding(),
+                        },
+                    ],
+                })
+            } else {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-pp"),
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: in_buf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: out_buf.as_entire_binding(),
+                        },
+                    ],
+                })
+            }
+        };
+
+        let bg_a_to_b = make_bg(&buf_a, &buf_b);
+        let bg_b_to_a = make_bg(&buf_b, &buf_a);
+        let workgroups = (item_count + workgroup_size - 1) / workgroup_size;
+
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("pingpong-encoder"),
+        });
+        for s in 0..steps {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, if s % 2 == 0 { &bg_a_to_b } else { &bg_b_to_a }, &[]);
+            pass.dispatch_workgroups(workgroups, 1, 1);
+        }
+        queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let final_buf = if steps % 2 == 1 { &buf_b } else { &buf_a };
+        let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("copy-encoder"),
+        });
+        copy_enc.copy_buffer_to_buffer(final_buf, 0, &readback_buf, 0, items_in.len() as u64);
+        queue.submit(Some(copy_enc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("map_async recv failed: {e}"))?
+            .map_err(|e| format!("map_async failed: {e:?}"))?;
+
+        let data = slice.get_mapped_range();
+        fs::write(items_out_path, &data)
+            .map_err(|e| format!("Failed to write {items_out_path}: {e}"))?;
+        drop(data);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"items\":{},\"steps\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name,
+            format!("{:?}", adapter_info.backend),
+            item_count,
+            steps,
+            gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn run_render(
     wgsl_path: &str,
     width: u32,
@@ -419,6 +608,16 @@ fn main() {
                 let stride: usize = args[4].parse().unwrap_or(0);
                 let steps: u32 = args.get(8).and_then(|s| s.parse().ok()).unwrap_or(1);
                 run_compute(&args[2], wg, stride, &args[5], &args[6], &args[7], steps)
+            }
+        }
+        "run-pingpong" => {
+            if args.len() < 8 {
+                Err("Missing arguments for `run-pingpong`".to_string())
+            } else {
+                let wg: u32 = args[3].parse().unwrap_or(64);
+                let stride: usize = args[4].parse().unwrap_or(0);
+                let steps: u32 = args.get(8).and_then(|s| s.parse().ok()).unwrap_or(1);
+                run_pingpong(&args[2], wg, stride, &args[5], &args[6], &args[7], steps)
             }
         }
         "render" => {

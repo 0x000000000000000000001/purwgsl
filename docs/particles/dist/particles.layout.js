@@ -61,16 +61,21 @@ export const LAYOUT = {
 
 export const KERNEL = {
   paramsStruct: "Params",
+  inItemStruct: null,
   itemStruct: "Particle",
-  workgroupSize: 64
+  workgroupSize: 64,
+  pingPong: false
 };
 
 export const SHADER = {
   stage: "compute",
+  mode: "in-place",
   entryPoint: "main",
   paramsStruct: "Params",
+  inItemStruct: null,
   itemStruct: "Particle",
-  workgroupSize: 64
+  workgroupSize: 64,
+  pingPong: false
 };
 
 function readVec2(v) {

@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/6] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/7] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/6] Compiling & validating Smoke fixture ===');
+console.log('=== [2/7] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/6] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/7] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/6] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/7] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/6] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/7] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/6] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/7] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -619,6 +619,141 @@ if (hasWgpuVerify) {
   );
   console.log(
     `  Boids Benchmark (${bCount} boids × ${bSteps} steps = ${((bCount * bCount * bSteps) / 1e6).toFixed(1)}M pairs): CPU ${boidCpuMs.toFixed(1)} ms vs GPU ${boidGpuJson.gpuMs.toFixed(2)} ms (${(boidCpuMs / boidGpuJson.gpuMs).toFixed(1)}x faster)`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
+// ---------------------------------------------------------------------------
+console.log('=== [7/7] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
+assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
+const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
+assert.ok(rdWgslText.includes('@compute @workgroup_size(8, 8)'), 'Expected 2D @workgroup_size(8, 8)');
+assert.ok(rdWgslText.includes('var<uniform> u_grid: vec4<u32>'), 'Expected 2D u_grid uniform');
+assert.ok(rdWgslText.includes('vec2<i32>'), 'Expected native vec2<i32> coordinates');
+
+const RdPS = await import(pathToFileURL(path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.cpu.js')).href);
+const RdLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.layout.js')).href);
+assert.equal(RdLayout.SHADER.mode, 'ping-pong-2d');
+assert.equal(RdLayout.KERNEL.dimensions, 2);
+assert.equal(RdLayout.KERNEL.workgroup.x, 8);
+assert.equal(RdLayout.KERNEL.workgroup.y, 8);
+assert.equal(RdLayout.KERNEL.gridBinding, 3);
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', rdWgsl]).trim());
+
+  const rdHtml = fs.readFileSync(path.join(repoRoot, 'demo/reaction-diffusion/index.html'), 'utf8');
+  const rdRenderMatch = rdHtml.match(/const RENDER_SHADER = \/\* wgsl \*\/ `([\s\S]*?)`;/);
+  assert.ok(rdRenderMatch, 'Could not extract RENDER_SHADER from demo/reaction-diffusion/index.html');
+  const rdRenderPath = path.join(tmpDir, 'rd_render.wgsl');
+  fs.writeFileSync(rdRenderPath, rdRenderMatch[1]);
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', rdRenderPath]).trim());
+
+  const N = 32;
+  const total = N * N;
+  const stride = RdLayout.LAYOUT.Cell.stride;
+  const inBytes = new Uint8Array(total * stride);
+  const inView = new DataView(inBytes.buffer);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = x - 16;
+      const dy = y - 16;
+      const seed = dx * dx + dy * dy < 36;
+      RdLayout.packCell({ u: seed ? 0.5 : 1.0, v: seed ? 0.25 : 0.0 }, inView, (y * N + x) * stride);
+    }
+  }
+  const rdInFile = path.join(tmpDir, 'rd_in.bin');
+  fs.writeFileSync(rdInFile, inBytes);
+
+  const rdCases = [
+    ['Coral+Seed', new RdPS.Coral(0.0545, 0.062), new RdPS.SeedBrush(new RdPS.Vec2i(10, 14), 5.0)],
+    ['Mitosis', new RdPS.Mitosis(0.0367, 0.0649), RdPS.NoBrush.value],
+    ['Fingerprint+Erase', new RdPS.Fingerprint(0.029, 0.057), new RdPS.EraseBrush(new RdPS.Vec2i(16, 16), 4.0)],
+    ['Solitons', new RdPS.Solitons(0.030, 0.062), RdPS.NoBrush.value],
+  ];
+
+  for (const [label, regimeAdt, brushAdt] of rdCases) {
+    const params = { regime: regimeAdt, brush: brushAdt, diffU: 1.0, diffV: 0.5, dt: 1.0 };
+    const pBytes = new Uint8Array(RdLayout.LAYOUT.Params.stride);
+    RdLayout.packParams(params, new DataView(pBytes.buffer), 0);
+    const slug = label.replace(/[^a-zA-Z0-9]+/g, '_');
+    const pFile = path.join(tmpDir, `rd_p_${slug}.bin`);
+    const outFile = path.join(tmpDir, `rd_out_${slug}.bin`);
+    fs.writeFileSync(pFile, pBytes);
+
+    const steps = 4;
+    runChecked(wgpuVerifyBin, ['run-pingpong-2d', rdWgsl, '8', '8', String(N), String(N), String(stride), pFile, rdInFile, outFile, String(steps)]);
+    const outBytes = fs.readFileSync(outFile);
+    const outView = new DataView(outBytes.buffer, outBytes.byteOffset, outBytes.byteLength);
+
+    let cpuCur = new Array(total);
+    for (let i = 0; i < total; i++) cpuCur[i] = RdLayout.unpackCell(inView, i * stride);
+    const dims = new RdPS.Vec2i(N, N);
+    const stepP = RdPS.stepCell(params);
+    for (let s = 0; s < steps; s++) {
+      const f = stepP(cpuCur);
+      const next = new Array(total);
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) next[y * N + x] = f(new RdPS.Vec2i(x, y))(dims);
+      }
+      cpuCur = next;
+    }
+
+    let maxDiff = 0;
+    for (let i = 0; i < total; i++) {
+      const g = RdLayout.unpackCell(outView, i * stride);
+      const c = cpuCur[i];
+      maxDiff = Math.max(maxDiff, Math.abs(c.u - g.u), Math.abs(c.v - g.v));
+    }
+    assert.ok(maxDiff < 1e-4, `Reaction-Diffusion 2D parity failed for ${label}: maxDiff=${maxDiff}`);
+    console.log(`  PASS Reaction-Diffusion [${label}] (${N}x${N} × ${steps} steps) CPU ≡ GPU (max Δ = ${maxDiff.toExponential(2)})`);
+  }
+
+  // 2D Stencil Benchmark: 256x256 × 12 substeps (786k 9-point stencils) CPU vs Metal GPU
+  const B = 256;
+  const bTotal = B * B;
+  const bSteps = 12;
+  const bParams = { regime: new RdPS.Coral(0.0545, 0.062), brush: RdPS.NoBrush.value, diffU: 1.0, diffV: 0.5, dt: 1.0 };
+  const bPBytes = new Uint8Array(RdLayout.LAYOUT.Params.stride);
+  RdLayout.packParams(bParams, new DataView(bPBytes.buffer), 0);
+  const bPFile = path.join(tmpDir, 'rd_bench_p.bin');
+  const bInFile = path.join(tmpDir, 'rd_bench_in.bin');
+  const bOutFile = path.join(tmpDir, 'rd_bench_out.bin');
+  fs.writeFileSync(bPFile, bPBytes);
+
+  const bInBytes = new Uint8Array(bTotal * stride);
+  const bInView = new DataView(bInBytes.buffer);
+  let bCpu = new Array(bTotal);
+  for (let y = 0; y < B; y++) {
+    for (let x = 0; x < B; x++) {
+      const seed = Math.abs(x - 128) < 12 && Math.abs(y - 128) < 12;
+      const cell = { u: seed ? 0.5 : 1.0, v: seed ? 0.25 : 0.0 };
+      bCpu[y * B + x] = cell;
+      RdLayout.packCell(cell, bInView, (y * B + x) * stride);
+    }
+  }
+  fs.writeFileSync(bInFile, bInBytes);
+
+  const tRdCpu0 = performance.now();
+  const dimsB = new RdPS.Vec2i(B, B);
+  const rdStepP = RdPS.stepCell(bParams);
+  for (let s = 0; s < bSteps; s++) {
+    const f = rdStepP(bCpu);
+    const next = new Array(bTotal);
+    for (let y = 0; y < B; y++) {
+      for (let x = 0; x < B; x++) next[y * B + x] = f(new RdPS.Vec2i(x, y))(dimsB);
+    }
+    bCpu = next;
+  }
+  const rdCpuMs = performance.now() - tRdCpu0;
+
+  const rdGpuJson = JSON.parse(
+    runChecked(wgpuVerifyBin, ['run-pingpong-2d', rdWgsl, '8', '8', String(B), String(B), String(stride), bPFile, bInFile, bOutFile, String(bSteps)]).trim(),
+  );
+  console.log(
+    `  Reaction-Diffusion Benchmark (${B}x${B} × ${bSteps} substeps = ${((bTotal * bSteps) / 1e3).toFixed(0)}k stencils): CPU ${rdCpuMs.toFixed(1)} ms vs GPU ${rdGpuJson.gpuMs.toFixed(2)} ms (${(rdCpuMs / rdGpuJson.gpuMs).toFixed(1)}x faster)`,
   );
 }
 

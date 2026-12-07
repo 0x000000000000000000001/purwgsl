@@ -32,6 +32,8 @@ data WgslType
   | TVec2
   | TVec3
   | TVec4
+  | TVec2i
+  | TVec2u
   | TStruct String
   | TArray WgslType (Maybe Int)
 
@@ -134,6 +136,8 @@ zeroExprForType = case _ of
   TVec2 -> ECall "vec2<f32>" [ ELitF32 0.0, ELitF32 0.0 ]
   TVec3 -> ECall "vec3<f32>" [ ELitF32 0.0, ELitF32 0.0, ELitF32 0.0 ]
   TVec4 -> ECall "vec4<f32>" [ ELitF32 0.0, ELitF32 0.0, ELitF32 0.0, ELitF32 0.0 ]
+  TVec2i -> ECall "vec2<i32>" [ ELitI32 0, ELitI32 0 ]
+  TVec2u -> ECall "vec2<u32>" [ ELitU32 0, ELitU32 0 ]
   TStruct name -> ECall name []
   TArray _ _ -> ECall "array" []
 

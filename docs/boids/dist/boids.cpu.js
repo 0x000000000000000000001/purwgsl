@@ -89,8 +89,8 @@ var length2 = /* @__PURE__ */ __name(function(v) {
 }, "length2");
 var normalize2 = /* @__PURE__ */ __name(function(v) {
   var len = length2(v);
-  var $313 = len === 0;
-  if ($313) {
+  var $396 = len === 0;
+  if ($396) {
     return new Vec2(0, 0);
   }
   ;

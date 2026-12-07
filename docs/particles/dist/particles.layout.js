@@ -64,6 +64,9 @@ export const KERNEL = {
   inItemStruct: null,
   itemStruct: "Particle",
   workgroupSize: 64,
+  workgroup: { x: 64, y: 1, z: 1 },
+  dimensions: 1,
+  gridBinding: null,
   pingPong: false
 };
 
@@ -75,6 +78,9 @@ export const SHADER = {
   inItemStruct: null,
   itemStruct: "Particle",
   workgroupSize: 64,
+  workgroup: { x: 64, y: 1, z: 1 },
+  dimensions: 1,
+  gridBinding: null,
   pingPong: false
 };
 

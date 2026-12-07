@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>3 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>4 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -371,6 +371,32 @@
             <span class="cap-badge">Cue ADT</span>
           </div>
           <div class="tile-sig">stepBoid :: Params -&gt; Array Boid -&gt; Int -&gt; Boid</div>
+        </div>
+      </a>
+
+      <!-- POC #04: Reaction-Diffusion 2D -->
+      <a class="tile" href="./reaction-diffusion/">
+        <div class="tile-preview">
+          <canvas id="preview-rd" width="480" height="270"></canvas>
+          <span class="tile-index">POC #04</span>
+          <span class="tile-stage">2D @workgroup_size(8, 8)</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Reaction-Diffusion 2D</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Organic Gray-Scott Turing patterns evolving on a <strong>512×512 toroidal grid</strong> (3.1M 9-point stencils per frame) that you paint or carve live with mouse or touch.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">2D @compute (8,8)</span>
+            <span class="cap-badge">Vec2i / Vec2u</span>
+            <span class="cap-badge">9-pt Stencil</span>
+            <span class="cap-badge">u_grid Uniform</span>
+            <span class="cap-badge">Multi-Substeps</span>
+          </div>
+          <div class="tile-sig">stepCell :: Params -&gt; Array Cell -&gt; Vec2i -&gt; Vec2i -&gt; Cell</div>
         </div>
       </a>
     </section>
@@ -592,6 +618,46 @@
       }
       ctx.fillStyle = '#050812';
       ctx.fillRect(0, 0, W, H);
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateRdPreview() {
+      const canvas = document.getElementById('preview-rd');
+      const ctx = canvas.getContext('2d');
+      const W = 120;
+      const H = 68;
+      const img = ctx.createImageData(W, H);
+      const off = document.createElement('canvas');
+      off.width = W;
+      off.height = H;
+      const offCtx = off.getContext('2d');
+
+      function tick(now) {
+        const t = now * 0.0007;
+        const d = img.data;
+        let p = 0;
+        for (let y = 0; y < H; y++) {
+          const ny = (y / H - 0.5) * 2.0;
+          for (let x = 0; x < W; x++) {
+            const nx = (x / W - 0.5) * 3.5;
+            // Smooth animated Turing-like labyrinth contour field
+            const w1 = Math.sin(nx * 4.2 + Math.cos(ny * 4.5 + t) * 1.4 + t * 0.6);
+            const w2 = Math.cos(ny * 4.8 - Math.sin(nx * 3.6 - t * 0.8) * 1.3);
+            const w3 = Math.sin((nx + ny) * 3.1 + Math.sin(nx * 2.2 - ny * 2.4 + t));
+            const raw = (w1 + w2 + w3) / 3.0;
+            const ridge = Math.max(0, Math.min(1, (raw + 0.25) * 1.35));
+            const s = ridge * ridge * (3 - 2 * ridge);
+            d[p++] = Math.round(7 + s * 36 + Math.pow(s, 3) * 212);
+            d[p++] = Math.round(14 + s * 198 + Math.pow(s, 3) * 28);
+            d[p++] = Math.round(32 + s * 216 - Math.pow(s, 3) * 84);
+            d[p++] = 255;
+          }
+        }
+        offCtx.putImageData(img, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
+        requestAnimationFrame(tick);
+      }
       requestAnimationFrame(tick);
     })();
   </script>

@@ -2,6 +2,8 @@ module Purwgsl.Vec
   ( Vec2(..)
   , Vec3(..)
   , Vec4(..)
+  , Vec2i(..)
+  , Vec2u(..)
   , vec2
   , vec2X
   , vec2Y
@@ -49,6 +51,19 @@ module Purwgsl.Vec
   , dot4
   , length4
   , mix4
+  , vec2i
+  , vec2iX
+  , vec2iY
+  , add2i
+  , sub2i
+  , mul2i
+  , scale2i
+  , vec2u
+  , vec2uX
+  , vec2uY
+  , add2u
+  , sub2u
+  , mul2u
   ) where
 
 import Prelude
@@ -230,3 +245,52 @@ length4 (Vec4 x y z w) = Number.sqrt (x * x + y * y + z * z + w * w)
 mix4 :: Vec4 -> Vec4 -> Number -> Vec4
 mix4 (Vec4 x1 y1 z1 w1) (Vec4 x2 y2 z2 w2) t =
   Vec4 (x1 + (x2 - x1) * t) (y1 + (y2 - y1) * t) (z1 + (z2 - z1) * t) (w1 + (w2 - w1) * t)
+
+-- | 2D signed integer vector. Compiles to native WGSL `vec2<i32>` on GPU.
+data Vec2i = Vec2i Int Int
+
+derive instance Eq Vec2i
+
+vec2i :: Int -> Int -> Vec2i
+vec2i = Vec2i
+
+vec2iX :: Vec2i -> Int
+vec2iX (Vec2i x _) = x
+
+vec2iY :: Vec2i -> Int
+vec2iY (Vec2i _ y) = y
+
+add2i :: Vec2i -> Vec2i -> Vec2i
+add2i (Vec2i x1 y1) (Vec2i x2 y2) = Vec2i (x1 + x2) (y1 + y2)
+
+sub2i :: Vec2i -> Vec2i -> Vec2i
+sub2i (Vec2i x1 y1) (Vec2i x2 y2) = Vec2i (x1 - x2) (y1 - y2)
+
+mul2i :: Vec2i -> Vec2i -> Vec2i
+mul2i (Vec2i x1 y1) (Vec2i x2 y2) = Vec2i (x1 * x2) (y1 * y2)
+
+scale2i :: Int -> Vec2i -> Vec2i
+scale2i s (Vec2i x y) = Vec2i (x * s) (y * s)
+
+-- | 2D unsigned integer vector. Compiles to native WGSL `vec2<u32>` on GPU.
+data Vec2u = Vec2u Int Int
+
+derive instance Eq Vec2u
+
+vec2u :: Int -> Int -> Vec2u
+vec2u = Vec2u
+
+vec2uX :: Vec2u -> Int
+vec2uX (Vec2u x _) = x
+
+vec2uY :: Vec2u -> Int
+vec2uY (Vec2u _ y) = y
+
+add2u :: Vec2u -> Vec2u -> Vec2u
+add2u (Vec2u x1 y1) (Vec2u x2 y2) = Vec2u (x1 + x2) (y1 + y2)
+
+sub2u :: Vec2u -> Vec2u -> Vec2u
+sub2u (Vec2u x1 y1) (Vec2u x2 y2) = Vec2u (x1 - x2) (y1 - y2)
+
+mul2u :: Vec2u -> Vec2u -> Vec2u
+mul2u (Vec2u x1 y1) (Vec2u x2 y2) = Vec2u (x1 * x2) (y1 * y2)

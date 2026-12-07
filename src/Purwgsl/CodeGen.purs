@@ -29,6 +29,7 @@ import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), computeLayouts, emitLayoutJs)
+import Purwgsl.Options (WorkgroupSize)
 import Purwgsl.Printer (printModule)
 import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
@@ -37,7 +38,8 @@ type CompileConfig =
   { mainModule :: ModuleName
   , kernel :: Maybe String
   , fragment :: Maybe String
-  , workgroupSize :: Int
+  , workgroupSize :: WorkgroupSize
+  , explicitWorkgroupSize :: Boolean
   , paramsName :: String
   , itemName :: String
   }
@@ -233,6 +235,13 @@ compileProgram cfg modules = case cfg.kernel, cfg.fragment of
       Just rawSig -> do
         let sig = extractFuncSignature rawSig
         case sig.args of
+          [ paramsTy, arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.itemName inItemTy
+            pure [ Tuple 1 "buf_in" ]
+          [ arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.itemName inItemTy
+            pure [ Tuple 0 "buf_in" ]
           [ paramsTy, arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName inItemTy
@@ -304,16 +313,42 @@ isConstructorExpr (NeutralExpr syn) = case syn of
   CtorDef _ _ _ _ -> true
   _ -> false
 
+formatWorkgroupAttr :: WorkgroupSize -> String
+formatWorkgroupAttr wg
+  | wg.z > 1 = "@compute @workgroup_size(" <> show wg.x <> ", " <> show wg.y <> ", " <> show wg.z <> ")"
+  | wg.y > 1 = "@compute @workgroup_size(" <> show wg.x <> ", " <> show wg.y <> ")"
+  | otherwise = "@compute @workgroup_size(" <> show wg.x <> ")"
+
 buildComputeEntrypoint :: CompileConfig -> FnSig -> CG ProgramResult
 buildComputeEntrypoint cfg sig =
   let
-    wgAttr = "@compute @workgroup_size(" <> show cfg.workgroupSize <> ")"
+    wg1D = cfg.workgroupSize
+    wg2D = if cfg.explicitWorkgroupSize then cfg.workgroupSize else { x: 8, y: 8, z: 1 }
+    wgAttr = formatWorkgroupAttr wg1D
+    wgAttr2D = formatWorkgroupAttr wg2D
     gidParam = { name: "gid", ty: TStruct "vec3<u32>", builtin: Just "global_invocation_id" }
     guardStmt = SIf
       (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_items") ]))
       [ SReturn Nothing ]
       []
     idxStmt = SLet "idx" (Just TU32) (EField (EVar "gid") "x")
+    guardStmt2D = SIf
+      (EBinOp "||"
+        (EBinOp ">=" (EField (EVar "gid") "x") (EField (EVar "u_grid") "x"))
+        (EBinOp ">=" (EField (EVar "gid") "y") (EField (EVar "u_grid") "y"))
+      )
+      [ SReturn Nothing ]
+      []
+    idxStmt2D = SLet "idx" (Just TU32)
+      (EBinOp "+" (EBinOp "*" (EField (EVar "gid") "y") (EField (EVar "u_grid") "x")) (EField (EVar "gid") "x"))
+    coord2DExpr = ECall "vec2<i32>"
+      [ ECall "i32" [ EField (EVar "gid") "x" ]
+      , ECall "i32" [ EField (EVar "gid") "y" ]
+      ]
+    dims2DExpr = ECall "vec2<i32>"
+      [ ECall "i32" [ EField (EVar "u_grid") "x" ]
+      , ECall "i32" [ EField (EVar "u_grid") "y" ]
+      ]
   in
     case sig.params of
       [ paramsTy, itemTy ] | itemTy == sig.ret -> do
@@ -343,7 +378,9 @@ buildComputeEntrypoint cfg sig =
             { paramsStruct: structNameOf paramsTy
             , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
-            , workgroupSize: cfg.workgroupSize
+            , workgroup: wg1D
+            , dimensions: 1
+            , gridBinding: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -376,7 +413,9 @@ buildComputeEntrypoint cfg sig =
             { paramsStruct: structNameOf paramsTy
             , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
-            , workgroupSize: cfg.workgroupSize
+            , workgroup: wg1D
+            , dimensions: 1
+            , gridBinding: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -405,7 +444,9 @@ buildComputeEntrypoint cfg sig =
             { paramsStruct: Nothing
             , inItemStruct: Nothing
             , itemStruct: structNameOf itemTy
-            , workgroupSize: cfg.workgroupSize
+            , workgroup: wg1D
+            , dimensions: 1
+            , gridBinding: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -445,7 +486,9 @@ buildComputeEntrypoint cfg sig =
             { paramsStruct: structNameOf paramsTy
             , inItemStruct: structNameOf inItemTy
             , itemStruct: structNameOf outItemTy
-            , workgroupSize: cfg.workgroupSize
+            , workgroup: wg1D
+            , dimensions: 1
+            , gridBinding: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong" else "map"
             }
@@ -481,16 +524,92 @@ buildComputeEntrypoint cfg sig =
             { paramsStruct: Nothing
             , inItemStruct: structNameOf inItemTy
             , itemStruct: structNameOf outItemTy
-            , workgroupSize: cfg.workgroupSize
+            , workgroup: wg1D
+            , dimensions: 1
+            , gridBinding: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong" else "map"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
+      [ paramsTy, TArray inItemTy Nothing, TVec2i, TVec2i ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 3, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt2D
+                , idxStmt2D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", coord2DExpr, dims2DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Just 3
+            , pingPong
+            , mode: if pingPong then "ping-pong-2d" else "map-2d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TArray inItemTy Nothing, TVec2i, TVec2i ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt2D
+                , idxStmt2D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ coord2DExpr, dims2DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Just 2
+            , pingPong
+            , mode: if pingPong then "ping-pong-2d" else "map-2d"
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
 
       _ ->
         failCG
           ( "Kernel '" <> sig.wgslName
-              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, or `Params -> Array In -> Int -> Out`."
+              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, `Params -> Array In -> Int -> Out`, `Array In -> Vec2i -> Vec2i -> Out`, or `Params -> Array In -> Vec2i -> Vec2i -> Out`."
           )
 
 -- | Emit a fullscreen triangle `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
@@ -1167,6 +1286,8 @@ wgslToApproxExprType = case _ of
   TVec2 -> ADT "Purwgsl.Vec.Vec2" [ "Purwgsl", "Vec", "Vec2" ] []
   TVec3 -> ADT "Purwgsl.Vec.Vec3" [ "Purwgsl", "Vec", "Vec3" ] []
   TVec4 -> ADT "Purwgsl.Vec.Vec4" [ "Purwgsl", "Vec", "Vec4" ] []
+  TVec2i -> ADT "Purwgsl.Vec.Vec2i" [ "Purwgsl", "Vec", "Vec2i" ] []
+  TVec2u -> ADT "Purwgsl.Vec.Vec2u" [ "Purwgsl", "Vec", "Vec2u" ] []
   _ -> Number
 
 encodeStructField :: StructFieldInfo -> WgslExpr -> WgslExpr
@@ -1295,6 +1416,8 @@ lowerBuiltinCall scope lowering argExprs = do
           "vec2<f32>" -> TVec2
           "vec3<f32>" -> TVec3
           "vec4<f32>" -> TVec4
+          "vec2<i32>" -> TVec2i
+          "vec2<u32>" -> TVec2u
           "dot" -> TF32
           "length" -> TF32
           "cross" -> TVec3
@@ -1316,6 +1439,18 @@ lowerBuiltinCall scope lowering argExprs = do
     BuiltinField field -> case es of
       [ v ] -> pure { stmts: preStmts, expr: EField v field, ty: TF32 }
       _ -> failCG ("WGSL field accessor '." <> field <> "' expected 1 argument.")
+
+    BuiltinIntField field -> case es of
+      [ v ] -> pure { stmts: preStmts, expr: EField v field, ty: TI32 }
+      _ -> failCG ("WGSL int field accessor '." <> field <> "' expected 1 argument.")
+
+    BuiltinUintFieldToInt field -> case es of
+      [ v ] -> pure { stmts: preStmts, expr: ECall "i32" [ EField v field ], ty: TI32 }
+      _ -> failCG ("WGSL uint field accessor '." <> field <> "' expected 1 argument.")
+
+    BuiltinVec2uCtor -> case es of
+      [ a, b ] -> pure { stmts: preStmts, expr: ECall "vec2<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ] ], ty: TVec2u }
+      _ -> failCG "WGSL vec2u expected 2 arguments."
 
     BuiltinSafeNormalize n -> case es of
       [ v ] -> do
@@ -1370,6 +1505,10 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
     "Purwgsl.Vec.Vec2" -> pure { stmts: preStmts, expr: ECall "vec2<f32>" argExprs, ty: TVec2 }
     "Purwgsl.Vec.Vec3" -> pure { stmts: preStmts, expr: ECall "vec3<f32>" argExprs, ty: TVec3 }
     "Purwgsl.Vec.Vec4" -> pure { stmts: preStmts, expr: ECall "vec4<f32>" argExprs, ty: TVec4 }
+    "Purwgsl.Vec.Vec2i" -> pure { stmts: preStmts, expr: ECall "vec2<i32>" argExprs, ty: TVec2i }
+    "Purwgsl.Vec.Vec2u" -> case argExprs of
+      [ a, b ] -> pure { stmts: preStmts, expr: ECall "vec2<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ] ], ty: TVec2u }
+      _ -> failCG "Purwgsl.Vec.Vec2u expected 2 arguments."
     _ -> do
       reg <- gets _.registry
       case expectedTy of
@@ -1451,6 +1590,12 @@ lowerAccessor scope _ targetExpr acc = do
         TVec2 -> vecField target fieldIdx [ "x", "y" ]
         TVec3 -> vecField target fieldIdx [ "x", "y", "z" ]
         TVec4 -> vecField target fieldIdx [ "x", "y", "z", "w" ]
+        TVec2i -> case Array.index [ "x", "y" ] fieldIdx of
+          Just axis -> pure { stmts: target.stmts, expr: EField target.expr axis, ty: TI32 }
+          Nothing -> failCG ("Vec2i component index out of bounds: " <> show fieldIdx)
+        TVec2u -> case Array.index [ "x", "y" ] fieldIdx of
+          Just axis -> pure { stmts: target.stmts, expr: ECall "i32" [ EField target.expr axis ], ty: TI32 }
+          Nothing -> failCG ("Vec2u component index out of bounds: " <> show fieldIdx)
         TStruct sName -> do
           reg <- gets _.registry
           case lookupStruct sName reg of
@@ -1540,6 +1685,8 @@ lowerPrimOp scope _ = case _ of
         TVec2 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec3 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec2i -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec2u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         _ -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-ADT value.")
 
   Op2 op2 aExpr bExpr -> do

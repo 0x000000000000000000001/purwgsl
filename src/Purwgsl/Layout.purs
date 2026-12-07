@@ -53,7 +53,9 @@ data ShaderMeta
       { paramsStruct :: Maybe String
       , inItemStruct :: Maybe String
       , itemStruct :: Maybe String
-      , workgroupSize :: Int
+      , workgroup :: { x :: Int, y :: Int, z :: Int }
+      , dimensions :: Int
+      , gridBinding :: Maybe Int
       , pingPong :: Boolean
       , mode :: String
       }
@@ -117,6 +119,8 @@ typeAlignAndSize layouts = case _ of
   TVec2 -> { align: 8, size: 8 }
   TVec3 -> { align: 16, size: 12 }
   TVec4 -> { align: 16, size: 16 }
+  TVec2i -> { align: 8, size: 8 }
+  TVec2u -> { align: 8, size: 8 }
   TStruct name -> case Map.lookup name layouts of
     Just l -> { align: l.align, size: l.size }
     Nothing -> { align: 4, size: 4 }
@@ -221,26 +225,46 @@ emitLayoutJs moduleName mbMeta bundle reg =
     metaLines = case mbMeta of
       Nothing -> []
       Just (ComputeShaderMeta k) ->
-        [ "export const KERNEL = {"
-        , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
-        , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
-        , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
-        , "  workgroupSize: " <> show k.workgroupSize <> ","
-        , "  pingPong: " <> (if k.pingPong then "true" else "false")
-        , "};"
-        , ""
-        , "export const SHADER = {"
-        , "  stage: \"compute\","
-        , "  mode: \"" <> k.mode <> "\","
-        , "  entryPoint: \"main\","
-        , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
-        , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
-        , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
-        , "  workgroupSize: " <> show k.workgroupSize <> ","
-        , "  pingPong: " <> (if k.pingPong then "true" else "false")
-        , "};"
-        , ""
-        ]
+        let
+          wgObj = "{ x: " <> show k.workgroup.x <> ", y: " <> show k.workgroup.y <> ", z: " <> show k.workgroup.z <> " }"
+          gridBindStr = case k.gridBinding of
+            Nothing -> "null"
+            Just b -> show b
+          gridHelper =
+            if k.dimensions >= 2 then
+              [ "export function packGridDims(width, height, depth = 1) {"
+              , "  return new Uint32Array([width >>> 0, height >>> 0, depth >>> 0, 0]);"
+              , "}"
+              , ""
+              ]
+            else []
+        in
+          [ "export const KERNEL = {"
+          , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+          , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
+          , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
+          , "  workgroupSize: " <> show k.workgroup.x <> ","
+          , "  workgroup: " <> wgObj <> ","
+          , "  dimensions: " <> show k.dimensions <> ","
+          , "  gridBinding: " <> gridBindStr <> ","
+          , "  pingPong: " <> (if k.pingPong then "true" else "false")
+          , "};"
+          , ""
+          , "export const SHADER = {"
+          , "  stage: \"compute\","
+          , "  mode: \"" <> k.mode <> "\","
+          , "  entryPoint: \"main\","
+          , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+          , "  inItemStruct: " <> maybeJsonStr k.inItemStruct <> ","
+          , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
+          , "  workgroupSize: " <> show k.workgroup.x <> ","
+          , "  workgroup: " <> wgObj <> ","
+          , "  dimensions: " <> show k.dimensions <> ","
+          , "  gridBinding: " <> gridBindStr <> ","
+          , "  pingPong: " <> (if k.pingPong then "true" else "false")
+          , "};"
+          , ""
+          ] <> gridHelper
       Just (FragmentShaderMeta f) ->
         [ "export const SHADER = {"
         , "  stage: \"fragment\","
@@ -306,6 +330,8 @@ showWgslTypeShort = case _ of
   TVec2 -> "vec2<f32>"
   TVec3 -> "vec3<f32>"
   TVec4 -> "vec4<f32>"
+  TVec2i -> "vec2<i32>"
+  TVec2u -> "vec2<u32>"
   TStruct n -> n
   TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
   TArray t (Just n) -> "array<" <> showWgslTypeShort t <> ", " <> show n <> ">"
@@ -420,6 +446,10 @@ emitWriteField _ expr f =
       [ "  { const _v = readVec3(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); }" ]
     TVec4 ->
       [ "  { const _v = readVec4(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); view.setFloat32(" <> off <> " + 12, _v[3], true); }" ]
+    TVec2i ->
+      [ "  { const _v = readVec2(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); }" ]
+    TVec2u ->
+      [ "  { const _v = readVec2(" <> expr <> "); view.setUint32(" <> off <> ", _v[0] >>> 0, true); view.setUint32(" <> off <> " + 4, _v[1] >>> 0, true); }" ]
     TStruct childName ->
       [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
     TArray _ _ -> []
@@ -438,5 +468,7 @@ emitReadField f =
     TVec2 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true) }"
     TVec3 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }"
     TVec4 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }"
+    TVec2i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true) }"
+    TVec2u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true) }"
     TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
     TArray _ _ -> "[]"

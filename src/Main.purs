@@ -131,6 +131,7 @@ runCompile opts = do
       , kernel: opts.kernel
       , fragment: opts.fragment
       , workgroupSize: opts.workgroupSize
+      , explicitWorkgroupSize: opts.explicitWorkgroupSize
       , paramsName: opts.paramsName
       , itemName: opts.itemName
       }

@@ -195,22 +195,22 @@ var mix3 = /* @__PURE__ */ __name(function(v) {
 var min3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $259 = v.value0 < v1.value0;
-      if ($259) {
+      var $342 = v.value0 < v1.value0;
+      if ($342) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $260 = v.value1 < v1.value1;
-      if ($260) {
+      var $343 = v.value1 < v1.value1;
+      if ($343) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $261 = v.value2 < v1.value2;
-      if ($261) {
+      var $344 = v.value2 < v1.value2;
+      if ($344) {
         return v.value2;
       }
       ;
@@ -221,22 +221,22 @@ var min3 = /* @__PURE__ */ __name(function(v) {
 var max3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $278 = v.value0 > v1.value0;
-      if ($278) {
+      var $361 = v.value0 > v1.value0;
+      if ($361) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $279 = v.value1 > v1.value1;
-      if ($279) {
+      var $362 = v.value1 > v1.value1;
+      if ($362) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $280 = v.value2 > v1.value2;
-      if ($280) {
+      var $363 = v.value2 > v1.value2;
+      if ($363) {
         return v.value2;
       }
       ;
@@ -249,8 +249,8 @@ var length3 = /* @__PURE__ */ __name(function(v) {
 }, "length3");
 var normalize3 = /* @__PURE__ */ __name(function(v) {
   var len = length3(v);
-  var $305 = len === 0;
-  if ($305) {
+  var $388 = len === 0;
+  if ($388) {
     return new Vec3(0, 0, 0);
   }
   ;

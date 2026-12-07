@@ -20,6 +20,10 @@ const demos = [
     slug: 'boids',
     files: ['boids.wgsl', 'boids.layout.js', 'boids.cpu.js', 'Boids.purs'],
   },
+  {
+    slug: 'reaction-diffusion',
+    files: ['reactiondiffusion.wgsl', 'reactiondiffusion.layout.js', 'reactiondiffusion.cpu.js', 'ReactionDiffusion.purs'],
+  },
 ];
 
 for (const demo of demos) {

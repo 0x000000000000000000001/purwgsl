@@ -26,6 +26,9 @@ data BuiltinLowering
   | BuiltinBinOp String
   | BuiltinScale -- scale s v -> (v * s)
   | BuiltinField String
+  | BuiltinIntField String
+  | BuiltinUintFieldToInt String
+  | BuiltinVec2uCtor
   | BuiltinSafeNormalize Int -- vecN safe normalize (guards length == 0)
   | BuiltinCast String -- e.g. f32(x) or i32(floor(x))
   | BuiltinFloorToInt
@@ -110,6 +113,25 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Vec" "dot4") (BuiltinFn "dot" 2)
   , Tuple (qIdent "Purwgsl.Vec" "length4") (BuiltinFn "length" 1)
   , Tuple (qIdent "Purwgsl.Vec" "mix4") (BuiltinFn "mix" 3)
+
+  -- Purwgsl.Vec (Vec2i)
+  , Tuple (qIdent "Purwgsl.Vec" "vec2i") (BuiltinFn "vec2<i32>" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "Vec2i") (BuiltinFn "vec2<i32>" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "vec2iX") (BuiltinIntField "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec2iY") (BuiltinIntField "y")
+  , Tuple (qIdent "Purwgsl.Vec" "add2i") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub2i") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul2i") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Vec" "scale2i") BuiltinScale
+
+  -- Purwgsl.Vec (Vec2u)
+  , Tuple (qIdent "Purwgsl.Vec" "vec2u") BuiltinVec2uCtor
+  , Tuple (qIdent "Purwgsl.Vec" "Vec2u") BuiltinVec2uCtor
+  , Tuple (qIdent "Purwgsl.Vec" "vec2uX") (BuiltinUintFieldToInt "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec2uY") (BuiltinUintFieldToInt "y")
+  , Tuple (qIdent "Purwgsl.Vec" "add2u") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub2u") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul2u") (BuiltinBinOp "*")
 
   -- Purwgsl.Math
   , Tuple (qIdent "Purwgsl.Math" "sqrt") (BuiltinFn "sqrt" 1)

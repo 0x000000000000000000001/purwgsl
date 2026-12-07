@@ -120,6 +120,8 @@ wgslTypeKey = case _ of
   TVec2 -> "vec2f"
   TVec3 -> "vec3f"
   TVec4 -> "vec4f"
+  TVec2i -> "vec2i"
+  TVec2u -> "vec2u"
   TStruct name -> "S_" <> name
   TArray elem Nothing -> "Arr_" <> wgslTypeKey elem
   TArray elem (Just n) -> "Arr" <> show n <> "_" <> wgslTypeKey elem
@@ -160,6 +162,8 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Vec.Vec2" _ _ -> Right (Tuple TVec2 reg)
   ADT "Purwgsl.Vec.Vec3" _ _ -> Right (Tuple TVec3 reg)
   ADT "Purwgsl.Vec.Vec4" _ _ -> Right (Tuple TVec4 reg)
+  ADT "Purwgsl.Vec.Vec2i" _ _ -> Right (Tuple TVec2i reg)
+  ADT "Purwgsl.Vec.Vec2u" _ _ -> Right (Tuple TVec2u reg)
   ADT "Prim.Number" _ _ -> Right (Tuple TF32 reg)
   ADT "Prim.Int" _ _ -> Right (Tuple TI32 reg)
   ADT "Prim.Boolean" _ _ -> Right (Tuple TBool reg)

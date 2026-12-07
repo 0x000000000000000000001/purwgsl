@@ -38,6 +38,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **01** | [**250k Particles**](https://0x000000000000000000001.github.io/purwgsl/particles/) | 1D `@compute` (`Params -> Item -> Item`), Records, Sum ADTs (`Force`), `Vec2`, §14.4 host layout bridge | [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) |
 | **02** | [**3D Raymarching SDF**](https://0x000000000000000000001.github.io/purwgsl/raymarching/) | Graphics `@vertex` + `@fragment` (`--fragment`, zero hand-written WGSL), tail-recursive `loop`s, `Vec3`/`Vec4`, polymorphic `Maybe Hit`, monomorphized `class Sdf` | [Raymarching.purs](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) |
 | **03** | [**Boids Flocking (O(N²))**](https://0x000000000000000000001.github.io/purwgsl/boids/) | Inter-thread `var<storage, read>` (`Params -> Array Item -> Int -> Item`), zero-copy ping-pong (`buf_in` → `buf_out`), portable storage-buffer specialization across helpers, `Purwgsl.Buffer` | [Boids.purs](demo/boids/src/Boids.purs) → [boids.wgsl](demo/boids/dist/boids.wgsl) |
+| **04** | [**Reaction-Diffusion 2D**](https://0x000000000000000000001.github.io/purwgsl/reaction-diffusion/) | 2D compute `@workgroup_size(8, 8)` (`--workgroup-size 8,8`), `Vec2i`/`Vec2u` integer vectors, `u_grid` 2D bounds uniform, 9-point toroidal stencil, multi-substeps | [ReactionDiffusion.purs](demo/reaction-diffusion/src/ReactionDiffusion.purs) → [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -58,6 +59,9 @@ purwgsl --main Particles --kernel stepParticle --out-dir dist
 
 # Ping-pong inter-thread @compute kernel (Params -> Array Item -> Int -> Item)
 purwgsl --main Boids --kernel stepBoid --item-name Boid --out-dir dist
+
+# 2D grid stencil @compute kernel (Params -> Array Cell -> Vec2i -> Vec2i -> Cell)
+purwgsl --main ReactionDiffusion --kernel stepCell --item-name Cell --workgroup-size 8,8 --out-dir dist
 
 # Fullscreen @vertex + @fragment shader (Params -> Vec2 -> Vec4)
 purwgsl --main Raymarching --fragment shadePixel --out-dir dist
@@ -161,16 +165,16 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) · [Raymarching](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [Boids](demo/boids/src/Boids.purs) → [boids.wgsl](demo/boids/dist/boids.wgsl)</sub>
+<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs)</sub>
 
 ## Guides
 
 | I want to… | Read |
 | --- | --- |
-| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) |
+| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |
 | Use GPU buffers, vectors & math builtins | [Purwgsl.Buffer](lib/src/Purwgsl/Buffer.purs) · [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
-| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [boids.wgsl](demo/boids/dist/boids.wgsl) |
+| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [boids.wgsl](demo/boids/dist/boids.wgsl) · [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) |
 | Look up CLI flags (`--kernel`, `--fragment`, `--workgroup-size`, …) | Run `purwgsl --help` |
 
 ## Editor and LSP

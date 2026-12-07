@@ -1,5 +1,6 @@
 module Purwgsl.Options
   ( CliOptions
+  , WorkgroupSize
   , parseOptions
   , usageText
   ) where
@@ -12,6 +13,12 @@ import Data.Int as Int
 import Data.Maybe (Maybe(..))
 import Data.String as String
 import Data.String.Pattern (Pattern(..))
+
+type WorkgroupSize =
+  { x :: Int
+  , y :: Int
+  , z :: Int
+  }
 
 type CliOptions =
   { outputDir :: String
@@ -30,7 +37,8 @@ type CliOptions =
   , mainModule :: String
   , kernel :: Maybe String
   , fragment :: Maybe String
-  , workgroupSize :: Int
+  , workgroupSize :: WorkgroupSize
+  , explicitWorkgroupSize :: Boolean
   , outWgsl :: Maybe String
   , outLayout :: Maybe String
   , outDir :: String
@@ -59,7 +67,8 @@ defaultOptions =
   , mainModule: ""
   , kernel: Nothing
   , fragment: Nothing
-  , workgroupSize: 64
+  , workgroupSize: { x: 64, y: 1, z: 1 }
+  , explicitWorkgroupSize: false
   , outWgsl: Nothing
   , outLayout: Nothing
   , outDir: "dist"
@@ -81,7 +90,7 @@ Options:
   --main <Module>         Target PureScript module name (required)
   --kernel <name>         Exported pure step function to wrap as @compute entrypoint
   --fragment <name>       Exported pure pixel function to wrap as @vertex + @fragment shader
-  --workgroup-size <int>  Compute shader workgroup size (default: 64)
+  --workgroup-size <x[,y[,z]]>  Compute workgroup size (default: 64 for 1D, 8,8 for 2D)
   --out-dir <dir>         Output directory for .wgsl and .layout.js (default: dist)
   --out <file.wgsl>       Explicit output path for generated WGSL file
   --layout <file.js>      Explicit output path for generated host JS layout bridge
@@ -139,10 +148,32 @@ parseOptions args =
       "--params-name" -> needArg "--params-name" rest \val rest' -> go rest' (opts { paramsName = val })
       "--item-name" -> needArg "--item-name" rest \val rest' -> go rest' (opts { itemName = val })
       "--workgroup-size" -> needArg "--workgroup-size" rest \val rest' ->
-        case Int.fromString val of
-          Just n | n > 0 -> go rest' (opts { workgroupSize = n })
-          _ -> Left ("Invalid --workgroup-size value: " <> val)
+        case parseWorkgroupSize val of
+          Right wg -> go rest' (opts { workgroupSize = wg, explicitWorkgroupSize = true })
+          Left err -> Left err
       other -> Left ("Unknown option: " <> other <> "\n\n" <> usageText)
+
+  parseWorkgroupSize raw =
+    let
+      parts = map String.trim (String.split (Pattern ",") raw)
+      parsePos s = case Int.fromString s of
+        Just n | n > 0 -> Right n
+        _ -> Left ("Invalid --workgroup-size component: " <> s)
+    in
+      case parts of
+        [ sx ] -> do
+          x <- parsePos sx
+          Right { x, y: 1, z: 1 }
+        [ sx, sy ] -> do
+          x <- parsePos sx
+          y <- parsePos sy
+          Right { x, y, z: 1 }
+        [ sx, sy, sz ] -> do
+          x <- parsePos sx
+          y <- parsePos sy
+          z <- parsePos sz
+          Right { x, y, z }
+        _ -> Left ("Invalid --workgroup-size value (expected X, X,Y, or X,Y,Z): " <> raw)
 
   needArg flag rest cont = case Array.uncons rest of
     Nothing -> Left ("Missing value for " <> flag)

@@ -24,7 +24,7 @@
 | **01** | **Particles (250k)** | Physique 2D | `@compute` 1D (`Params -> Item -> Item`), Records, Sum ADT, `Vec2`, layout §14.4 | ✅ Fait |
 | **02** | **3D Raymarching SDF** | Rendu 3D | `@fragment` (0 WGSL manuel), boucles `loop`, `Vec3`/`Vec4`, `Maybe` polymorphe, typeclasses | ✅ Fait |
 | **03** | **Boids Flocking / N-Body** | Multi-agents | `var<storage, read>` (`Array Item`), ping-pong, spécialisation de buffers inter-fonctions | ✅ Fait |
-| **04** | **Reaction-Diffusion 2D** | EDP / Turing | `@compute` 2D `@workgroup_size(8, 8)`, `Vec2i`/`Vec2u`, stencils, multi-substeps | ⬜ À faire |
+| **04** | **Reaction-Diffusion 2D** | EDP / Turing | `@compute` 2D `@workgroup_size(8, 8)`, `Vec2i`/`Vec2u`, stencils, multi-substeps | ✅ Fait |
 | **05** | **Procedural 3D Ocean / Terrain** | Moteur 3D | Pipeline `@vertex` + `@fragment`, `@location` varyings, `Mat3`/`Mat4`, vertex layouts | ⬜ À faire |
 | **06** | **Live Image / Webcam Filter Lab** | Traitement d’image | `texture_2d`, `sampler`, `texture_storage_2d`, `FixedArray n a` (`array<T, N>`) | ⬜ À faire |
 | **07** | **Bitonic Sort & Prefix Scan** | Algos parallèles | Mémoire partagée `var<workgroup>`, `workgroupBarrier()`, `local_invocation_id` | ⬜ À faire |
@@ -66,7 +66,7 @@
   - **Spécialisation statique portable WGSL 1.0** des paramètres `Array T` vers les bindings module-scope (`buf_in`) à travers toute chaîne de fonctions auxiliaires + module `Purwgsl.Buffer` (`length`, `index`).
 - **Expérience démo :** 4 000 à 8 000 boids (séparation, alignement, cohésion + prédateur/aimant au curseur) en $O(N^2)$, avec un écart spectaculaire entre CPU JS et GPU WGSL.
 
-#### [ ] #04 · Reaction-Diffusion 2D (Gray-Scott)
+#### [x] #04 · Reaction-Diffusion 2D (Gray-Scott)
 - **Pourquoi :** introduit le calcul sur grilles 2D / images (stencils de voisinage, base des EDP et des convolutions).
 - **Nouvelles facultés `purwgsl` :**
   - **Compute 2D** (`--workgroup-size 8,8`, `gid.xy`, garde de bornes 2D).

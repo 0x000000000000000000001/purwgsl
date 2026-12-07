@@ -22,6 +22,7 @@ import Purwgsl.WgslAst (WgslExpr(..))
 
 data BuiltinLowering
   = BuiltinFn String Int
+  | BuiltinUnary String
   | BuiltinBinOp String
   | BuiltinScale -- scale s v -> (v * s)
   | BuiltinField String
@@ -65,6 +66,10 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Vec" "length2") (BuiltinFn "length" 1)
   , Tuple (qIdent "Purwgsl.Vec" "normalize2") (BuiltinSafeNormalize 2)
   , Tuple (qIdent "Purwgsl.Vec" "mix2") (BuiltinFn "mix" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "neg2") (BuiltinUnary "-")
+  , Tuple (qIdent "Purwgsl.Vec" "abs2") (BuiltinFn "abs" 1)
+  , Tuple (qIdent "Purwgsl.Vec" "min2") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "max2") (BuiltinFn "max" 2)
 
   -- Purwgsl.Vec (Vec3)
   , Tuple (qIdent "Purwgsl.Vec" "vec3") (BuiltinFn "vec3<f32>" 3)
@@ -81,6 +86,13 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Vec" "length3") (BuiltinFn "length" 1)
   , Tuple (qIdent "Purwgsl.Vec" "normalize3") (BuiltinSafeNormalize 3)
   , Tuple (qIdent "Purwgsl.Vec" "mix3") (BuiltinFn "mix" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "neg3") (BuiltinUnary "-")
+  , Tuple (qIdent "Purwgsl.Vec" "abs3") (BuiltinFn "abs" 1)
+  , Tuple (qIdent "Purwgsl.Vec" "min3") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "max3") (BuiltinFn "max" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "clamp3") (BuiltinFn "clamp" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "reflect3") (BuiltinFn "reflect" 2)
+  , Tuple (qIdent "Purwgsl.Vec" "pow3") (BuiltinFn "pow" 2)
 
   -- Purwgsl.Vec (Vec4)
   , Tuple (qIdent "Purwgsl.Vec" "vec4") (BuiltinFn "vec4<f32>" 4)
@@ -115,6 +127,9 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Math" "log") (BuiltinFn "log" 1)
   , Tuple (qIdent "Purwgsl.Math" "mix") (BuiltinFn "mix" 3)
   , Tuple (qIdent "Purwgsl.Math" "smoothstep") (BuiltinFn "smoothstep" 3)
+  , Tuple (qIdent "Purwgsl.Math" "sign") (BuiltinFn "sign" 1)
+  , Tuple (qIdent "Purwgsl.Math" "step") (BuiltinFn "step" 2)
+  , Tuple (qIdent "Purwgsl.Math" "saturate") (BuiltinFn "saturate" 1)
 
   -- Data.Number direct interop
   , Tuple (qIdent "Data.Number" "sqrt") (BuiltinFn "sqrt" 1)

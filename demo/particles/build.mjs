@@ -110,14 +110,4 @@ await esbuild({
 // 5. Copy source for the in-page PureScript <-> WGSL inspector
 fs.copyFileSync(path.join(demoDir, 'src/Particles.purs'), path.join(distDir, 'Particles.purs'));
 
-// 6. Sync static bundle to docs/ for GitHub Pages (https://0x000000000000000000001.github.io/purwgsl/)
-const docsDir = path.join(repoRoot, 'docs');
-const docsDistDir = path.join(docsDir, 'dist');
-fs.mkdirSync(docsDistDir, { recursive: true });
-fs.writeFileSync(path.join(docsDir, '.nojekyll'), '');
-fs.copyFileSync(path.join(demoDir, 'index.html'), path.join(docsDir, 'index.html'));
-for (const file of ['particles.wgsl', 'particles.layout.js', 'particles.cpu.js', 'Particles.purs']) {
-  fs.copyFileSync(path.join(distDir, file), path.join(docsDistDir, file));
-}
-
-console.log('[demo:build] Ready: demo/particles/dist/* and docs/* (GitHub Pages)');
+console.log('[particles:build] Ready: demo/particles/dist/*');

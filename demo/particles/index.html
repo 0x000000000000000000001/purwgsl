@@ -52,6 +52,13 @@
     .brand {
       display: flex; align-items: center; gap: 12px;
     }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
     .brand-logo {
       font-size: 22px; line-height: 1;
       filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.65));
@@ -238,7 +245,7 @@
 
   <div class="hud-top">
     <div class="card brand">
-      <div class="brand-logo">⚡</div>
+      <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
       <div>
         <h1><span>purwgsl</span> — Particles POC <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
         <p>Same PureScript <code>stepParticle :: Params -&gt; Particle -&gt; Particle</code> on CPU (JS) &amp; GPU (WGSL)</p>

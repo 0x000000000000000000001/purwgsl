@@ -13,6 +13,10 @@ module Purwgsl.Vec
   , length2
   , normalize2
   , mix2
+  , neg2
+  , abs2
+  , min2
+  , max2
   , vec3
   , vec3X
   , vec3Y
@@ -26,6 +30,13 @@ module Purwgsl.Vec
   , length3
   , normalize3
   , mix3
+  , neg3
+  , abs3
+  , min3
+  , max3
+  , clamp3
+  , reflect3
+  , pow3
   , vec4
   , vec4X
   , vec4Y
@@ -86,6 +97,20 @@ mix2 :: Vec2 -> Vec2 -> Number -> Vec2
 mix2 (Vec2 x1 y1) (Vec2 x2 y2) t =
   Vec2 (x1 + (x2 - x1) * t) (y1 + (y2 - y1) * t)
 
+neg2 :: Vec2 -> Vec2
+neg2 (Vec2 x y) = Vec2 (negate x) (negate y)
+
+abs2 :: Vec2 -> Vec2
+abs2 (Vec2 x y) = Vec2 (Number.abs x) (Number.abs y)
+
+min2 :: Vec2 -> Vec2 -> Vec2
+min2 (Vec2 x1 y1) (Vec2 x2 y2) =
+  Vec2 (if x1 < x2 then x1 else x2) (if y1 < y2 then y1 else y2)
+
+max2 :: Vec2 -> Vec2 -> Vec2
+max2 (Vec2 x1 y1) (Vec2 x2 y2) =
+  Vec2 (if x1 > x2 then x1 else x2) (if y1 > y2 then y1 else y2)
+
 -- | 3D float vector. Compiles to native WGSL `vec3<f32>` on GPU.
 data Vec3 = Vec3 Number Number Number
 
@@ -133,6 +158,36 @@ normalize3 v@(Vec3 x y z) =
 mix3 :: Vec3 -> Vec3 -> Number -> Vec3
 mix3 (Vec3 x1 y1 z1) (Vec3 x2 y2 z2) t =
   Vec3 (x1 + (x2 - x1) * t) (y1 + (y2 - y1) * t) (z1 + (z2 - z1) * t)
+
+neg3 :: Vec3 -> Vec3
+neg3 (Vec3 x y z) = Vec3 (negate x) (negate y) (negate z)
+
+abs3 :: Vec3 -> Vec3
+abs3 (Vec3 x y z) = Vec3 (Number.abs x) (Number.abs y) (Number.abs z)
+
+min3 :: Vec3 -> Vec3 -> Vec3
+min3 (Vec3 x1 y1 z1) (Vec3 x2 y2 z2) =
+  Vec3
+    (if x1 < x2 then x1 else x2)
+    (if y1 < y2 then y1 else y2)
+    (if z1 < z2 then z1 else z2)
+
+max3 :: Vec3 -> Vec3 -> Vec3
+max3 (Vec3 x1 y1 z1) (Vec3 x2 y2 z2) =
+  Vec3
+    (if x1 > x2 then x1 else x2)
+    (if y1 > y2 then y1 else y2)
+    (if z1 > z2 then z1 else z2)
+
+clamp3 :: Vec3 -> Vec3 -> Vec3 -> Vec3
+clamp3 v lo hi = max3 lo (min3 hi v)
+
+reflect3 :: Vec3 -> Vec3 -> Vec3
+reflect3 i n = sub3 i (scale3 (2.0 * dot3 n i) n)
+
+pow3 :: Vec3 -> Vec3 -> Vec3
+pow3 (Vec3 x1 y1 z1) (Vec3 x2 y2 z2) =
+  Vec3 (Number.pow x1 x2) (Number.pow y1 y2) (Number.pow z1 z2)
 
 -- | 4D float vector. Compiles to native WGSL `vec4<f32>` on GPU.
 data Vec4 = Vec4 Number Number Number Number

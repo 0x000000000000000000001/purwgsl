@@ -16,6 +16,10 @@ module Purwgsl.Math
   , log
   , mix
   , smoothstep
+  , sign
+  , step
+  , saturate
+  , modF
   , pi
   , tau
   ) where
@@ -76,6 +80,22 @@ smoothstep :: Number -> Number -> Number -> Number
 smoothstep edge0 edge1 x =
   let t = clampF ((x - edge0) / (edge1 - edge0)) 0.0 1.0
   in t * t * (3.0 - 2.0 * t)
+
+sign :: Number -> Number
+sign x =
+  if x > 0.0 then 1.0
+  else if x < 0.0 then -1.0
+  else 0.0
+
+step :: Number -> Number -> Number
+step edge x =
+  if x < edge then 0.0 else 1.0
+
+saturate :: Number -> Number
+saturate x = clampF x 0.0 1.0
+
+modF :: Number -> Number -> Number
+modF x y = x - y * Number.floor (x / y)
 
 pi :: Number
 pi = Number.pi

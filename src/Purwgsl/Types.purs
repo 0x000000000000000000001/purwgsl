@@ -376,11 +376,11 @@ toWgslStruct info =
       RecordStruct fs -> map toField fs
       ProductAdtStruct p -> map toField p.fields
       SumAdtStruct s ->
-        Array.cons { name: "tag", ty: TU32, align: Nothing, size: Nothing }
+        Array.cons { name: "tag", ty: TU32, align: Nothing, size: Nothing, ioAttr: Nothing }
           (Array.concatMap (\c -> map toField c.fields) s.constructors)
   }
   where
-  toField f = { name: f.wgslName, ty: f.ty, align: Nothing, size: Nothing }
+  toField f = { name: f.wgslName, ty: f.ty, align: Nothing, size: Nothing, ioAttr: Nothing }
 
 showTypeBrief :: ExprType -> String
 showTypeBrief = case _ of

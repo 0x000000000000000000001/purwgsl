@@ -193,10 +193,217 @@ fn run_compute(
     })
 }
 
+fn run_render(
+    wgsl_path: &str,
+    width: u32,
+    height: u32,
+    params_path: &str,
+    rgba_out_path: &str,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    if width == 0 || height == 0 {
+        return Err("Render width and height must be > 0".to_string());
+    }
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(
+            fs::read(params_path)
+                .map_err(|e| format!("Failed to read params {params_path}: {e}"))?,
+        )
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("purwgsl-fragment"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("render-target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let bind_group = params_bytes.as_ref().map(|bytes| {
+            let pbuf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&pbuf, 0, bytes);
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-frag"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: pbuf.as_entire_binding(),
+                }],
+            })
+        });
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = ((unpadded_row + align - 1) / align) * align;
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback-rgba"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("render-encoder"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fragment-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &tex_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&pipeline);
+            if let Some(ref bg) = bind_group {
+                pass.set_bind_group(0, bg, &[]);
+            }
+            pass.draw(0..3, 0..1);
+        }
+        queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("copy-encoder"),
+        });
+        copy_enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(copy_enc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("map_async recv failed: {e}"))?
+            .map_err(|e| format!("map_async failed: {e:?}"))?;
+
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight)
+            .map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name,
+            format!("{:?}", adapter_info.backend),
+            width,
+            height,
+            gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage:\n  wgpu-verify validate <shader.wgsl>\n  wgpu-verify run <shader.wgsl> <workgroup_size> <item_stride> <params.bin|-> <items_in.bin> <items_out.bin> [steps]");
+        eprintln!("Usage:\n  wgpu-verify validate <shader.wgsl>\n  wgpu-verify run <shader.wgsl> <workgroup_size> <item_stride> <params.bin|-> <items_in.bin> <items_out.bin> [steps]\n  wgpu-verify render <shader.wgsl> <width> <height> <params.bin|-> <rgba_out.bin>");
         process::exit(2);
     }
 
@@ -212,6 +419,15 @@ fn main() {
                 let stride: usize = args[4].parse().unwrap_or(0);
                 let steps: u32 = args.get(8).and_then(|s| s.parse().ok()).unwrap_or(1);
                 run_compute(&args[2], wg, stride, &args[5], &args[6], &args[7], steps)
+            }
+        }
+        "render" => {
+            if args.len() < 7 {
+                Err("Missing arguments for `render`".to_string())
+            } else {
+                let width: u32 = args[3].parse().unwrap_or(0);
+                let height: u32 = args[4].parse().unwrap_or(0);
+                run_render(&args[2], width, height, &args[5], &args[6])
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl — Live WebGPU Demos (PureScript CPU JS vs GPU WGSL)</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --bg-card: rgba(11, 16, 30, 0.86);
+      --border: rgba(110, 148, 255, 0.22);
+      --border-hover: rgba(56, 189, 248, 0.62);
+      --text: #e6eeff;
+      --muted: #8ea0c8;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --gpu: #22d3ee;
+      --ok: #34d399;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background:
+        radial-gradient(ellipse 80% 50% at 20% -10%, rgba(34, 211, 238, 0.14), transparent 60%),
+        radial-gradient(ellipse 70% 45% at 85% 0%, rgba(167, 139, 250, 0.14), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 44px 22px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+    }
+
+    /* Header */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .logo-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-bolt {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.24));
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 0 28px rgba(34, 211, 238, 0.22);
+    }
+    .hero h1 {
+      font-size: clamp(24px, 3.6vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+    .hero h1 span { color: var(--gpu); }
+    .nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .nav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .nav-pill:hover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .hero-desc {
+      max-width: 760px;
+      font-size: 15.5px;
+      line-height: 1.6;
+      color: #c2d1f0;
+    }
+    .hero-desc strong { color: #ffffff; }
+    .hero-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      color: #a7f3d0;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    /* Mosaic Grid */
+    .mosaic {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 22px;
+    }
+
+    .tile {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    }
+    .tile:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-hover);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 36px rgba(34, 211, 238, 0.16);
+    }
+
+    .tile-preview {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #060913;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+    }
+    .tile-preview canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .tile-index {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: rgba(5, 7, 14, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(110, 148, 255, 0.32);
+      color: var(--gpu);
+    }
+    .tile-stage {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: rgba(167, 139, 250, 0.16);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      color: #ddd6fe;
+    }
+
+    .tile-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .tile-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tile h2 {
+      font-size: 19px;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+    }
+    .tile-cta {
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--gpu);
+      white-space: nowrap;
+      transition: transform 0.16s ease;
+    }
+    .tile:hover .tile-cta { transform: translateX(3px); }
+    .tile-desc {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .tile-desc strong { color: #d6e4ff; }
+
+    .cap-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .cap-badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #bae6fd;
+    }
+
+    .tile-sig {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid rgba(110, 148, 255, 0.14);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #9cb2dc;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 16px;
+      border-top: 1px solid rgba(110, 148, 255, 0.14);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .footer a { color: var(--accent); text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 480px) {
+      .mosaic { grid-template-columns: 1fr; }
+      .page { padding: 26px 14px 40px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="hero-top">
+        <div class="logo-row">
+          <div class="logo-bolt">⚡</div>
+          <div>
+            <h1><span>purwgsl</span> Showcase</h1>
+          </div>
+        </div>
+        <div class="nav-links">
+          <a class="nav-pill" href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener">GitHub Repository ↗</a>
+          <a class="nav-pill" href="https://github.com/0x000000000000000000001/purwgsl/blob/main/todo.md" target="_blank" rel="noopener">Compiler Roadmap ↗</a>
+        </div>
+      </div>
+
+      <p class="hero-desc">
+        <strong>The exact same PureScript</strong> running live on <strong>CPU (JS)</strong> and <strong>GPU (WebGPU WGSL)</strong>.
+        Each tile in this mosaic demonstrates and extends a distinct capability of the <code>purwgsl</code> compiler, complete with live CPU&nbsp;≡&nbsp;GPU parity verification and a side-by-side PureScript&nbsp;↔&nbsp;WGSL inspector.
+      </p>
+
+      <div class="hero-note">
+        <span>●</span>
+        <span>2 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+      </div>
+    </header>
+
+    <section class="mosaic" aria-label="purwgsl interactive demos">
+      <!-- POC #01: Particles -->
+      <a class="tile" href="./particles/">
+        <div class="tile-preview">
+          <canvas id="preview-particles" width="480" height="270"></canvas>
+          <span class="tile-index">POC #01</span>
+          <span class="tile-stage">1D @compute</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>250k Particles Simulation</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Real-time 2D physics simulation of <strong>250,000 particles</strong> steered by interactive force fields (<code>Vortex</code>, <code>Attractor</code>, <code>Repulsor</code>, <code>Gravity</code>) dispatched as a PureScript Sum ADT.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">1D @compute</span>
+            <span class="cap-badge">Sum ADTs</span>
+            <span class="cap-badge">Records</span>
+            <span class="cap-badge">Vec2</span>
+            <span class="cap-badge">WGSL §14.4 Layout</span>
+          </div>
+          <div class="tile-sig">stepParticle :: Params -&gt; Particle -&gt; Particle</div>
+        </div>
+      </a>
+
+      <!-- POC #02: 3D Raymarching SDF -->
+      <a class="tile" href="./raymarching/">
+        <div class="tile-preview">
+          <canvas id="preview-raymarching" width="480" height="270"></canvas>
+          <span class="tile-index">POC #02</span>
+          <span class="tile-stage">@vertex + @fragment</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>3D Raymarching SDF</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Full-screen 3D signed-distance-field renderer with soft shadows, ambient occlusion, and Fresnel reflections — <strong>100% compiled from PureScript</strong> with zero hand-written WGSL.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">@fragment Shader</span>
+            <span class="cap-badge">Tail Loops</span>
+            <span class="cap-badge">Vec3 / Vec4</span>
+            <span class="cap-badge">Maybe Hit ADT</span>
+            <span class="cap-badge">class Sdf</span>
+          </div>
+          <div class="tile-sig">shadePixel :: Params -&gt; Vec2 -&gt; Vec4</div>
+        </div>
+      </a>
+    </section>
+
+    <footer class="footer">
+      <span>Built on <a href="https://github.com/0x000000000000000000001/mu" target="_blank" rel="noopener">mu</a> + Arista’s PBO + native <a href="https://github.com/0x000000000000000000001/gopurs" target="_blank" rel="noopener">gopurs</a></span>
+      <span>Every tile unlocks a new general compiler pass in <code>purwgsl</code></span>
+    </footer>
+  </main>
+
+  <script>
+    // Lightweight animated Canvas 2D thumbnails so the mosaic feels alive on any device
+    (function animateParticlesPreview() {
+      const canvas = document.getElementById('preview-particles');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const N = 260;
+      const pts = Array.from({ length: N }, (_, i) => {
+        const a = (i / N) * Math.PI * 2 * 5;
+        const r = 18 + (i / N) * 110;
+        return {
+          a,
+          r,
+          sp: 0.45 + (i % 13) * 0.055,
+          hue: 185 + (i / N) * 125,
+          sz: 1.2 + (i % 4) * 0.45,
+        };
+      });
+
+      function tick(now) {
+        const t = now * 0.001;
+        ctx.fillStyle = 'rgba(5, 8, 18, 0.24)';
+        ctx.fillRect(0, 0, W, H);
+
+        const cx = W * 0.5 + Math.sin(t * 0.7) * 42;
+        const cy = H * 0.5 + Math.cos(t * 0.9) * 20;
+
+        for (let i = 0; i < N; i++) {
+          const p = pts[i];
+          const ang = p.a + t * p.sp;
+          const wobble = Math.sin(t * 1.4 + i * 0.3) * 10;
+          const x = cx + Math.cos(ang) * (p.r + wobble) * 1.25;
+          const y = cy + Math.sin(ang) * (p.r + wobble) * 0.78;
+          ctx.fillStyle = `hsla(${p.hue}, 92%, 68%, 0.82)`;
+          ctx.beginPath();
+          ctx.arc(x, y, p.sz, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        requestAnimationFrame(tick);
+      }
+      ctx.fillStyle = '#050812';
+      ctx.fillRect(0, 0, W, H);
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateRaymarchingPreview() {
+      const canvas = document.getElementById('preview-raymarching');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      function tick(now) {
+        const t = now * 0.001;
+
+        // Atmospheric sky gradient
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#162d57');
+        sky.addColorStop(0.58, '#0b142a');
+        sky.addColorStop(1, '#060912');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, H);
+
+        // Perspective reflective floor grid
+        const horizon = H * 0.66;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, horizon, W, H - horizon);
+        ctx.clip();
+        const floorGrad = ctx.createLinearGradient(0, horizon, 0, H);
+        floorGrad.addColorStop(0, '#0a1224');
+        floorGrad.addColorStop(1, '#111a2e');
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, horizon, W, H - horizon);
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
+        ctx.lineWidth = 1;
+        for (let i = -8; i <= 8; i++) {
+          const offset = ((t * 0.6) % 1);
+          ctx.beginPath();
+          ctx.moveTo(W * 0.5 + i * 26, horizon);
+          ctx.lineTo(W * 0.5 + (i + offset * 0.3) * 95, H);
+          ctx.stroke();
+        }
+        for (let r = 1; r <= 6; r++) {
+          const y = horizon + Math.pow(r / 6, 1.8) * (H - horizon);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Contact shadow
+        const cx = W * 0.5;
+        const cy = H * 0.45 + Math.sin(t * 1.2) * 5;
+        const sh = ctx.createRadialGradient(cx, horizon + 24, 6, cx, horizon + 24, 82);
+        sh.addColorStop(0, 'rgba(0,0,0,0.68)');
+        sh.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sh;
+        ctx.beginPath();
+        ctx.ellipse(cx, horizon + 24, 84, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Orbiting metallic ring (back half)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.sin(t * 0.6) * 0.25 - 0.22);
+        ctx.strokeStyle = 'rgba(245, 166, 78, 0.55)';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 102, 28, 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Hero chrome SDF sphere
+        const sphere = ctx.createRadialGradient(cx - 22, cy - 22, 6, cx, cy, 56);
+        sphere.addColorStop(0, '#ffffff');
+        sphere.addColorStop(0.28, '#9bd8ff');
+        sphere.addColorStop(0.62, '#2d68a8');
+        sphere.addColorStop(0.88, '#0c1c3b');
+        sphere.addColorStop(1, '#38bdf8');
+        ctx.fillStyle = sphere;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Orbiting satellite metaballs
+        for (let k = 0; k < 2; k++) {
+          const ang = t * (k === 0 ? 1.1 : -0.8) + k * 2.4;
+          const sx = cx + Math.cos(ang) * (k === 0 ? 74 : 88);
+          const sy = cy + Math.sin(ang) * 26 - 6;
+          const sr = k === 0 ? 20 : 15;
+          const sg = ctx.createRadialGradient(sx - 6, sy - 6, 2, sx, sy, sr);
+          sg.addColorStop(0, '#fef9c3');
+          sg.addColorStop(0.4, k === 0 ? '#67e8f9' : '#c4b5fd');
+          sg.addColorStop(1, '#1e293b');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Orbiting metallic ring (front half)
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.sin(t * 0.6) * 0.25 - 0.22);
+        const ringGrad = ctx.createLinearGradient(-102, 0, 102, 0);
+        ringGrad.addColorStop(0, '#f59e0b');
+        ringGrad.addColorStop(0.5, '#fde68a');
+        ringGrad.addColorStop(1, '#ea580c');
+        ctx.strokeStyle = ringGrad;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 102, 28, 0, 0, Math.PI);
+        ctx.stroke();
+        ctx.restore();
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

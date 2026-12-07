@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/4] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/5] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/4] Compiling & validating Smoke fixture ===');
+console.log('=== [2/5] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/4] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/5] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/4] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/5] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -324,6 +324,122 @@ if (hasWgpuVerify) {
   console.log(`  CPU (JS):    ${cpuMs.toFixed(2)} ms total (${(cpuMs / benchSteps).toFixed(2)} ms/step)`);
   console.log(`  GPU (WGSL):  ${gpuJson.gpuMs.toFixed(2)} ms total (${(gpuJson.gpuMs / benchSteps).toFixed(2)} ms/step)`);
   console.log(`  Speedup:     ${speedup.toFixed(1)}x faster on GPU`);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
+// ---------------------------------------------------------------------------
+console.log('=== [5/5] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
+assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
+const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
+assert.ok(rayWgslText.includes('@vertex'), 'Expected @vertex entrypoint in raymarching.wgsl');
+assert.ok(rayWgslText.includes('@fragment'), 'Expected @fragment entrypoint in raymarching.wgsl');
+assert.ok(rayWgslText.includes('loop {'), 'Expected tail-recursive raymarch loop in raymarching.wgsl');
+assert.ok(rayWgslText.includes('Maybe_S_Rec_dist_pos_matId'), 'Expected polymorphic Maybe Hit struct in raymarching.wgsl');
+
+const RayPS = await import(pathToFileURL(path.join(repoRoot, 'demo/raymarching/dist/raymarching.cpu.js')).href);
+const RayLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/raymarching/dist/raymarching.layout.js')).href);
+assert.equal(RayLayout.SHADER.stage, 'fragment');
+assert.equal(RayLayout.SHADER.vertexEntryPoint, 'vs_main');
+assert.equal(RayLayout.SHADER.fragmentEntryPoint, 'fs_main');
+
+// Verify uniform layout round-trip (nested Scene & Look Sum ADTs + Vec3 alignment)
+{
+  const testParams = {
+    scene: new RayPS.TwistedTorus(1.8, 0.9),
+    look: new RayPS.CyberNeon(new RayPS.Vec3(0.1, 0.85, 1.0), new RayPS.Vec3(1.0, 0.25, 0.72)),
+    resolution: new RayPS.Vec2(64, 64),
+    cameraPos: new RayPS.Vec3(0.0, 1.0, 4.2),
+    cameraTarget: new RayPS.Vec3(0.0, 0.05, 0.0),
+    time: 1.5,
+    blend: 0.42,
+    reflectStrength: 0.85,
+  };
+  const buf = new Uint8Array(RayLayout.LAYOUT.Params.stride);
+  const view = new DataView(buf.buffer);
+  RayLayout.packParams(testParams, view, 0);
+  const unpacked = RayLayout.unpackParams(view, 0);
+  assert.equal(unpacked.scene.tag, 'TwistedTorus');
+  assert.equal(unpacked.look.tag, 'CyberNeon');
+  assert.ok(Math.abs(unpacked.cameraPos.value2 - 4.2) < 1e-6);
+  assert.ok(Math.abs(unpacked.blend - 0.42) < 1e-6);
+}
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', rayWgsl]).trim());
+
+  const W = 64;
+  const H = 64;
+  const cases = [
+    ['OrbitalMorph / LiquidChrome', new RayPS.OrbitalMorph(1.0), new RayPS.LiquidChrome(new RayPS.Vec3(0.78, 0.88, 0.98), 0.18)],
+    ['TwistedTorus / Iridescent', new RayPS.TwistedTorus(1.6, 0.85), new RayPS.Iridescent(0.25)],
+    ['CarvedMonolith / StudioCeramic', new RayPS.CarvedMonolith(0.75), new RayPS.StudioCeramic(new RayPS.Vec3(0.86, 0.89, 0.94))],
+    ['SolarAtom / CyberNeon', new RayPS.SolarAtom(0.95), new RayPS.CyberNeon(new RayPS.Vec3(0.15, 0.88, 1.0), new RayPS.Vec3(1.0, 0.24, 0.72))],
+  ];
+
+  for (const [label, sceneAdt, lookAdt] of cases) {
+    const params = {
+      scene: sceneAdt,
+      look: lookAdt,
+      resolution: new RayPS.Vec2(W, H),
+      cameraPos: new RayPS.Vec3(1.6, 1.15, 3.8),
+      cameraTarget: new RayPS.Vec3(0.0, 0.05, 0.0),
+      time: 1.75,
+      blend: 0.42,
+      reflectStrength: 0.85,
+    };
+    const pBytes = new Uint8Array(RayLayout.LAYOUT.Params.stride);
+    RayLayout.packParams(params, new DataView(pBytes.buffer), 0);
+    const slug = label.replace(/[^a-zA-Z0-9]+/g, '_');
+    const pFile = path.join(tmpDir, `ray_p_${slug}.bin`);
+    const rgbaFile = path.join(tmpDir, `ray_rgba_${slug}.bin`);
+    fs.writeFileSync(pFile, pBytes);
+
+    const gpuInfo = JSON.parse(
+      runChecked(wgpuVerifyBin, ['render', rayWgsl, String(W), String(H), pFile, rgbaFile]).trim(),
+    );
+    const gpuRgba = fs.readFileSync(rgbaFile);
+    assert.equal(gpuRgba.length, W * H * 4);
+
+    const shadeFn = RayPS.shadePixel(params);
+    const tCpu0 = performance.now();
+    let totalAbsErr = 0;
+    let closePixels = 0;
+    let nonBlackPixels = 0;
+    const totalPixels = W * H;
+
+    for (let y = 0; y < H; y++) {
+      const v = (y + 0.5) / H;
+      for (let x = 0; x < W; x++) {
+        const u = (x + 0.5) / W;
+        const c = shadeFn(new RayPS.Vec2(u, v));
+        const cr = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+        const cg = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+        const cb = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+        const off = (y * W + x) * 4;
+        const gr = gpuRgba[off];
+        const gg = gpuRgba[off + 1];
+        const gb = gpuRgba[off + 2];
+        if (gr + gg + gb > 30) nonBlackPixels++;
+        const dr = Math.abs(cr - gr);
+        const dg = Math.abs(cg - gg);
+        const db = Math.abs(cb - gb);
+        const pErr = Math.max(dr, dg, db);
+        totalAbsErr += (dr + dg + db) / 3;
+        if (pErr <= 2) closePixels++;
+      }
+    }
+    const cpuMs = performance.now() - tCpu0;
+    const meanErr = totalAbsErr / totalPixels;
+    const matchPct = (closePixels / totalPixels) * 100;
+    assert.ok(nonBlackPixels > totalPixels * 0.5, `Expected non-black rendered frame for ${label}`);
+    assert.ok(meanErr < 0.5, `Raymarching CPU/GPU mean error too high for ${label}: ${meanErr}`);
+    assert.ok(matchPct > 99.0, `Raymarching CPU/GPU match rate too low for ${label}: ${matchPct.toFixed(2)}%`);
+    console.log(
+      `  PASS Raymarching [${label}] (${W}x${H}) CPU ≡ GPU: ${matchPct.toFixed(2)}% within ±2/255, mean Δ = ${meanErr.toFixed(3)}/255 (CPU ${cpuMs.toFixed(1)} ms vs GPU ${gpuInfo.gpuMs.toFixed(2)} ms)`,
+    );
+  }
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

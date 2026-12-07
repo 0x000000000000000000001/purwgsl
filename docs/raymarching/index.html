@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl — 3D Raymarching SDF (@fragment PureScript CPU JS vs GPU WGSL)</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --panel: rgba(11, 16, 30, 0.82);
+      --panel-solid: #0b101e;
+      --border: rgba(110, 148, 255, 0.22);
+      --text: #e6eeff;
+      --muted: #8ea0c8;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      touch-action: none;
+    }
+    canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    #canvas-cpu {
+      display: none;
+      image-rendering: pixelated;
+    }
+
+    /* Top HUD bar */
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 14px;
+      pointer-events: auto;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .brand {
+      display: flex; align-items: center; gap: 11px;
+    }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
+    .brand h1 {
+      font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em;
+    }
+    .brand h1 span { color: var(--gpu); }
+    .brand p {
+      font-size: 11.5px; color: var(--muted); margin-top: 2px;
+    }
+    .brand code {
+      font-family: var(--mono); color: #cbd5ff; font-size: 11px;
+    }
+
+    /* Mode toggle */
+    .mode-switch {
+      display: flex; gap: 6px; padding: 5px;
+    }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 8px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.16s ease; display: flex; align-items: center; gap: 7px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.22));
+      border-color: rgba(34, 211, 238, 0.55);
+      color: #ecfeff;
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.25);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.6);
+      color: #fef3c7;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.2);
+    }
+
+    /* Stats */
+    .stats {
+      display: flex; align-items: center; gap: 16px;
+    }
+    .stat { text-align: right; }
+    .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 16.5px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 13px;
+    }
+    .ctrl-group {
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .ctrl-label {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    }
+    .pill-row {
+      display: flex; gap: 4px; flex-wrap: wrap;
+    }
+    .pill {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s ease; font-family: var(--mono);
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148, 180, 255, 0.45); }
+    .pill.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      padding: 6px 11px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .action-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    .action-btn.active {
+      background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.55); color: #d1fae5;
+    }
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(167, 139, 250, 0.25));
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    /* Parity banner */
+    #parity-badge {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      padding: 5px 9px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
+      display: none;
+    }
+    #parity-badge.pass { display: inline-block; color: var(--ok); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08); }
+    #parity-badge.fail { display: inline-block; color: var(--err); border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.1); }
+
+    /* Inspector drawer */
+    .inspector {
+      position: fixed; top: 82px; right: 16px; bottom: 88px;
+      width: min(940px, calc(100vw - 32px));
+      background: rgba(8, 12, 24, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: none; flex-direction: column;
+      z-index: 20; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+    }
+    .inspector.open { display: flex; }
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+    }
+    .inspector-tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--text);
+    }
+    .inspector-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+    }
+    .split-code {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%;
+    }
+    @media (max-width: 780px) {
+      .split-code { grid-template-columns: 1fr; }
+      .brand p { display: none; }
+      .stats { gap: 10px; }
+      .stat-value { font-size: 14px; }
+    }
+    .code-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.16); border-radius: 10px;
+      overflow: hidden;
+    }
+    .code-pane-title {
+      padding: 8px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--accent);
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(110, 148, 255, 0.14);
+      display: flex; justify-content: space-between;
+    }
+    .code-pane pre {
+      flex: 1; overflow: auto; padding: 12px; font-family: var(--mono); font-size: 11.5px;
+      line-height: 1.5; color: #d6e4ff; white-space: pre;
+    }
+    .layout-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;
+    }
+    .layout-card {
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.18); border-radius: 10px;
+      padding: 12px;
+    }
+    .layout-card h3 {
+      font-family: var(--mono); font-size: 13px; color: var(--gpu); margin-bottom: 6px;
+    }
+    .layout-meta {
+      font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px;
+    }
+    table.layout-tbl {
+      width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px;
+    }
+    table.layout-tbl th, table.layout-tbl td {
+      text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    table.layout-tbl th { color: var(--muted); font-weight: 500; }
+
+    /* Error overlay */
+    #status-banner {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      z-index: 30; display: none; max-width: 640px; text-align: center;
+      background: rgba(251, 113, 133, 0.14); border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #ffe4e6; padding: 10px 16px; border-radius: 12px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu"></canvas>
+  <canvas id="canvas-cpu"></canvas>
+
+  <div id="status-banner"></div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
+      <div>
+        <h1><span>purwgsl</span> — 3D Raymarching SDF <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
+        <p>100% PureScript <code>@fragment</code> shader <code>shadePixel :: Params -&gt; Vec2 -&gt; Vec4</code> · Zero hand-written WGSL</p>
+      </div>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (purwgsl @fragment)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="stat-frame-label">GPU Submit</div>
+        <div id="stat-frame" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Resolution</div>
+        <div id="stat-res" class="stat-value">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Throughput</div>
+        <div id="stat-mpx" class="stat-value ok-color">-- Mpx/s</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Scene ADT (class Sdf + Maybe Hit)</span>
+        <div class="pill-row" id="scene-pills">
+          <button class="pill active" data-scene="OrbitalMorph">OrbitalMorph</button>
+          <button class="pill" data-scene="TwistedTorus">TwistedTorus</button>
+          <button class="pill" data-scene="CarvedMonolith">CarvedMonolith</button>
+          <button class="pill" data-scene="SolarAtom">SolarAtom</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Look ADT (Surface Shader)</span>
+        <div class="pill-row" id="look-pills">
+          <button class="pill active" data-look="LiquidChrome">LiquidChrome</button>
+          <button class="pill" data-look="Iridescent">Iridescent</button>
+          <button class="pill" data-look="StudioCeramic">StudioCeramic</button>
+          <button class="pill" data-look="CyberNeon">CyberNeon</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label" id="scale-label">GPU Scale</span>
+        <div class="pill-row" id="scale-pills">
+          <button class="pill" data-scale="0.5">0.5×</button>
+          <button class="pill active" data-scale="1">1×</button>
+          <button class="pill" data-scale="2">HiDPI</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Actions</span>
+        <div class="pill-row">
+          <button id="btn-orbit" class="action-btn active">Auto-Orbit</button>
+          <button id="btn-parity" class="action-btn">Verify CPU ≡ GPU</button>
+          <button id="btn-inspector" class="action-btn primary">Inspect PS ↔ WGSL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span id="parity-badge"></span>
+      <span style="font-size:11.5px;color:var(--muted);">Drag to orbit 3D · Scroll to zoom</span>
+    </div>
+  </div>
+
+  <div id="inspector" class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-tabs">
+        <button class="tab-btn active" data-tab="code">PureScript ↔ Generated WGSL</button>
+        <button class="tab-btn" data-tab="layout">TAST Memory Layout (WGSL §14.4)</button>
+      </div>
+      <button id="btn-close-inspector" class="action-btn">Close</button>
+    </div>
+    <div class="inspector-body">
+      <div id="tab-code" class="split-code">
+        <div class="code-pane">
+          <div class="code-pane-title"><span>src/Raymarching.purs</span><span>Shared CPU + GPU Source</span></div>
+          <pre id="code-ps">Loading...</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-title"><span>dist/raymarching.wgsl</span><span>Compiled by purwgsl --fragment</span></div>
+          <pre id="code-wgsl">Loading...</pre>
+        </div>
+      </div>
+      <div id="tab-layout" class="layout-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as RayPS from './dist/raymarching.cpu.js';
+    import { LAYOUT, SHADER, packParams } from './dist/raymarching.layout.js';
+
+    const canvasGpu = document.getElementById('canvas-gpu');
+    const canvasCpu = document.getElementById('canvas-cpu');
+    const ctxCpu = canvasCpu.getContext('2d', { alpha: false });
+    const statusBanner = document.getElementById('status-banner');
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const btnOrbit = document.getElementById('btn-orbit');
+    const statFps = document.getElementById('stat-fps');
+    const statFrame = document.getElementById('stat-frame');
+    const statRes = document.getElementById('stat-res');
+    const statMpx = document.getElementById('stat-mpx');
+    const parityBadge = document.getElementById('parity-badge');
+    const inspector = document.getElementById('inspector');
+
+    const state = {
+      mode: 'gpu',
+      sceneMode: 'OrbitalMorph',
+      lookMode: 'LiquidChrome',
+      gpuScale: 1,
+      cpuHeight: 96,
+      autoOrbit: true,
+      yaw: 0.45,
+      pitch: 0.28,
+      dist: 3.75,
+      dragging: false,
+      lastPointer: { x: 0, y: 0 },
+      time: 0,
+      hasWebGPU: false,
+      device: null,
+      context: null,
+      format: null,
+      renderPipeline: null,
+      parityPipeline: null,
+      paramsBuffer: null,
+      bindGroup: null,
+      cpuImageData: null,
+      wgslSource: '',
+      psSource: '',
+    };
+
+    function showError(msg) {
+      statusBanner.textContent = msg;
+      statusBanner.style.display = 'block';
+    }
+
+    function buildSceneADT(name) {
+      switch (name) {
+        case 'OrbitalMorph': return new RayPS.OrbitalMorph(1.0);
+        case 'TwistedTorus': return new RayPS.TwistedTorus(1.6, 0.85);
+        case 'CarvedMonolith': return new RayPS.CarvedMonolith(0.75);
+        case 'SolarAtom': return new RayPS.SolarAtom(0.95);
+        default: return new RayPS.OrbitalMorph(1.0);
+      }
+    }
+
+    function buildLookADT(name) {
+      switch (name) {
+        case 'LiquidChrome':
+          return new RayPS.LiquidChrome(new RayPS.Vec3(0.78, 0.89, 0.99), 0.16);
+        case 'Iridescent':
+          return new RayPS.Iridescent(0.22);
+        case 'StudioCeramic':
+          return new RayPS.StudioCeramic(new RayPS.Vec3(0.86, 0.90, 0.95));
+        case 'CyberNeon':
+          return new RayPS.CyberNeon(new RayPS.Vec3(0.14, 0.86, 1.0), new RayPS.Vec3(1.0, 0.24, 0.72));
+        default:
+          return new RayPS.LiquidChrome(new RayPS.Vec3(0.78, 0.89, 0.99), 0.16);
+      }
+    }
+
+    function currentCameraPos() {
+      const cp = Math.cos(state.pitch);
+      const x = Math.sin(state.yaw) * cp * state.dist;
+      const y = Math.max(-0.85, Math.sin(state.pitch) * state.dist + 0.15);
+      const z = Math.cos(state.yaw) * cp * state.dist;
+      return new RayPS.Vec3(x, y, z);
+    }
+
+    function currentParams(width, height) {
+      return {
+        scene: buildSceneADT(state.sceneMode),
+        look: buildLookADT(state.lookMode),
+        resolution: new RayPS.Vec2(width, height),
+        cameraPos: currentCameraPos(),
+        cameraTarget: new RayPS.Vec3(0.0, 0.08, 0.0),
+        time: state.time,
+        blend: 0.42,
+        reflectStrength: 0.88,
+      };
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const gpuFactor = state.gpuScale === 2 ? dpr : state.gpuScale;
+      const gw = Math.max(1, Math.floor(window.innerWidth * gpuFactor));
+      const gh = Math.max(1, Math.floor(window.innerHeight * gpuFactor));
+      canvasGpu.width = gw;
+      canvasGpu.height = gh;
+
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const ch = state.cpuHeight;
+      const cw = Math.max(1, Math.round(ch * aspect));
+      canvasCpu.width = cw;
+      canvasCpu.height = ch;
+      state.cpuImageData = ctxCpu.createImageData(cw, ch);
+    }
+
+    function updateScaleButtons() {
+      const scaleLabel = document.getElementById('scale-label');
+      const scalePills = document.getElementById('scale-pills');
+      if (state.mode === 'gpu') {
+        scaleLabel.textContent = 'GPU Scale';
+        scalePills.innerHTML = `
+          <button class="pill ${state.gpuScale === 0.5 ? 'active' : ''}" data-scale="0.5">0.5×</button>
+          <button class="pill ${state.gpuScale === 1 ? 'active' : ''}" data-scale="1">1×</button>
+          <button class="pill ${state.gpuScale === 2 ? 'active' : ''}" data-scale="2">HiDPI</button>
+        `;
+      } else {
+        scaleLabel.textContent = 'CPU Render Height';
+        scalePills.innerHTML = `
+          <button class="pill ${state.cpuHeight === 72 ? 'active' : ''}" data-cpu-h="72">72p</button>
+          <button class="pill ${state.cpuHeight === 96 ? 'active' : ''}" data-cpu-h="96">96p</button>
+          <button class="pill ${state.cpuHeight === 144 ? 'active' : ''}" data-cpu-h="144">144p</button>
+          <button class="pill ${state.cpuHeight === 240 ? 'active' : ''}" data-cpu-h="240">240p</button>
+        `;
+      }
+    }
+
+    function applyModeUI() {
+      const isGpu = state.mode === 'gpu';
+      canvasGpu.style.display = isGpu ? 'block' : 'none';
+      canvasCpu.style.display = isGpu ? 'none' : 'block';
+      btnGpu.classList.toggle('active-gpu', isGpu);
+      btnCpu.classList.toggle('active-cpu', !isGpu);
+      statFps.className = isGpu ? 'stat-value gpu-color' : 'stat-value cpu-color';
+      document.getElementById('stat-frame-label').textContent = isGpu ? 'GPU Submit' : 'CPU Render';
+      updateScaleButtons();
+      resize();
+    }
+
+    // Live pixel-by-pixel CPU JS ≡ GPU WGSL parity test across all 4 Scene × Look ADTs!
+    async function verifyCpuGpuParity() {
+      if (!state.hasWebGPU || !state.parityPipeline) {
+        parityBadge.className = 'fail';
+        parityBadge.textContent = 'WebGPU unavailable for parity test';
+        return { ok: false };
+      }
+      const W = 64;
+      const H = 64;
+      const bytesPerRow = 256; // 64 * 4 = 256 (exact WebGPU 256-byte alignment)
+      const cases = [
+        ['OrbitalMorph', 'LiquidChrome'],
+        ['TwistedTorus', 'Iridescent'],
+        ['CarvedMonolith', 'StudioCeramic'],
+        ['SolarAtom', 'CyberNeon'],
+      ];
+
+      const tex = state.device.createTexture({
+        size: [W, H, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      const texView = tex.createView();
+      const testParamsBuf = state.device.createBuffer({
+        size: LAYOUT.Params.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const readBuf = state.device.createBuffer({
+        size: bytesPerRow * H,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const bg = state.device.createBindGroup({
+        layout: state.parityPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: testParamsBuf } }],
+      });
+
+      const pBytes = new Uint8Array(LAYOUT.Params.stride);
+      const pView = new DataView(pBytes.buffer);
+
+      let totalPx = 0;
+      let matchPx = 0;
+      let totalAbsErr = 0;
+
+      for (const [sceneName, lookName] of cases) {
+        const params = {
+          scene: buildSceneADT(sceneName),
+          look: buildLookADT(lookName),
+          resolution: new RayPS.Vec2(W, H),
+          cameraPos: new RayPS.Vec3(1.6, 1.15, 3.8),
+          cameraTarget: new RayPS.Vec3(0.0, 0.08, 0.0),
+          time: 1.75,
+          blend: 0.42,
+          reflectStrength: 0.88,
+        };
+        packParams(params, pView, 0);
+        state.device.queue.writeBuffer(testParamsBuf, 0, pBytes);
+
+        const enc = state.device.createCommandEncoder();
+        const pass = enc.beginRenderPass({
+          colorAttachments: [
+            { view: texView, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' },
+          ],
+        });
+        pass.setPipeline(state.parityPipeline);
+        pass.setBindGroup(0, bg);
+        pass.draw(3);
+        pass.end();
+        enc.copyTextureToBuffer({ texture: tex }, { buffer: readBuf, bytesPerRow }, [W, H, 1]);
+        state.device.queue.submit([enc.finish()]);
+
+        await readBuf.mapAsync(GPUMapMode.READ);
+        const gpuRgba = new Uint8Array(readBuf.getMappedRange().slice(0));
+        readBuf.unmap();
+
+        const shadeFn = RayPS.shadePixel(params);
+        for (let y = 0; y < H; y++) {
+          const v = (y + 0.5) / H;
+          for (let x = 0; x < W; x++) {
+            const u = (x + 0.5) / W;
+            const c = shadeFn(new RayPS.Vec2(u, v));
+            const cr = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+            const cg = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+            const cb = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+            const off = (y * W + x) * 4;
+            const dr = Math.abs(cr - gpuRgba[off]);
+            const dg = Math.abs(cg - gpuRgba[off + 1]);
+            const db = Math.abs(cb - gpuRgba[off + 2]);
+            totalAbsErr += (dr + dg + db) / 3;
+            totalPx++;
+            if (Math.max(dr, dg, db) <= 2) matchPx++;
+          }
+        }
+      }
+
+      tex.destroy();
+      testParamsBuf.destroy();
+      readBuf.destroy();
+
+      const meanErr = totalAbsErr / totalPx;
+      const matchPct = (matchPx / totalPx) * 100;
+      const ok = matchPct > 99.0 && meanErr < 0.5;
+      parityBadge.className = ok ? 'pass' : 'fail';
+      parityBadge.textContent = ok
+        ? `CPU ≡ GPU PASS (4 Scenes × ${W * H} px, ${matchPct.toFixed(1)}% exact, Δ=${meanErr.toFixed(2)}/255)`
+        : `CPU ≠ GPU FAIL (${matchPct.toFixed(1)}% match, Δ=${meanErr.toFixed(2)}/255)`;
+      window.__purwgslParity = { ok, matchPct, meanErr, totalPx };
+      return window.__purwgslParity;
+    }
+
+    function renderInspectorLayout() {
+      const container = document.getElementById('tab-layout');
+      container.innerHTML = '';
+      for (const [name, info] of Object.entries(LAYOUT)) {
+        const card = document.createElement('div');
+        card.className = 'layout-card';
+        const rows = info.fields
+          .map(
+            (f) => `<tr>
+              <td>${f.name}</td>
+              <td>${f.type}</td>
+              <td>+${f.offset}B</td>
+              <td>${f.size}B</td>
+              <td>${f.align}B</td>
+            </tr>`,
+          )
+          .join('');
+        card.innerHTML = `
+          <h3>struct ${name}</h3>
+          <div class="layout-meta">size: ${info.size}B · align: ${info.align}B · stride: ${info.stride}B · ${info.addressSpace}</div>
+          <table class="layout-tbl">
+            <thead><tr><th>Field</th><th>WGSL Type</th><th>Offset</th><th>Size</th><th>Align</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+        container.appendChild(card);
+      }
+    }
+
+    async function init() {
+      resize();
+      window.addEventListener('resize', resize);
+
+      const [wgslText, psText] = await Promise.all([
+        fetch('./dist/raymarching.wgsl').then((r) => r.text()),
+        fetch('./dist/Raymarching.purs').then((r) => r.text()),
+      ]);
+      state.wgslSource = wgslText;
+      state.psSource = psText;
+      document.getElementById('code-wgsl').textContent = wgslText;
+      document.getElementById('code-ps').textContent = psText;
+      renderInspectorLayout();
+
+      // Initialize WebGPU directly from purwgsl-compiled @vertex + @fragment module
+      if (navigator.gpu) {
+        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+        if (adapter) {
+          const device = await adapter.requestDevice();
+          device.addEventListener('uncapturederror', (e) => {
+            console.error('[WebGPU error]', e.error);
+            showError(`WebGPU error: ${e.error.message}`);
+          });
+          const context = canvasGpu.getContext('webgpu');
+          const format = navigator.gpu.getPreferredCanvasFormat();
+          context.configure({ device, format, alphaMode: 'opaque' });
+
+          const shaderModule = device.createShaderModule({ code: wgslText });
+          const info = await shaderModule.getCompilationInfo();
+          const errors = info.messages.filter((m) => m.type === 'error');
+          if (errors.length > 0) {
+            const errText = errors.map((e) => `L${e.lineNum}:${e.linePos} ${e.message}`).join('\n');
+            showError(`WGSL validation failed:\n${errText}`);
+            window.__purwgslWgslErrors = errors;
+            return;
+          }
+          window.__purwgslWgslErrors = [];
+
+          const renderPipeline = device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module: shaderModule, entryPoint: SHADER.vertexEntryPoint },
+            fragment: {
+              module: shaderModule,
+              entryPoint: SHADER.fragmentEntryPoint,
+              targets: [{ format }],
+            },
+            primitive: { topology: 'triangle-list' },
+          });
+
+          const parityPipeline = device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module: shaderModule, entryPoint: SHADER.vertexEntryPoint },
+            fragment: {
+              module: shaderModule,
+              entryPoint: SHADER.fragmentEntryPoint,
+              targets: [{ format: 'rgba8unorm' }],
+            },
+            primitive: { topology: 'triangle-list' },
+          });
+
+          const paramsBuffer = device.createBuffer({
+            size: LAYOUT.Params.stride,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+          });
+          const bindGroup = device.createBindGroup({
+            layout: renderPipeline.getBindGroupLayout(0),
+            entries: [{ binding: 0, resource: { buffer: paramsBuffer } }],
+          });
+
+          state.device = device;
+          state.context = context;
+          state.format = format;
+          state.renderPipeline = renderPipeline;
+          state.parityPipeline = parityPipeline;
+          state.paramsBuffer = paramsBuffer;
+          state.bindGroup = bindGroup;
+          state.hasWebGPU = true;
+        }
+      }
+
+      if (!state.hasWebGPU) {
+        state.mode = 'cpu';
+        showError('WebGPU not available in this browser — running PureScript JS CPU raymarching fallback.');
+      }
+      applyModeUI();
+
+      if (state.hasWebGPU) {
+        await verifyCpuGpuParity();
+      }
+
+      // 3D Orbit pointer controls on both canvases
+      for (const el of [canvasGpu, canvasCpu]) {
+        el.addEventListener('pointerdown', (e) => {
+          state.dragging = true;
+          state.lastPointer = { x: e.clientX, y: e.clientY };
+          el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener('pointermove', (e) => {
+          if (!state.dragging) return;
+          const dx = e.clientX - state.lastPointer.x;
+          const dy = e.clientY - state.lastPointer.y;
+          state.lastPointer = { x: e.clientX, y: e.clientY };
+          state.yaw -= dx * 0.008;
+          state.pitch = Math.max(-0.22, Math.min(1.18, state.pitch + dy * 0.007));
+        });
+        el.addEventListener('pointerup', () => { state.dragging = false; });
+        el.addEventListener('pointercancel', () => { state.dragging = false; });
+        el.addEventListener(
+          'wheel',
+          (e) => {
+            e.preventDefault();
+            state.dist = Math.max(2.3, Math.min(6.8, state.dist * (1 + e.deltaY * 0.001)));
+          },
+          { passive: false },
+        );
+      }
+
+      // Mode switch buttons
+      btnGpu.addEventListener('click', () => {
+        if (!state.hasWebGPU) {
+          showError('WebGPU is required for GPU mode.');
+          return;
+        }
+        state.mode = 'gpu';
+        applyModeUI();
+      });
+      btnCpu.addEventListener('click', () => {
+        state.mode = 'cpu';
+        applyModeUI();
+      });
+
+      // Scene ADT pills
+      document.getElementById('scene-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-scene]');
+        if (!btn) return;
+        state.sceneMode = btn.dataset.scene;
+        for (const el of document.querySelectorAll('#scene-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+      });
+
+      // Look ADT pills
+      document.getElementById('look-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-look]');
+        if (!btn) return;
+        state.lookMode = btn.dataset.look;
+        for (const el of document.querySelectorAll('#look-pills .pill')) {
+          el.classList.toggle('active', el === btn);
+        }
+      });
+
+      // Scale / CPU resolution pills
+      document.getElementById('scale-pills').addEventListener('click', (e) => {
+        const btn = e.target.closest('.pill');
+        if (!btn) return;
+        if (btn.dataset.scale) {
+          state.gpuScale = Number(btn.dataset.scale);
+          updateScaleButtons();
+          resize();
+        } else if (btn.dataset.cpuH) {
+          state.cpuHeight = Number(btn.dataset.cpuH);
+          updateScaleButtons();
+          resize();
+        }
+      });
+
+      btnOrbit.addEventListener('click', () => {
+        state.autoOrbit = !state.autoOrbit;
+        btnOrbit.classList.toggle('active', state.autoOrbit);
+      });
+      document.getElementById('btn-parity').addEventListener('click', () => verifyCpuGpuParity());
+      document.getElementById('btn-inspector').addEventListener('click', () => {
+        inspector.classList.toggle('open');
+      });
+      document.getElementById('btn-close-inspector').addEventListener('click', () => {
+        inspector.classList.remove('open');
+      });
+      for (const tabBtn of document.querySelectorAll('.tab-btn')) {
+        tabBtn.addEventListener('click', () => {
+          for (const b of document.querySelectorAll('.tab-btn')) b.classList.toggle('active', b === tabBtn);
+          const tab = tabBtn.dataset.tab;
+          document.getElementById('tab-code').style.display = tab === 'code' ? 'grid' : 'none';
+          document.getElementById('tab-layout').style.display = tab === 'layout' ? 'grid' : 'none';
+        });
+      }
+
+      const paramsBytes = new Uint8Array(LAYOUT.Params.stride);
+      const paramsView = new DataView(paramsBytes.buffer);
+      let lastTs = performance.now();
+      let fpsFrames = 0;
+      let fpsAccum = 0;
+      let smoothedMs = 0;
+
+      function frame(now) {
+        const rawDt = Math.min(0.1, Math.max(0.001, (now - lastTs) / 1000));
+        lastTs = now;
+        state.time += Math.min(rawDt, 0.05);
+        if (state.autoOrbit && !state.dragging) {
+          state.yaw += Math.min(rawDt, 0.05) * 0.28;
+        }
+
+        const t0 = performance.now();
+        let activeW = 1;
+        let activeH = 1;
+
+        if (state.mode === 'gpu' && state.hasWebGPU) {
+          activeW = canvasGpu.width;
+          activeH = canvasGpu.height;
+          const params = currentParams(activeW, activeH);
+          packParams(params, paramsView, 0);
+          state.device.queue.writeBuffer(state.paramsBuffer, 0, paramsBytes);
+
+          const encoder = state.device.createCommandEncoder();
+          const pass = encoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view: state.context.getCurrentTexture().createView(),
+                clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1.0 },
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+          });
+          pass.setPipeline(state.renderPipeline);
+          pass.setBindGroup(0, state.bindGroup);
+          pass.draw(3);
+          pass.end();
+          state.device.queue.submit([encoder.finish()]);
+        } else {
+          // CPU path: execute the EXACT SAME PureScript `shadePixel` function in JS!
+          activeW = canvasCpu.width;
+          activeH = canvasCpu.height;
+          const params = currentParams(activeW, activeH);
+          const shadeFn = RayPS.shadePixel(params);
+          const data = state.cpuImageData.data;
+          let ptr = 0;
+          for (let y = 0; y < activeH; y++) {
+            const v = (y + 0.5) / activeH;
+            for (let x = 0; x < activeW; x++) {
+              const u = (x + 0.5) / activeW;
+              const col = shadeFn(new RayPS.Vec2(u, v));
+              data[ptr++] = Math.min(255, Math.max(0, Math.round(col.value0 * 255)));
+              data[ptr++] = Math.min(255, Math.max(0, Math.round(col.value1 * 255)));
+              data[ptr++] = Math.min(255, Math.max(0, Math.round(col.value2 * 255)));
+              data[ptr++] = 255;
+            }
+          }
+          ctxCpu.putImageData(state.cpuImageData, 0, 0);
+        }
+
+        const frameMs = performance.now() - t0;
+        smoothedMs = smoothedMs === 0 ? frameMs : smoothedMs * 0.85 + frameMs * 0.15;
+
+        fpsFrames++;
+        fpsAccum += rawDt;
+        if (fpsAccum >= 0.25) {
+          const fps = fpsFrames / fpsAccum;
+          const mpxPerSec = (activeW * activeH * fps) / 1e6;
+          statFps.textContent = fps >= 10 ? String(Math.round(fps)) : fps.toFixed(1);
+          statFrame.textContent = `${smoothedMs.toFixed(2)} ms`;
+          statRes.textContent = `${activeW}×${activeH}`;
+          statMpx.textContent = `${mpxPerSec >= 10 ? mpxPerSec.toFixed(1) : mpxPerSec.toFixed(2)} Mpx/s`;
+          window.__purwgslStats = { mode: state.mode, fps, frameMs: smoothedMs, width: activeW, height: activeH, mpxPerSec };
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    init().catch((err) => {
+      console.error(err);
+      showError(String(err));
+    });
+  </script>
+</body>
+</html>

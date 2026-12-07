@@ -65,6 +65,14 @@ export const KERNEL = {
   workgroupSize: 64
 };
 
+export const SHADER = {
+  stage: "compute",
+  entryPoint: "main",
+  paramsStruct: "Params",
+  itemStruct: "Particle",
+  workgroupSize: 64
+};
+
 function readVec2(v) {
   if (Array.isArray(v)) return [v[0], v[1]];
   if (typeof v.value0 === 'number') return [v.value0, v.value1];

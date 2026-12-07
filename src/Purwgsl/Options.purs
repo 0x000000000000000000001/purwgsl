@@ -29,6 +29,7 @@ type CliOptions =
   , censorCodes :: Array String
   , mainModule :: String
   , kernel :: Maybe String
+  , fragment :: Maybe String
   , workgroupSize :: Int
   , outWgsl :: Maybe String
   , outLayout :: Maybe String
@@ -57,6 +58,7 @@ defaultOptions =
   , censorCodes: []
   , mainModule: ""
   , kernel: Nothing
+  , fragment: Nothing
   , workgroupSize: 64
   , outWgsl: Nothing
   , outLayout: Nothing
@@ -78,6 +80,7 @@ Usage:
 Options:
   --main <Module>         Target PureScript module name (required)
   --kernel <name>         Exported pure step function to wrap as @compute entrypoint
+  --fragment <name>       Exported pure pixel function to wrap as @vertex + @fragment shader
   --workgroup-size <int>  Compute shader workgroup size (default: 64)
   --out-dir <dir>         Output directory for .wgsl and .layout.js (default: dist)
   --out <file.wgsl>       Explicit output path for generated WGSL file
@@ -129,6 +132,7 @@ parseOptions args =
           go rest' (opts { censorCodes = opts.censorCodes <> codes })
       "--main" -> needArg "--main" rest \val rest' -> go rest' (opts { mainModule = val })
       "--kernel" -> needArg "--kernel" rest \val rest' -> go rest' (opts { kernel = Just val })
+      "--fragment" -> needArg "--fragment" rest \val rest' -> go rest' (opts { fragment = Just val })
       "--out-dir" -> needArg "--out-dir" rest \val rest' -> go rest' (opts { outDir = val })
       "--out" -> needArg "--out" rest \val rest' -> go rest' (opts { outWgsl = Just val })
       "--layout" -> needArg "--layout" rest \val rest' -> go rest' (opts { outLayout = Just val })
@@ -147,4 +151,6 @@ parseOptions args =
   validate opts
     | opts.showHelp = Right opts
     | opts.mainModule == "" = Left ("Missing required option --main <Module>\n\n" <> usageText)
+    | Just _ <- opts.kernel, Just _ <- opts.fragment =
+        Left "Cannot combine --kernel and --fragment in the same invocation."
     | otherwise = Right opts

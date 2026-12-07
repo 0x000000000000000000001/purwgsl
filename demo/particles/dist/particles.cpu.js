@@ -18,8 +18,8 @@ var sqrt2 = sqrt;
 var sin2 = sin;
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $0 = a < b;
-    if ($0) {
+    var $3 = a < b;
+    if ($3) {
       return a;
     }
     ;
@@ -28,8 +28,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $1 = a > b;
-    if ($1) {
+    var $4 = a > b;
+    if ($4) {
       return a;
     }
     ;

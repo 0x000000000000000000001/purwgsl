@@ -43,6 +43,7 @@ type WgslStructField =
   , ty :: WgslType
   , align :: Maybe Int
   , size :: Maybe Int
+  , ioAttr :: Maybe String
   }
 
 type WgslStruct =
@@ -106,6 +107,7 @@ type WgslFn =
   , name :: String
   , params :: Array WgslParam
   , ret :: WgslType
+  , retAttr :: Maybe String
   , body :: Array WgslStmt
   }
 

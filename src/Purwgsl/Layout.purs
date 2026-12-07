@@ -2,6 +2,7 @@ module Purwgsl.Layout
   ( FieldLayout
   , StructLayout
   , LayoutBundle
+  , ShaderMeta(..)
   , computeLayouts
   , emitLayoutJs
   ) where
@@ -46,6 +47,18 @@ type LayoutBundle =
   { layouts :: Map String StructLayout
   , wgslStructs :: Array WgslStruct
   }
+
+data ShaderMeta
+  = ComputeShaderMeta
+      { paramsStruct :: Maybe String
+      , itemStruct :: Maybe String
+      , workgroupSize :: Int
+      }
+  | FragmentShaderMeta
+      { paramsStruct :: Maybe String
+      , vertexEntryPoint :: String
+      , fragmentEntryPoint :: String
+      }
 
 roundUp :: Int -> Int -> Int
 roundUp k n
@@ -180,13 +193,14 @@ toDecoratedWgslStruct sl =
     , ty: f.ty
     , align: f.explicitAlign
     , size: f.explicitSize
+    , ioAttr: Nothing
     }
 
 -- | Generate a zero-dependency ES module (`*.layout.js`) containing exact WGSL
 -- | byte layouts and PureScript-compatible `pack<Struct>` / `unpack<Struct>`
 -- | serializers for CPU <-> GPU WebGPU buffer transfers.
-emitLayoutJs :: String -> Maybe { paramsStruct :: Maybe String, itemStruct :: Maybe String, workgroupSize :: Int } -> LayoutBundle -> TypeRegistry -> String
-emitLayoutJs moduleName mbKernel bundle reg =
+emitLayoutJs :: String -> Maybe ShaderMeta -> LayoutBundle -> TypeRegistry -> String
+emitLayoutJs moduleName mbMeta bundle reg =
   let
     allInfos = orderedStructs reg
     allLayouts = Array.mapMaybe (\i -> Map.lookup i.name bundle.layouts) allInfos
@@ -201,13 +215,30 @@ emitLayoutJs moduleName mbKernel bundle reg =
       , "};"
       , ""
       ]
-    kernelMeta = case mbKernel of
+    metaLines = case mbMeta of
       Nothing -> []
-      Just k ->
+      Just (ComputeShaderMeta k) ->
         [ "export const KERNEL = {"
         , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
         , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
         , "  workgroupSize: " <> show k.workgroupSize
+        , "};"
+        , ""
+        , "export const SHADER = {"
+        , "  stage: \"compute\","
+        , "  entryPoint: \"main\","
+        , "  paramsStruct: " <> maybeJsonStr k.paramsStruct <> ","
+        , "  itemStruct: " <> maybeJsonStr k.itemStruct <> ","
+        , "  workgroupSize: " <> show k.workgroupSize
+        , "};"
+        , ""
+        ]
+      Just (FragmentShaderMeta f) ->
+        [ "export const SHADER = {"
+        , "  stage: \"fragment\","
+        , "  vertexEntryPoint: \"" <> f.vertexEntryPoint <> "\","
+        , "  fragmentEntryPoint: \"" <> f.fragmentEntryPoint <> "\","
+        , "  paramsStruct: " <> maybeJsonStr f.paramsStruct
         , "};"
         , ""
         ]
@@ -231,7 +262,7 @@ emitLayoutJs moduleName mbKernel bundle reg =
       ]
     codecs = Array.concatMap (emitStructCodec bundle.layouts) allLayouts
   in
-    String.joinWith "\n" (header <> layoutObj <> kernelMeta <> vecHelpers <> codecs) <> "\n"
+    String.joinWith "\n" (header <> layoutObj <> metaLines <> vecHelpers <> codecs) <> "\n"
 
 maybeJsonStr :: Maybe String -> String
 maybeJsonStr = case _ of

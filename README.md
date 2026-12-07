@@ -5,7 +5,7 @@
 <h1 align="center">⚡<br>purwgsl (WIP)</h1>
 
 <p align="center">
-  Compile PureScript to <strong>WGSL</strong> and <strong>WebGPU compute shaders</strong>.
+  Compile PureScript to <strong>WGSL</strong> compute and graphics (<code>@fragment</code>) shaders.
 </p>
 
 <p align="center">
@@ -17,17 +17,28 @@
 </p>
 
 <p align="center">
-  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>Live demo (250k particles, CPU JS vs GPU WGSL) →</strong></a>
+  <a href="https://0x000000000000000000001.github.io/purwgsl/"><strong>Live demos mosaic (CPU JS vs GPU WGSL) →</strong></a>
 </p>
 
 ---
 
 > [!NOTE]
-> **Experimental.** Currently compiles pure, allocation-free PureScript (records, tagged ADTs, vectors, math, tail-recursive loops) to WGSL compute shaders. Host I/O (`Effect`) stays on the CPU; `String`, `Char`, `ST`, closures, and recursive ADTs are not supported yet.
+> **Experimental.** Currently compiles pure, allocation-free PureScript (records, tagged & polymorphic ADTs, monomorphized typeclasses, vectors, math, tail-recursive loops) to WGSL `@compute` and `@vertex`/`@fragment` shaders. Host I/O (`Effect`) stays on the CPU; `String`, `Char`, `ST`, runtime closures, and recursive ADTs are not supported yet.
 
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
-It compiles records, tagged ADTs, vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer bridge.
+It compiles records, tagged & polymorphic ADTs (e.g. `Maybe`), monomorphized typeclasses, vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute or graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer bridge.
+
+## Live Demos
+
+The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) grows alongside the compiler: **each tile demonstrates and extends a distinct capability of `purwgsl`**, with a live CPU (JS) ↔ GPU (WGSL) toggle, numerical parity verification, and a side-by-side PureScript ↔ WGSL inspector.
+
+| # | Demo | Compiler capabilities unlocked | Source |
+| --- | --- | --- | --- |
+| **01** | [**250k Particles**](https://0x000000000000000000001.github.io/purwgsl/particles/) | 1D `@compute` (`Params -> Item -> Item`), Records, Sum ADTs (`Force`), `Vec2`, §14.4 host layout bridge | [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) |
+| **02** | [**3D Raymarching SDF**](https://0x000000000000000000001.github.io/purwgsl/raymarching/) | Graphics `@vertex` + `@fragment` (`--fragment`, zero hand-written WGSL), tail-recursive `loop`s, `Vec3`/`Vec4`, polymorphic `Maybe Hit`, monomorphized `class Sdf` | [Raymarching.purs](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) |
+
+<sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
 ## Quick start
 
@@ -38,13 +49,17 @@ git clone https://github.com/0x000000000000000000001/purwgsl.git && cd purwgsl
 bash tools/build-native.sh   # Builds bin/purwgsl-native (add bin/ to your PATH)
 ```
 
-Compile a PureScript compute kernel to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
+Compile a PureScript compute kernel or fullscreen fragment shader to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
 
 ```bash
+# 1D @compute kernel (Params -> Item -> Item)
 purwgsl --main Particles --kernel stepParticle --out-dir dist
+
+# Fullscreen @vertex + @fragment shader (Params -> Vec2 -> Vec4)
+purwgsl --main Raymarching --fragment shadePixel --out-dir dist
 ```
 
-Or run the included 250k-particle WebGPU demo locally:
+Or run the live showcase mosaic locally:
 
 ```bash
 npm run demo:serve           # Serves http://127.0.0.1:4173 (run npm run demo:build to rebuild)
@@ -142,16 +157,17 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live demo: [250k particles CPU JS vs GPU WGSL](https://0x000000000000000000001.github.io/purwgsl/) · Source: [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl)</sub>
+<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) · [Raymarching](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl)</sub>
 
 ## Guides
 
 | I want to… | Read |
 | --- | --- |
-| Try the live WebGPU demo (250k particles) | [Live demo](https://0x000000000000000000001.github.io/purwgsl/) · [Particles source](demo/particles/src/Particles.purs) |
+| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) |
+| See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |
 | Use GPU vectors & math builtins | [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
-| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [particles.layout.js](demo/particles/dist/particles.layout.js) |
-| Look up CLI flags (`--kernel`, `--workgroup-size`, …) | Run `purwgsl --help` |
+| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) |
+| Look up CLI flags (`--kernel`, `--fragment`, `--workgroup-size`, …) | Run `purwgsl --help` |
 
 ## Editor and LSP
 

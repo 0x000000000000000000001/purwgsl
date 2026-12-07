@@ -1,0 +1,52 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const demoRoot = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(demoRoot, '..');
+const docsDir = path.join(repoRoot, 'docs');
+
+const demos = [
+  {
+    slug: 'particles',
+    files: ['particles.wgsl', 'particles.layout.js', 'particles.cpu.js', 'Particles.purs'],
+  },
+  {
+    slug: 'raymarching',
+    files: ['raymarching.wgsl', 'raymarching.layout.js', 'raymarching.cpu.js', 'Raymarching.purs'],
+  },
+];
+
+for (const demo of demos) {
+  const buildScript = path.join(demoRoot, demo.slug, 'build.mjs');
+  console.log(`\n=== Building demo: ${demo.slug} ===`);
+  const res = spawnSync(process.execPath, [buildScript], { stdio: 'inherit' });
+  if (res.status !== 0) {
+    process.exit(res.status ?? 1);
+  }
+}
+
+// Sync mosaic hub and all demo bundles to docs/ for GitHub Pages
+fs.mkdirSync(docsDir, { recursive: true });
+fs.writeFileSync(path.join(docsDir, '.nojekyll'), '');
+fs.copyFileSync(path.join(demoRoot, 'index.html'), path.join(docsDir, 'index.html'));
+
+// Remove legacy root docs/dist/ from single-demo layout if present
+const legacyDocsDist = path.join(docsDir, 'dist');
+if (fs.existsSync(legacyDocsDist)) {
+  fs.rmSync(legacyDocsDist, { recursive: true, force: true });
+}
+
+for (const demo of demos) {
+  const srcDemoDir = path.join(demoRoot, demo.slug);
+  const dstDemoDir = path.join(docsDir, demo.slug);
+  const dstDistDir = path.join(dstDemoDir, 'dist');
+  fs.mkdirSync(dstDistDir, { recursive: true });
+  fs.copyFileSync(path.join(srcDemoDir, 'index.html'), path.join(dstDemoDir, 'index.html'));
+  for (const file of demo.files) {
+    fs.copyFileSync(path.join(srcDemoDir, 'dist', file), path.join(dstDistDir, file));
+  }
+}
+
+console.log('\n[demo:build] Synced mosaic + all demos to docs/ (GitHub Pages ready)');

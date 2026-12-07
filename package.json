@@ -15,8 +15,8 @@
     "build:native": "bash tools/build-native.sh",
     "test": "node tests/run.mjs",
     "verify:build": "cargo build --release --manifest-path tools/wgpu-verify/Cargo.toml",
-    "demo:build": "node demo/particles/build.mjs",
-    "demo:serve": "node demo/particles/serve.mjs"
+    "demo:build": "node demo/build-all.mjs",
+    "demo:serve": "node demo/serve.mjs"
   },
   "dependencies": {
     "esbuild": "^0.25.0"

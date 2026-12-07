@@ -38,6 +38,9 @@ printStruct s =
 printField :: WgslStructField -> String
 printField f =
   let
+    ioPrefix = case f.ioAttr of
+      Nothing -> ""
+      Just a -> a <> " "
     alignAttr = case f.align of
       Nothing -> ""
       Just a -> "@align(" <> show a <> ") "
@@ -45,7 +48,7 @@ printField f =
       Nothing -> ""
       Just sz -> "@size(" <> show sz <> ") "
   in
-    "  " <> alignAttr <> sizeAttr <> f.name <> ": " <> printType f.ty <> ","
+    "  " <> ioPrefix <> alignAttr <> sizeAttr <> f.name <> ": " <> printType f.ty <> ","
 
 printBinding :: WgslBinding -> String
 printBinding b =
@@ -66,7 +69,13 @@ printFn fn =
     paramsStr = String.joinWith ", " (map printParam fn.params)
     retStr = case fn.ret of
       TVoid -> ""
-      other -> " -> " <> printType other
+      other ->
+        let
+          rAttr = case fn.retAttr of
+            Nothing -> ""
+            Just a -> a <> " "
+        in
+          " -> " <> rAttr <> printType other
     bodyStr = String.joinWith "\n" (map (printStmt 1) fn.body)
   in
     attrPrefix <> "fn " <> fn.name <> "(" <> paramsStr <> ")" <> retStr <> " {\n" <> bodyStr <> "\n}"

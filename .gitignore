@@ -11,7 +11,7 @@ tests/.tmp/
 tests/fixtures/output/
 tests/fixtures/.spago/
 tests/fixtures/.purmeta/
-demo/particles/output/
-demo/particles/.spago/
-demo/particles/.purmeta/
+demo/*/output/
+demo/*/.spago/
+demo/*/.purmeta/
 tools/wgpu-verify/target/

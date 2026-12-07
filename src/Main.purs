@@ -129,6 +129,7 @@ runCompile opts = do
     cfg =
       { mainModule: targetMod
       , kernel: opts.kernel
+      , fragment: opts.fragment
       , workgroupSize: opts.workgroupSize
       , paramsName: opts.paramsName
       , itemName: opts.itemName
@@ -149,9 +150,10 @@ runCompile opts = do
 
   liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
-      <> (case opts.kernel of
-            Nothing -> ""
-            Just k -> "." <> k)
+      <> (case opts.kernel, opts.fragment of
+            Just k, _ -> "." <> k <> " (@compute)"
+            _, Just f -> "." <> f <> " (@fragment)"
+            Nothing, Nothing -> "")
       <> " -> " <> wgslPath <> " & " <> layoutPath
 
 shouldUseMu :: CliOptions -> Effect Boolean

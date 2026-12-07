@@ -42,7 +42,7 @@ import Purwgsl.Vec
   , vec4
   )
 
--- | Polymorphic SDF typeclass — monomorphized at compile time by PBO so zero
+-- | Polymorphic SDF typeclass, monomorphized at compile time by PBO so zero
 -- | dictionary passing remains in the generated WGSL shader.
 class Sdf a where
   evalSdf :: a -> Vec3 -> Number

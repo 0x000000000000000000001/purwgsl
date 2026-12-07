@@ -1,4 +1,4 @@
-# `purwgsl` — Roadmap Mosaïque de Démo (Demo-Driven Compiler Evolution)
+# `purwgsl`: Roadmap Mosaïque de Démo (Demo-Driven Compiler Evolution)
 
 > **Principe directeur :** chaque item de la mosaïque live (`https://0x000000000000000000001.github.io/purwgsl/`) est un POC interactif **CPU (PureScript JS) vs GPU (WebGPU WGSL)** conçu pour **débloquer et prouver une nouvelle capacité générale du compilateur `purwgsl`**.
 >
@@ -6,7 +6,7 @@
 
 ---
 
-## Prérequis — Infrastructure Mosaïque & README (avant le POC #02)
+## Prérequis : Infrastructure Mosaïque & README (avant le POC #02)
 
 - [x] Transformer `docs/index.html` en **mosaïque responsive** (grille de cartes, thème sombre WebGPU cohérent avec `Particles`) :
   - Chaque carte affiche : numéro, titre, aperçu visuel, courte accroche, **badges des facultés compilateur** illustrées, et lien direct vers la démo.
@@ -17,7 +17,7 @@
 
 ---
 
-## Vue d’ensemble (16 items — grille 4×4 à terme)
+## Vue d’ensemble (16 items, grille 4×4 à terme)
 
 | # | POC | Domaine | Facultés `purwgsl` débloquées / prouvées | Statut |
 | --- | --- | --- | --- | --- |
@@ -42,7 +42,7 @@
 
 ## Détail des items par palier
 
-### Palier 1 — Fondations Graphics & Compute
+### Palier 1 : Fondations Graphics & Compute
 
 #### [x] #01 · Particles (250k)
 - **Statut :** déjà en ligne (`demo/particles/` → à migrer vers `docs/particles/`).
@@ -64,19 +64,19 @@
   - **Buffers en lecture seule (`var<storage, read>`)** en paramètre de kernel : ex. `stepBoid :: Params -> Array Boid -> Int -> Boid` (ou `ReadBuf Boid`).
   - **Double-buffering ping-pong** natif (`buf_in` read-only → `buf_out` read-write) avec helper dans `*.layout.js`.
   - Passage propre des buffers aux fonctions auxiliaires WGSL via **`ptr<storage, array<T>, read>`** + indexation/longueur sûres (`Purwgsl.Buffer` / `Array`).
-- **Expérience démo :** 4 000 à 8 000 boids (séparation, alignement, cohésion + prédateur/aimant au curseur) en $O(N^2)$ — gouffre spectaculaire entre CPU JS et GPU WGSL.
+- **Expérience démo :** 4 000 à 8 000 boids (séparation, alignement, cohésion + prédateur/aimant au curseur) en $O(N^2)$, avec un écart spectaculaire entre CPU JS et GPU WGSL.
 
 #### [ ] #04 · Reaction-Diffusion 2D (Gray-Scott)
 - **Pourquoi :** introduit le calcul sur grilles 2D / images (stencils de voisinage, base des EDP et des convolutions).
 - **Nouvelles facultés `purwgsl` :**
   - **Compute 2D** (`--workgroup-size 8,8`, `gid.xy`, garde de bornes 2D).
   - Vecteurs entiers (`Vec2i` → `vec2<i32>`, `Vec2u` → `vec2<u32>`) + opérations entières/modulo pour coordonnées toroïdales.
-  - Exécution multi-substeps (ex. 8–16 pas ping-pong par frame côté GPU) avant affichage.
+  - Exécution multi-substeps (ex. 8 à 16 pas ping-pong par frame côté GPU) avant affichage.
 - **Expérience démo :** motifs de Turing organiques sur grille 512×512 qu’on ensemence à la souris ou au doigt, avec Sum ADT de régimes (`Coral | Mitosis | Solitons | Maze`).
 
 ---
 
-### Palier 2 — Pipeline Graphique Complet & Mémoire GPU
+### Palier 2 : Pipeline Graphique Complet & Mémoire GPU
 
 #### [ ] #05 · Procedural 3D Ocean / Terrain Mesh
 - **Nouvelles facultés `purwgsl` :**
@@ -96,7 +96,7 @@
   - **Mémoire partagée de workgroup (`var<workgroup>`)** et synchronisation **`workgroupBarrier()`**.
   - Accès aux builtins de topologie : `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`.
   - Abstraction PureScript sûre/scopée pour la mémoire partagée, avec exécution équivalente sur CPU JS pour la vérification et le toggle live.
-- **Expérience démo :** tri visuel (arc-en-ciel / barres) et scan préfixe en direct sur 256k–1M d’éléments.
+- **Expérience démo :** tri visuel (arc-en-ciel / barres) et scan préfixe en direct sur 256k à 1M d’éléments.
 
 #### [ ] #08 · Strange Attractors Density Heatmap
 - **Nouvelles facultés `purwgsl` :**
@@ -107,7 +107,7 @@
 
 ---
 
-### Palier 3 — Expressivité PureScript & Architectures Multi-Passes
+### Palier 3 : Expressivité PureScript & Architectures Multi-Passes
 
 #### [ ] #09 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
 - **Nouvelles facultés `purwgsl` :**
@@ -131,7 +131,7 @@
     - Stratégies compactes / bit-packing des états de cellules pour diviser la bande passante mémoire.
 - **Expérience démo :** bac à sable interactif (voisinage de Margolus sans race condition) avec 8+ éléments en ADT (`Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid`) que l’on dessine au pinceau.
 
-#### [ ] #12 · 2D Fluid Simulation (Navier-Stokes — Smoke & Dye)
+#### [ ] #12 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
 - **Nouvelles facultés `purwgsl` :**
   - **Compilation multi-kernels dans un seul module PureScript** (ex. `--kernels splat,advect,divergence,jacobi,project`) partageant structs, uniforms et helpers dans un unique `.wgsl` sans duplication.
   - Bilinear sampling / advection sur grilles 2D + orchestration déclarative d’un graphe de passes depuis `*.layout.js`.
@@ -139,7 +139,7 @@
 
 ---
 
-### Palier 4 — GPU Avancé, Zero-Copy & IA
+### Palier 4 : GPU Avancé, Zero-Copy & IA
 
 #### [ ] #13 · 3D Cloth / Soft-Body Physics (XPBD)
 - **Nouvelles facultés `purwgsl` :**

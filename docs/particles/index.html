@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>purwgsl — PureScript CPU (JS) vs GPU (WebGPU WGSL) Particles</title>
+  <title>purwgsl: PureScript CPU (JS) vs GPU (WebGPU WGSL) Particles</title>
   <style>
     :root {
       --bg: #05070e;
@@ -247,7 +247,7 @@
     <div class="card brand">
       <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
       <div>
-        <h1><span>purwgsl</span> — Particles POC <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
+        <h1><span>purwgsl</span>: Particles POC <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
         <p>Same PureScript <code>stepParticle :: Params -&gt; Particle -&gt; Particle</code> on CPU (JS) &amp; GPU (WGSL)</p>
       </div>
     </div>
@@ -798,7 +798,7 @@
         btnCpu.classList.add('active-cpu');
         statFps.className = 'stat-value cpu-color';
         document.getElementById('stat-step-label').textContent = 'CPU Step';
-        showError('WebGPU not available in this browser — running PureScript JS CPU fallback.');
+        showError('WebGPU not available in this browser: running PureScript JS CPU fallback.');
       }
 
       allocateParticleBuffers(state.particleCount);

@@ -1,168 +1,170 @@
-# `purwgsl`: Roadmap Mosaïque de Démo (Demo-Driven Compiler Evolution)
+# `purwgsl`: Demo Mosaic & Compiler Roadmap
 
-> **Principe directeur :** chaque item de la mosaïque live (`https://0x000000000000000000001.github.io/purwgsl/`) est un POC interactif **CPU (PureScript JS) vs GPU (WebGPU WGSL)** conçu pour **débloquer et prouver une nouvelle capacité générale du compilateur `purwgsl`**.
+> **Guiding principle:** each tile in the [live showcase](https://0x000000000000000000001.github.io/purwgsl/) is an interactive **CPU (PureScript JS) vs GPU (WebGPU WGSL)** proof of concept designed to **unlock and prove a new general capability of the `purwgsl` compiler**.
 >
-> Aucun hack spécifique à une démo : chaque nouvelle tuile correspond à une vraie passe ou fonctionnalité réutilisable dans le compilateur, le bridge `*.layout.js` ou la bibliothèque standard `Purwgsl.*`, documentée au fil de l’eau dans `README.md`.
+> No demo-specific hacks: every new tile corresponds to a real, reusable pass or feature in the compiler, the `*.layout.js` host bridge, or the `Purwgsl.*` standard library, documented as we go in [README.md](README.md).
 
 ---
 
-## Prérequis : Infrastructure Mosaïque & README (avant le POC #02)
+## Prerequisites: Showcase Mosaic & README Infrastructure
 
-- [x] Transformer `docs/index.html` en **mosaïque responsive** (grille de cartes, thème sombre WebGPU cohérent avec `Particles`) :
-  - Chaque carte affiche : numéro, titre, aperçu visuel, courte accroche, **badges des facultés compilateur** illustrées, et lien direct vers la démo.
-  - Les liens existants vers `https://0x000000000000000000001.github.io/purwgsl/` arrivent sur la mosaïque avec `#01 Particles` en première tuile (1 clic).
-- [x] Déplacer chaque démo dans un sous-dossier dédié : `demo/<slug>/` → synchronisé vers `docs/<slug>/`, avec un bouton `← All demos` dans le HUD de chaque POC.
-- [x] Créer un script racine `demo/build-all.mjs` (branché sur `npm run demo:build`) compilant tous les POCs + générant/copiant `docs/index.html`.
-- [x] Mettre à jour `README.md` avec une section **Live Demos** expliquant le principe (*1 tuile = 1 capacité compilateur*) et un tableau récapitulatif : `Demo · Compiler capabilities · Source (PS → WGSL)`.
+- [x] Turn `docs/index.html` into a **responsive mosaic** (card grid, dark WebGPU theme matching `Particles`):
+  - Each card shows its number, title, live animated preview, short tagline, **compiler capability badges**, and direct launch link.
+  - Existing links to `https://0x000000000000000000001.github.io/purwgsl/` land on the mosaic with `#01 Particles` as the first tile.
+- [x] Organize each demo in its own subfolder: `demo/<slug>/` synced to `docs/<slug>/`, with a `← Demos` back button in each HUD.
+- [x] Add a root `demo/build-all.mjs` script (`npm run demo:build`) that compiles all demos and syncs `docs/`.
+- [x] Update `README.md` with a **Live Demos** section explaining the principle (*1 tile = 1 compiler capability*) and a summary table (`Demo · Compiler capabilities · Source`).
 
 ---
 
-## Vue d’ensemble (16 items, grille 4×4 à terme)
+## Overview (16 items, future 4×4 grid)
 
-| # | POC | Domaine | Facultés `purwgsl` débloquées / prouvées | Statut |
+| # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
-| **01** | **Particles (250k)** | Physique 2D | `@compute` 1D (`Params -> Item -> Item`), Records, Sum ADT, `Vec2`, layout §14.4 | ✅ Fait |
-| **02** | **3D Raymarching SDF** | Rendu 3D | `@fragment` (0 WGSL manuel), boucles `loop`, `Vec3`/`Vec4`, `Maybe` polymorphe, typeclasses | ✅ Fait |
-| **03** | **Boids Flocking / N-Body** | Multi-agents | `var<storage, read>` (`Array Item`), ping-pong, spécialisation de buffers inter-fonctions | ✅ Fait |
-| **04** | **Reaction-Diffusion 2D** | EDP / Turing | `@compute` 2D `@workgroup_size(8, 8)`, `Vec2i`/`Vec2u`, stencils, multi-substeps | ✅ Fait |
-| **05** | **Procedural 3D Ocean / Terrain** | Moteur 3D | Pipeline `@vertex` + `@fragment`, `@location` varyings, `Mat3`/`Mat4`, vertex layouts | ⬜ À faire |
-| **06** | **Live Image / Webcam Filter Lab** | Traitement d’image | `texture_2d`, `sampler`, `texture_storage_2d`, `FixedArray n a` (`array<T, N>`) | ⬜ À faire |
-| **07** | **Bitonic Sort & Prefix Scan** | Algos parallèles | Mémoire partagée `var<workgroup>`, `workgroupBarrier()`, `local_invocation_id` | ⬜ À faire |
-| **08** | **Strange Attractors Heatmap** | Fractales / Data | Atomiques (`atomic<u32>`, `atomicAdd`), bindings multiples hétérogènes, multi-pass | ⬜ À faire |
-| **09** | **Digit Recognizer (Mini-MLP)** | IA / ML | Tiled MatMul, `override` (constantes de spécialisation), `UInt` (`u32`), packing | ⬜ À faire |
-| **10** | **3D Monte Carlo Path Tracer** | Rendu PBR | PRNG déterministe `u32`/bitwise (`bitcast`), défonctionnalisation HOF statiques | ⬜ À faire |
-| **11** | **Falling Sand (Noita-style)** | Automates / Jeux | `switch` sur Sum ADT, enums compacts (`u32`), compaction de payloads ADT | ⬜ À faire |
-| **12** | **2D Fluid Simulation (Navier-Stokes)** | Fluides / VFX | Multi-kernels dans un seul module (`--kernels`), graphe de passes partagé | ⬜ À faire |
-| **13** | **3D Cloth / Soft-Body (XPBD)** | Physique 3D | Zero-copy `@compute` → Vertex Buffer, graphes de contraintes, `newtype` zero-cost | ⬜ À faire |
-| **14** | **GPU Audio Synth & Live FFT** | Audio / DSP | FFT Radix-2 (builtins bit-level), readback async GPU → CPU typé, WebAudio | ⬜ À faire |
-| **15** | **3D Voxel / Volumetric Raycaster** | Volumétrique | `@compute` 3D `@workgroup_size(4, 4, 4)`, `texture_3d`, DDA 3D, subgroups optionnels | ⬜ À faire |
-| **16** | **Neural Cellular Automata** | IA générative | `enable f16;` (avec repli `f32`), réductions workgroup (Softmax/LayerNorm), fusion | ⬜ À faire |
+| **01** | **Particles (250k)** | 2D Physics | 1D `@compute` (`Params -> Item -> Item`), Records, Sum ADTs, `Vec2`, §14.4 layout | ✅ Done |
+| **02** | **3D Raymarching SDF** | 3D Rendering | `@vertex` + `@fragment` (0 hand-written WGSL), `loop`s, `Vec3`/`Vec4`, polymorphic `Maybe`, typeclasses | ✅ Done |
+| **03** | **Boids Flocking (O(N²))** | Multi-Agent | `var<storage, read>` (`Array Item`), ping-pong, portable storage-buffer specialization across helpers | ✅ Done |
+| **04** | **Reaction-Diffusion 2D** | PDE / Turing | 2D `@compute @workgroup_size(8, 8)`, `Vec2i`/`Vec2u`, `u_grid`, 9-point stencils, multi-substeps | ✅ Done |
+| **05** | **Procedural 3D Ocean / Terrain** | 3D Engine | Dual-stage `@vertex` + `@fragment`, `@location` varyings, `Mat3`/`Mat4`, vertex buffer layouts | ⬜ Planned |
+| **06** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_2d`, `sampler`, `texture_storage_2d`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
+| **07** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
+| **08** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
+| **09** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), packing intrinsics | ⬜ Planned |
+| **10** | **3D Monte Carlo Path Tracer** | PBR Rendering | Deterministic `u32`/bitwise PRNG (`bitcast`), static HOF defunctionalization/specialization | ⬜ Planned |
+| **11** | **Falling Sand (Noita-style)** | Cellular Automata | Sum ADT `switch` lowering, compact payload-free enums (`u32`), ADT payload compaction | ⬜ Planned |
+| **12** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
+| **13** | **3D Cloth / Soft-Body (XPBD)** | 3D Physics | Zero-copy `@compute` -> Vertex Buffer interop, indexed constraint buffers, zero-cost `newtype` | ⬜ Planned |
+| **14** | **GPU Audio Synth & Live FFT** | Audio / DSP | Radix-2 FFT (bit-level builtins), typed async GPU -> CPU readback, WebAudio | ⬜ Planned |
+| **15** | **3D Voxel / Volumetric Raycaster** | Volumetric | 3D `@compute @workgroup_size(4, 4, 4)`, `texture_3d`, 3D DDA traversal, optional subgroups | ⬜ Planned |
+| **16** | **Neural Cellular Automata** | Generative AI | `enable f16;` (with `f32` fallback), workgroup reductions (Softmax/LayerNorm), kernel fusion | ⬜ Planned |
 
 ---
 
-## Détail des items par palier
+## Detailed Plan by Tier
 
-### Palier 1 : Fondations Graphics & Compute
+### Tier 1: Graphics & Compute Foundations
 
 #### [x] #01 · Particles (250k)
-- **Statut :** déjà en ligne (`demo/particles/` → à migrer vers `docs/particles/`).
-- **Facultés illustrées :**
-  - Compute 1D embarrassingly parallel (`Params -> Particle -> Particle`, `var<storage, read_write>`).
-  - Records imbriqués, Sum ADT (`Force`), `Vec2`, builtins math (`Purwgsl.Math`), bridge `*.layout.js` aligné W3C WGSL §14.4.
+- **Live:** [`docs/particles/`](https://0x000000000000000000001.github.io/purwgsl/particles/) (`demo/particles/`).
+- **Capabilities proven:**
+  - Embarrassingly parallel 1D compute (`Params -> Particle -> Particle`, `var<storage, read_write>`).
+  - Nested records, Sum ADT (`Force`), `Vec2`, math builtins (`Purwgsl.Math`), and W3C WGSL §14.4 aligned `*.layout.js` host bridge.
 
 #### [x] #02 · 3D Raymarching SDF
-- **Pourquoi en #02 :** contraste maximal avec `Particles` (on passe du `@compute` 2D au **rendu 3D 100 % PureScript** avec 0 ligne de WGSL écrite à la main) tout en exploitant des briques déjà prêtes dans le compilo.
-- **Nouvelles facultés `purwgsl` :**
-  - Mode **Fragment Shader** (`--fragment <fn>`, ex. `Params -> Vec2 -> Vec4`) : émission automatique d’un `@vertex` fullscreen triangle + `@fragment` entrypoint.
-  - Mise en production live des **boucles tail-récursives** (`LetRec` → `loop { ... continue; }`), de **`Vec3` / `Vec4`**, des **ADT polymorphes** (`Data.Maybe.Maybe Hit`) et de la **monomorphisation de typeclasses** (ex. `class SDF a`).
-  - Nouveaux builtins dans `Purwgsl.Vec` / `Purwgsl.Math` (`reflect`, `refract`, `step`, `sign`, `mod`).
-- **Expérience démo :** scène 3D morphing (sphères, tore, fusion lisse `smin`, ombres douces, réflexions), caméra orbitale souris/tactile, Sum ADT `Material` / `Scene` commutable en direct ; CPU rend dans un `ImageData` 2D avec exactement la même fonction `shadePixel`.
+- **Live:** [`docs/raymarching/`](https://0x000000000000000000001.github.io/purwgsl/raymarching/) (`demo/raymarching/`).
+- **New `purwgsl` capabilities:**
+  - **Fragment shader mode** (`--fragment <fn>`, e.g. `Params -> Vec2 -> Vec4`): automatically emits a branchless fullscreen triangle `@vertex` + `@fragment` pipeline with zero hand-written WGSL.
+  - Real-world showcase of **tail-recursive loops** (`LetRec` -> `loop { ... continue; }`), **`Vec3` / `Vec4`**, **polymorphic ADTs** (`Data.Maybe.Maybe Hit`), and **PBO typeclass monomorphization** (`class Sdf a`).
+  - Expanded `Purwgsl.Vec` / `Purwgsl.Math` builtins (`reflect3`, `pow3`, `abs3`, `clamp3`, `sign`, `step`, `saturate`, `modF`).
+- **Demo highlights:** 4 morphing 3D SDF scenes, 4 material/lighting `Look` ADTs, soft shadows, ambient occlusion, 1-bounce Fresnel reflections, orbit camera, and live CPU `ImageData` vs GPU `@fragment` toggle.
 
-#### [x] #03 · Boids Flocking / N-Body Galaxy
-- **Pourquoi :** brise la limite « chaque thread ne voit que son propre élément » et débloque tout le calcul inter-threads.
-- **Nouvelles facultés `purwgsl` :**
-  - **Buffers en lecture seule (`var<storage, read>`)** en paramètre de kernel : `stepBoid :: Params -> Array Boid -> Int -> Boid` (et `Array In -> Int -> Out`).
-  - **Double-buffering ping-pong** natif (`buf_in` read-only -> `buf_out` read-write) avec métadonnées `pingPong` / `inItemStruct` dans `*.layout.js`.
-  - **Spécialisation statique portable WGSL 1.0** des paramètres `Array T` vers les bindings module-scope (`buf_in`) à travers toute chaîne de fonctions auxiliaires + module `Purwgsl.Buffer` (`length`, `index`).
-- **Expérience démo :** 4 000 à 8 000 boids (séparation, alignement, cohésion + prédateur/aimant au curseur) en $O(N^2)$, avec un écart spectaculaire entre CPU JS et GPU WGSL.
+#### [x] #03 · Boids Flocking (O(N²))
+- **Live:** [`docs/boids/`](https://0x000000000000000000001.github.io/purwgsl/boids/) (`demo/boids/`).
+- **Why:** breaks the single-item map boundary and unlocks inter-thread GPU algorithms.
+- **New `purwgsl` capabilities:**
+  - **Read-only storage buffer parameters (`var<storage, read>`)**: `stepBoid :: Params -> Array Boid -> Int -> Boid` (and `Array In -> Int -> Out`).
+  - **Native double-buffered ping-pong** (`buf_in` read-only -> `buf_out` read-write) with `pingPong` / `inItemStruct` metadata in `*.layout.js`.
+  - **Portable WGSL 1.0 storage-buffer specialization** of `Array T` parameters to module-scope bindings (`buf_in`) across helper function chains, plus `Purwgsl.Buffer` (`length`, `index`).
+- **Demo highlights:** 4,096 to 8,192 multi-species boids (16.8M+ pairwise interactions per frame) steered by interactive `Cue` ADTs (`Predator | Beacon | VortexCue | FreeFlock`).
 
 #### [x] #04 · Reaction-Diffusion 2D (Gray-Scott)
-- **Pourquoi :** introduit le calcul sur grilles 2D / images (stencils de voisinage, base des EDP et des convolutions).
-- **Nouvelles facultés `purwgsl` :**
-  - **Compute 2D** (`--workgroup-size 8,8`, `gid.xy`, garde de bornes 2D).
-  - Vecteurs entiers (`Vec2i` → `vec2<i32>`, `Vec2u` → `vec2<u32>`) + opérations entières/modulo pour coordonnées toroïdales.
-  - Exécution multi-substeps (ex. 8 à 16 pas ping-pong par frame côté GPU) avant affichage.
-- **Expérience démo :** motifs de Turing organiques sur grille 512×512 qu’on ensemence à la souris ou au doigt, avec Sum ADT de régimes (`Coral | Mitosis | Solitons | Maze`).
+- **Live:** [`docs/reaction-diffusion/`](https://0x000000000000000000001.github.io/purwgsl/reaction-diffusion/) (`demo/reaction-diffusion/`).
+- **Why:** introduces 2D grid/image compute and neighborhood stencils (foundation for PDEs, fluids, and convolutions).
+- **New `purwgsl` capabilities:**
+  - **2D compute workgroups** (`--workgroup-size 8,8`, `gid.xy`, `u_grid: vec4<u32>` 2D bounds guard, `packGridDims` in `*.layout.js`).
+  - **Integer vectors** (`Vec2i` -> `vec2<i32>`, `Vec2u` -> `vec2<u32>`) with toroidal coordinate wrapping.
+  - **Multi-substep ping-pong execution** (e.g. 12 GPU substeps per rendered frame = 3.1M 9-point stencils/frame).
+- **Demo highlights:** organic Turing patterns on a 512×512 grid with interactive `SeedBrush`/`EraseBrush` painting, embossed 3D relief shading, and 4 `Regime` ADTs (`Coral | Mitosis | Fingerprint | Solitons`).
 
 ---
 
-### Palier 2 : Pipeline Graphique Complet & Mémoire GPU
+### Tier 2: Full Graphics Pipeline & GPU Memory
 
 #### [ ] #05 · Procedural 3D Ocean / Terrain Mesh
-- **Nouvelles facultés `purwgsl` :**
-  - **Pipeline graphique complet `@vertex` + `@fragment`** compilé depuis un même module PureScript : les champs du record `Varyings` retourné par le vertex shader deviennent automatiquement `@location(0..N)` en sortie du vertex et en entrée du fragment.
-  - **Matrices natives** (`Purwgsl.Mat` : `Mat3` → `mat3x3<f32>`, `Mat4` → `mat4x4<f32>`, produits `mulMat4Vec4`, `mulMat4`, layout §14.4 colonne-majeur).
-  - Génération du `GPUVertexBufferLayout` dans `*.layout.js` à partir du record `Vertex`.
-- **Expérience démo :** océan 3D animé (vagues de Gerstner + éclairage spéculaire / Fresnel) ou terrain procédural fBm ; mode CPU recalcule le maillage en JS vs `@vertex` GPU.
+- **New `purwgsl` capabilities:**
+  - **Dual-stage graphics pipeline (`@vertex` + `@fragment`)** compiled from a single PureScript module: fields of the `Varyings` record returned by the vertex shader automatically become `@location(0..N)` outputs/inputs.
+  - **Native matrices** (`Purwgsl.Mat`: `Mat3` -> `mat3x3<f32>`, `Mat4` -> `mat4x4<f32>`, matrix-vector and matrix-matrix products, column-major §14.4 layout).
+  - Automatic `GPUVertexBufferLayout` generation in `*.layout.js` from the PureScript `Vertex` record.
+- **Demo highlights:** animated 3D ocean (Gerstner waves + specular/Fresnel lighting) or procedural fBm terrain; CPU mode recomputes mesh vertices in JS vs GPU `@vertex`.
 
 #### [ ] #06 · Live Image / Webcam Filter Lab
-- **Nouvelles facultés `purwgsl` :**
-  - **Textures & Samplers WGSL** (`Purwgsl.Texture` : `Texture2D`, `Sampler`, `StorageTexture2D`, `textureSample`, `textureLoad`, `textureStore`, `textureDimensions`).
-  - **Tableaux de taille fixe** (`FixedArray n a` → `array<T, N>`) pour noyaux de convolution 3×3 / 5×5 et palettes de couleurs.
-- **Expérience démo :** filtres temps réel en Sum ADT (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT`) sur image test ou webcam, avec rideau avant/après et bascule CPU (`ImageData`) / GPU.
+- **New `purwgsl` capabilities:**
+  - **WGSL textures & samplers** (`Purwgsl.Texture`: `Texture2D`, `Sampler`, `StorageTexture2D`, `textureSample`, `textureLoad`, `textureStore`, `textureDimensions`).
+  - **Fixed-size arrays** (`FixedArray n a` -> `array<T, N>`) for 3×3 / 5×5 convolution kernels and color palettes.
+- **Demo highlights:** real-time Sum ADT filters (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT`) on a sample image or live webcam, with split comparison and CPU `ImageData` toggle.
 
 #### [ ] #07 · GPU Bitonic Sort & Parallel Prefix Sum (Scan)
-- **Nouvelles facultés `purwgsl` :**
-  - **Mémoire partagée de workgroup (`var<workgroup>`)** et synchronisation **`workgroupBarrier()`**.
-  - Accès aux builtins de topologie : `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`.
-  - Abstraction PureScript sûre/scopée pour la mémoire partagée, avec exécution équivalente sur CPU JS pour la vérification et le toggle live.
-- **Expérience démo :** tri visuel (arc-en-ciel / barres) et scan préfixe en direct sur 256k à 1M d’éléments.
+- **New `purwgsl` capabilities:**
+  - **Workgroup shared memory (`var<workgroup>`)** and **`workgroupBarrier()`** synchronization.
+  - Workgroup topology builtins: `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`.
+  - Scoped, type-safe PureScript abstraction for shared memory with an equivalent CPU JS simulation for parity testing and live switching.
+- **Demo highlights:** real-time visual sorting (color spectrum / bars) and prefix scan on 256k to 1M elements.
 
 #### [ ] #08 · Strange Attractors Density Heatmap
-- **Nouvelles facultés `purwgsl` :**
-  - **Opérations atomiques WGSL** (`Purwgsl.Atomic` : `atomic<u32>`, `atomic<i32>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicExchange`, `atomicCompareExchangeWeak`).
-  - **Bindings storage multiples hétérogènes** dans un même kernel (`@binding(0..k)` dérivés automatiquement des arguments de la fonction PureScript).
-  - Pipeline multi-passes (`clear` → `splat` atomique → `tonemap` logarithmique).
-- **Expérience démo :** 2M+ d’itérations par frame d’attracteurs (Clifford, Peter de Jong, Ikeda en Sum ADT) dessinant des voiles lumineux ultra-fins en temps réel.
+- **New `purwgsl` capabilities:**
+  - **WGSL atomics** (`Purwgsl.Atomic`: `atomic<u32>`, `atomic<i32>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicExchange`, `atomicCompareExchangeWeak`).
+  - **Multiple heterogeneous storage bindings** in a single kernel (`@binding(0..k)` derived automatically from PureScript function parameters).
+  - Multi-pass pipeline (`clear` -> atomic `splat` -> logarithmic `tonemap`).
+- **Demo highlights:** 2M+ iterations per frame of Clifford, Peter de Jong, and Ikeda attractors (Sum ADT) rendered as luminous density veils.
 
 ---
 
-### Palier 3 : Expressivité PureScript & Architectures Multi-Passes
+### Tier 3: PureScript Expressiveness & Multi-Pass Architectures
 
 #### [ ] #09 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
-- **Nouvelles facultés `purwgsl` :**
-  - **Multiplication matricielle tuilée** combinant `var<workgroup>` + multiples buffers `storage, read` (poids & biais pré-entraînés).
-  - **Constantes de spécialisation (`override`)** pour paramétrer tailles de tuiles / dimensions à l’instanciation du pipeline WebGPU.
-  - Type **`UInt` (`u32`)** de première classe + intrinsèques de packing (`pack4x8snorm`, `unpack4x8unorm`) pour poids compressés.
-- **Expérience démo :** canevas où l’on dessine un chiffre (MNIST), visualisation en direct des couches cachées + probabilités, et benchmark batch (ex. 10k inférences CPU vs GPU).
+- **New `purwgsl` capabilities:**
+  - **Tiled matrix multiplication** combining `var<workgroup>` + multiple `storage, read` weight/bias buffers.
+  - **Specialization constants (`override`)** to configure tile sizes and layer dimensions at pipeline creation time.
+  - First-class **`UInt` (`u32`)** type + packing intrinsics (`pack4x8snorm`, `unpack4x8unorm`) for quantized weights.
+- **Demo highlights:** interactive drawing pad for digit recognition (MNIST), live hidden-layer activation visualizer, and batch inference benchmark (10k inferences CPU vs GPU).
 
 #### [ ] #10 · 3D Monte Carlo Path Tracer
-- **Nouvelles facultés `purwgsl` :**
-  - **`Purwgsl.Random`** : PRNG déterministe `u32` (PCG32 / Hash) avec arithmétique bitwise complète et **`bitcast<f32>` / `bitcast<u32>`**, bit-à-bit identique entre CPU JS et GPU WGSL.
-  - **Défonctionnalisation / spécialisation des HOF statiques** : permettre d’écrire des combinateurs PureScript idiomatiques (`foldRange`, `iterateN`, `sampleHemisphere`) prenant des fonctions en argument, complètement inlinés/spécialisés avant codegen WGSL (sans closures runtime).
-  - Accumulation progressive multi-frames en `vec4<f32>`.
-- **Expérience démo :** Cornell Box / sphères verre, métal et émissives qui convergent vers un rendu photoréaliste à 60 FPS sur GPU (vs bruit quasi figé sur CPU).
+- **New `purwgsl` capabilities:**
+  - **`Purwgsl.Random`**: deterministic `u32` PRNG (PCG32 / Hash) with full bitwise ops and **`bitcast<f32>` / `bitcast<u32>`**, bit-for-bit identical between CPU JS and GPU WGSL.
+  - **Static HOF defunctionalization / specialization**: write idiomatic PureScript combinators (`foldRange`, `iterateN`, `sampleHemisphere`) taking function arguments, fully inlined/specialized before WGSL emission with zero runtime closures.
+  - Progressive multi-frame `vec4<f32>` accumulation.
+- **Demo highlights:** Cornell Box with glass, metal, and emissive spheres converging smoothly at 60 FPS on GPU vs noisy crawl on CPU.
 
 #### [ ] #11 · Falling Sand (Cellular Automata Rich Physics)
-- **Nouvelles facultés `purwgsl` :**
-  - **Lowering des pattern matches de Sum ADT vers `switch (x.tag)`** (meilleur code généré et meilleure divergence GPU que les cascades `if / else if`).
-  - **Compaction des ADTs** :
-    - Enums sans payload → simple `u32` (au lieu d’un struct `{ tag: u32 }`).
-    - Stratégies compactes / bit-packing des états de cellules pour diviser la bande passante mémoire.
-- **Expérience démo :** bac à sable interactif (voisinage de Margolus sans race condition) avec 8+ éléments en ADT (`Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid`) que l’on dessine au pinceau.
+- **New `purwgsl` capabilities:**
+  - **Sum ADT `switch (x.tag)` lowering** (cleaner WGSL and better GPU branch efficiency than `if / else if` chains).
+  - **ADT compaction**:
+    - Payload-free enums lowered to bare `u32` (instead of `struct { tag: u32 }`).
+    - Compact / bit-packed cell states to slash GPU memory bandwidth.
+- **Demo highlights:** interactive Noita-style sandbox (race-free Margolus neighborhoods) with 8+ element ADTs (`Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid`).
 
 #### [ ] #12 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
-- **Nouvelles facultés `purwgsl` :**
-  - **Compilation multi-kernels dans un seul module PureScript** (ex. `--kernels splat,advect,divergence,jacobi,project`) partageant structs, uniforms et helpers dans un unique `.wgsl` sans duplication.
-  - Bilinear sampling / advection sur grilles 2D + orchestration déclarative d’un graphe de passes depuis `*.layout.js`.
-- **Expérience démo :** fluide visqueux coloré ultra-réactif à la souris et au tactile, 100 % écrit en PureScript.
+- **New `purwgsl` capabilities:**
+  - **Multi-kernel compilation from a single PureScript module** (e.g. `--kernels splat,advect,divergence,jacobi,project`) sharing structs, uniforms, and helpers in one `.wgsl` without duplication.
+  - Bilinear grid advection + declarative multi-pass graph orchestration from `*.layout.js`.
+- **Demo highlights:** interactive colorful viscous smoke & dye simulation written 100% in PureScript.
 
 ---
 
-### Palier 4 : GPU Avancé, Zero-Copy & IA
+### Tier 4: Advanced GPU, Zero-Copy & AI
 
 #### [ ] #13 · 3D Cloth / Soft-Body Physics (XPBD)
-- **Nouvelles facultés `purwgsl` :**
-  - **Interop `@compute` → `@vertex` zero-copy** : le même record PureScript `ClothNode` sert de sortie `storage, read_write` au solveur physique et de vertex buffer au pipeline de rendu, sans aucun aller-retour CPU.
-  - Buffers de contraintes indexées (`Array Constraint` → indices dans `Array ClothNode`) + garantie **zero-cost des `newtype`** en WGSL.
-- **Expérience démo :** drapeau / tissu 3D haute résolution soumis au vent, collisions avec une sphère déplaçable, déchirure interactive.
+- **New `purwgsl` capabilities:**
+  - **Zero-copy `@compute` -> `@vertex` interop**: the exact same PureScript `ClothNode` record serves as the compute solver's `storage, read_write` output and the render pipeline's vertex buffer, with zero CPU round-trips.
+  - Indexed constraint buffers (`Array Constraint` referencing `Array ClothNode`) + guaranteed **zero-cost `newtype`** erasure in WGSL.
+- **Demo highlights:** high-resolution 3D cloth/flag reacting to wind, draggable sphere collisions, and interactive tearing.
 
 #### [ ] #14 · GPU Audio Synthesizer & Live FFT Spectrogram
-- **Nouvelles facultés `purwgsl` :**
-  - **Intrinsèques bit-level WGSL** (`reverseBits`, `countTrailingZeros`, `firstLeadingBit`, `countOneBits`) pour **FFT Radix-2** GPU.
-  - **Readback asynchrone GPU → CPU typé** généré dans `*.layout.js` (`readItems` / staging buffer + `mapAsync`) pour renvoyer des blocs audio vers WebAudio.
-- **Expérience démo :** synthétiseur additif/granulaire (milliers de partiels décrits par un ADT d’oscillateurs/filtres) calculé sur GPU + spectrogramme FFT en direct.
+- **New `purwgsl` capabilities:**
+  - **Bit-level WGSL intrinsics** (`reverseBits`, `countTrailingZeros`, `firstLeadingBit`, `countOneBits`) for GPU **Radix-2 FFT**.
+  - **Typed async GPU -> CPU readback** helpers generated in `*.layout.js` (`readItems` / staging buffer + `mapAsync`) to feed WebAudio blocks.
+- **Demo highlights:** additive/granular synth (thousands of partials defined by an oscillator/filter ADT) computed on GPU + live FFT spectrogram.
 
 #### [ ] #15 · 3D Volumetric / Voxel Raycaster
-- **Nouvelles facultés `purwgsl` :**
-  - **Compute 3D** (`--workgroup-size 4,4,4`, `gid.xyz`) + **Textures 3D (`texture_3d<f32>`)**.
-  - Traversée de grille 3D (**DDA Amanatides & Woo**) en boucle tail-récursive PureScript.
-  - Support optionnel des **subgroups** (`subgroupAdd`, `subgroupBallot`) avec détection / repli portable.
-- **Expérience démo :** monde voxel destructible ou nuages volumétriques éclairés en temps réel.
+- **New `purwgsl` capabilities:**
+  - **3D compute workgroups** (`--workgroup-size 4,4,4`, `gid.xyz`) + **3D textures (`texture_3d<f32>`)**.
+  - **3D DDA traversal (Amanatides & Woo)** in a PureScript tail-recursive loop.
+  - Optional **subgroups** support (`subgroupAdd`, `subgroupBallot`) with portable fallback.
+- **Demo highlights:** real-time destructible voxel world or lit volumetric clouds.
 
 #### [ ] #16 · Neural Cellular Automata (NCA)
-- **Nouvelles facultés `purwgsl` :**
-  - **Extension WGSL `enable f16;`** (calcul demi-précision pour l’IA) avec repli `f32` automatique si l’adaptateur WebGPU ne supporte pas `shader-f16`.
-  - **Réductions parallèles dans un workgroup** (max/sum reductions réutilisables pour `softmax` et `layerNorm`).
-  - **Composition / fusion statique de passes** (perceptions Sobel + couches MLP par cellule sans buffers intermédiaires).
-- **Expérience démo :** organisme neuronal vivant qui fait pousser et **auto-régénère** le logo `purwgsl` / PureScript même quand l’utilisateur en efface des morceaux au doigt ou à la souris.
+- **New `purwgsl` capabilities:**
+  - **WGSL `enable f16;` extension** (half-precision math for AI workloads) with automatic `f32` fallback when the adapter lacks `shader-f16`.
+  - **Parallel workgroup reductions** (reusable max/sum reductions for numerically stable `softmax` and `layerNorm`).
+  - **Static kernel fusion** (Sobel perception + per-cell MLP layers with zero intermediate buffers).
+- **Demo highlights:** a living neural organism that grows and **self-regenerates** the PureScript / `purwgsl` emblem even after you cut chunks out with your mouse or finger.

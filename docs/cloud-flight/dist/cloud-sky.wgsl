@@ -60,26 +60,36 @@ fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
 }
 
 fn sunDirForMood(v: SkyMood) -> vec3<f32> {
-  if (v.tag == 0u) {
-    return purwgsl_normalize3(vec3<f32>(0.42, 0.44, -0.79));
-  } else if (v.tag == 1u) {
-    return purwgsl_normalize3(vec3<f32>(0.34, 0.19, -0.92));
-  } else if (v.tag == 2u) {
-    return purwgsl_normalize3(vec3<f32>(0.18, 0.09, -0.98));
-  } else {
-    return purwgsl_normalize3(vec3<f32>(-0.3, 0.28, -0.91));
+  switch (v.tag) {
+    case 0u: {
+      return purwgsl_normalize3(vec3<f32>(0.42, 0.44, -0.79));
+    }
+    case 1u: {
+      return purwgsl_normalize3(vec3<f32>(0.34, 0.19, -0.92));
+    }
+    case 2u: {
+      return purwgsl_normalize3(vec3<f32>(0.18, 0.09, -0.98));
+    }
+    default: {
+      return purwgsl_normalize3(vec3<f32>(-0.3, 0.28, -0.91));
+    }
   }
 }
 
 fn moodPalette(mood: SkyMood, time: f32) -> Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning {
-  if (mood.tag == 0u) {
-    return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.28, 0.56, 0.9), vec3<f32>(0.018, 0.11, 0.44), vec3<f32>(2.0, 1.85, 1.55), vec3<f32>(1.48, 1.44, 1.38), vec3<f32>(0.14, 0.24, 0.46), vec3<f32>(0.008, 0.052, 0.145), vec3<f32>(0.018, 0.18, 0.3), vec3<f32>(0.34, 0.58, 0.88), 0.0);
-  } else if (mood.tag == 1u) {
-    return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.98, 0.5, 0.2), vec3<f32>(0.032, 0.095, 0.3), vec3<f32>(2.55, 1.38, 0.62), vec3<f32>(1.65, 1.16, 0.72), vec3<f32>(0.14, 0.16, 0.34), vec3<f32>(0.01, 0.032, 0.082), vec3<f32>(0.055, 0.095, 0.15), vec3<f32>(0.88, 0.52, 0.28), 0.0);
-  } else if (mood.tag == 2u) {
-    return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(1.18, 0.22, 0.07), vec3<f32>(0.025, 0.022, 0.12), vec3<f32>(2.85, 0.82, 0.3), vec3<f32>(1.75, 0.7, 0.36), vec3<f32>(0.085, 0.055, 0.18), vec3<f32>(0.01, 0.014, 0.045), vec3<f32>(0.065, 0.032, 0.075), vec3<f32>(0.84, 0.26, 0.16), 0.0);
-  } else {
-    return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.12, 0.18, 0.26), vec3<f32>(0.015, 0.028, 0.062), vec3<f32>(0.42, 0.52, 0.68), vec3<f32>(0.65, 0.75, 0.88), vec3<f32>(0.042, 0.065, 0.115), vec3<f32>(0.008, 0.02, 0.038), vec3<f32>(0.018, 0.048, 0.065), vec3<f32>(0.12, 0.18, 0.26), pow(max(0.0, sin(time * 3.7) * sin((time * 9.3) + 1.1)), 14.0) * 2.8);
+  switch (mood.tag) {
+    case 0u: {
+      return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.28, 0.56, 0.9), vec3<f32>(0.018, 0.11, 0.44), vec3<f32>(2.0, 1.85, 1.55), vec3<f32>(1.48, 1.44, 1.38), vec3<f32>(0.14, 0.24, 0.46), vec3<f32>(0.008, 0.052, 0.145), vec3<f32>(0.018, 0.18, 0.3), vec3<f32>(0.34, 0.58, 0.88), 0.0);
+    }
+    case 1u: {
+      return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.98, 0.5, 0.2), vec3<f32>(0.032, 0.095, 0.3), vec3<f32>(2.55, 1.38, 0.62), vec3<f32>(1.65, 1.16, 0.72), vec3<f32>(0.14, 0.16, 0.34), vec3<f32>(0.01, 0.032, 0.082), vec3<f32>(0.055, 0.095, 0.15), vec3<f32>(0.88, 0.52, 0.28), 0.0);
+    }
+    case 2u: {
+      return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(1.18, 0.22, 0.07), vec3<f32>(0.025, 0.022, 0.12), vec3<f32>(2.85, 0.82, 0.3), vec3<f32>(1.75, 0.7, 0.36), vec3<f32>(0.085, 0.055, 0.18), vec3<f32>(0.01, 0.014, 0.045), vec3<f32>(0.065, 0.032, 0.075), vec3<f32>(0.84, 0.26, 0.16), 0.0);
+    }
+    default: {
+      return Rec_skyHorizon_skyZenith_sunCol_cloudBright_cloudShadow_oceanDeep_oceanShallow_fogTint_lightning(vec3<f32>(0.12, 0.18, 0.26), vec3<f32>(0.015, 0.028, 0.062), vec3<f32>(0.42, 0.52, 0.68), vec3<f32>(0.65, 0.75, 0.88), vec3<f32>(0.042, 0.065, 0.115), vec3<f32>(0.008, 0.02, 0.038), vec3<f32>(0.018, 0.048, 0.065), vec3<f32>(0.12, 0.18, 0.26), pow(max(0.0, sin(time * 3.7) * sin((time * 9.3) + 1.1)), 14.0) * 2.8);
+    }
   }
 }
 

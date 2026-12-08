@@ -22,6 +22,7 @@ import Data.Set as Set
 import Data.String as String
 import Data.String.CodeUnits as SCU
 import Data.String.Pattern (Pattern(..), Replacement(..))
+import Data.Tuple (Tuple)
 
 data WgslType
   = TF32
@@ -98,6 +99,7 @@ data WgslStmt
   | SAssign WgslExpr WgslExpr
   | SReturn (Maybe WgslExpr)
   | SIf WgslExpr (Array WgslStmt) (Array WgslStmt)
+  | SSwitch WgslExpr (Array (Tuple (Array Int) (Array WgslStmt))) (Array WgslStmt)
   | SLoop (Array WgslStmt)
   | SBreak
   | SContinue

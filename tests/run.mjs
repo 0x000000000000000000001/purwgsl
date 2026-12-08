@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/10] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/11] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/10] Compiling & validating Smoke fixture ===');
+console.log('=== [2/11] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/10] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/11] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/10] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/11] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/10] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/11] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/10] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/11] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/10] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/11] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -824,7 +824,7 @@ function mat4Invert(m) {
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/10] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/11] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -1082,7 +1082,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
 // ---------------------------------------------------------------------------
-console.log('=== [9/10] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+console.log('=== [9/11] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
 const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
 const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
 const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
@@ -1286,7 +1286,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 10. 3D Cloud Flight Simulator (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets)
 // ---------------------------------------------------------------------------
-console.log('=== [10/10] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
+console.log('=== [10/11] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
 const cfDist = path.join(repoRoot, 'demo/cloud-flight/dist');
 const cfVolWgsl = path.join(cfDist, 'cloud-vol.wgsl');
 const cfSkyWgsl = path.join(cfDist, 'cloud-sky.wgsl');
@@ -1494,6 +1494,155 @@ if (hasWgpuVerify) {
   }
   assert.ok(maxCloudPixDiff <= 6, `Volumetric Texture3D parity failed: maxCloudPixDiff=${maxCloudPixDiff}/255`);
   console.log(`  PASS CloudFlight Texture3D Volumetric Render (${cw}x${ch}, 5 instanced jets) on ${volRenderJson.adapter} (${volRenderJson.gpuMs.toFixed(2)} ms, ${checkedCloudPx} px max Δ = ${maxCloudPixDiff}/255)`);
+}
+
+// ---------------------------------------------------------------------------
+// 11. Sky Sanctuary (WGSL switch ADT lowering + Bitwise Purwgsl.Random PCG32 + 5-Shader Floating Garden)
+// ---------------------------------------------------------------------------
+console.log('=== [11/11] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
+const ssDist = path.join(repoRoot, 'demo/sky-sanctuary/dist');
+const ssVolWgsl = path.join(ssDist, 'sanctuary-vol.wgsl');
+const ssSkyWgsl = path.join(ssDist, 'sanctuary-sky.wgsl');
+const ssIslWgsl = path.join(ssDist, 'sanctuary-island.wgsl');
+const ssSpWgsl = path.join(ssDist, 'sanctuary-spirits.wgsl');
+const ssPtWgsl = path.join(ssDist, 'sanctuary-particles.wgsl');
+for (const p of [ssVolWgsl, ssSkyWgsl, ssIslWgsl, ssSpWgsl, ssPtWgsl]) {
+  assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
+}
+const ssSpText = fs.readFileSync(ssSpWgsl, 'utf8');
+const ssSkyText = fs.readFileSync(ssSkyWgsl, 'utf8');
+const ssVolText = fs.readFileSync(ssVolWgsl, 'utf8');
+assert.ok(ssSpText.includes('switch (sp.kind.tag)'), 'Expected native WGSL switch (sp.kind.tag) in sanctuary-spirits.wgsl');
+assert.ok(ssSkyText.includes('switch ('), 'Expected native WGSL switch on SanctuaryMood in sanctuary-sky.wgsl');
+assert.ok(ssSpText.includes('bitcast<u32>') && ssSpText.includes('^'), 'Expected bitwise PCG32 ops in sanctuary-spirits.wgsl');
+assert.ok(ssVolText.includes('bitcast<u32>') && ssVolText.includes('pack4x8unorm'), 'Expected Purwgsl.Random + pack4x8unorm in sanctuary-vol.wgsl');
+
+const SsPS = await import(pathToFileURL(path.join(ssDist, 'skysanctuary.cpu.js')).href);
+const SsSkyLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-sky.layout.js')).href);
+const SsIslLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-island.layout.js')).href);
+const SsSpLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-spirits.layout.js')).href);
+const SsPtLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-particles.layout.js')).href);
+const SsMesh = await import(pathToFileURL(path.join(ssDist, 'mesh.js')).href);
+
+// Verify zero-copy Spirit layout compatibility between @compute and @vertex
+assert.equal(SsSpLayout.LAYOUT.Spirit.stride, SsPtLayout.LAYOUT.Spirit.stride);
+assert.equal(SsPtLayout.SHADER.instanced, true);
+assert.equal(SsPtLayout.SHADER.instanceStruct, 'Spirit');
+
+if (hasWgpuVerify) {
+  for (const p of [ssVolWgsl, ssSkyWgsl, ssIslWgsl, ssSpWgsl, ssPtWgsl]) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  // 1. Verify 3D @compute PCG32 cumulus cloud volume (32^3) CPU === GPU (0/255!)
+  const svDim = 32;
+  const svFile = path.join(tmpDir, 'ss_vol_32.bin');
+  const svGen = JSON.parse(
+    runChecked(wgpuVerifyBin, ['gen-3d', ssVolWgsl, '4', '4', '4', String(svDim), String(svDim), String(svDim), '4', '-', svFile]).trim(),
+  );
+  const svBuf = fs.readFileSync(svFile);
+  const svU32 = new Uint32Array(svBuf.buffer, svBuf.byteOffset, svDim * svDim * svDim);
+  const svD3 = new SsPS.Vec3i(svDim, svDim, svDim);
+  let svMaxDiff = 0;
+  for (let z = 0; z < svDim; z += 4)
+    for (let y = 0; y < svDim; y += 4)
+      for (let x = 0; x < svDim; x += 4) {
+        const g = svU32[(z * svDim + y) * svDim + x] >>> 0;
+        const c = SsPS.bakeSanctuaryCloud(new SsPS.Vec3i(x, y, z))(svD3) >>> 0;
+        for (let ch = 0; ch < 4; ch++) svMaxDiff = Math.max(svMaxDiff, Math.abs(((g >>> (ch * 8)) & 255) - ((c >>> (ch * 8)) & 255)));
+      }
+  assert.ok(svMaxDiff <= 1, `SkySanctuary PCG32 3D cloud parity failed: maxDiff=${svMaxDiff}/255`);
+  console.log(`  PASS SkySanctuary PCG32 3D @compute (${svDim}³ voxels) CPU ≡ GPU ${svGen.adapter} (${svGen.gpuMs.toFixed(2)} ms, max Δ = ${svMaxDiff}/255)`);
+
+  // 2. Verify 1D @compute `stepSpirit` (Purwgsl.Random PCG32 + switch ADT across all 3 SpiritKind constructors!)
+  const spN = 128;
+  const spStride = SsSpLayout.LAYOUT.Spirit.stride;
+  const spInArr = new ArrayBuffer(spN * spStride);
+  const spInView = new DataView(spInArr);
+  const spInit = [];
+  for (let i = 0; i < spN; i++) {
+    const s0 = SsPS.pcgHash(i * 97 + 1337);
+    const kind = i % 3 === 0 ? SsPS.BlossomPetal.create(0.0) : i % 3 === 1 ? SsPS.GoldenMote.create(0.0) : SsPS.WhiteDove.create(0.0);
+    const sp = {
+      pos: new SsPS.Vec3(SsPS.randRange(s0)(-8)(8), SsPS.randRange(s0 + 1)(4)(48), SsPS.randRange(s0 + 2)(-8)(8)),
+      vel: new SsPS.Vec3(0, 1.5, 0),
+      phase: SsPS.rand01(s0 + 3) * 6.283,
+      scale: 0.85,
+      life: i % 5 === 0 ? 15.95 : 2.0, // force deterministic PCG32 respawns on GPU & CPU!
+      maxLife: 16.0,
+      kind,
+      seed: s0,
+    };
+    spInit.push(sp);
+    SsSpLayout.packSpirit(sp, spInView, i * spStride);
+  }
+  const fSpIn = path.join(tmpDir, 'ss_sp_in.bin'), fSpOut = path.join(tmpDir, 'ss_sp_out.bin'), fSpP = path.join(tmpDir, 'ss_sp_p.bin');
+  fs.writeFileSync(fSpIn, Buffer.from(spInArr));
+  const spParams = { dt: 0.016, time: 6.5, breeze: 0.4, releasePulse: 0.3 };
+  const spPBuf = new ArrayBuffer(SsSpLayout.LAYOUT.SpiritParams.stride);
+  SsSpLayout.packSpiritParams(spParams, new DataView(spPBuf), 0);
+  fs.writeFileSync(fSpP, Buffer.from(spPBuf));
+
+  const spSteps = 10;
+  runChecked(wgpuVerifyBin, ['run', ssSpWgsl, '64', String(spStride), fSpP, fSpIn, fSpOut, String(spSteps)]);
+  const spOutBytes = fs.readFileSync(fSpOut);
+  const spOutView = new DataView(spOutBytes.buffer, spOutBytes.byteOffset, spOutBytes.byteLength);
+  const stepSpP = SsPS.stepSpirit(spParams);
+  let spMaxDiff = 0;
+  for (let i = 0; i < spN; i++) {
+    let c = spInit[i];
+    for (let s = 0; s < spSteps; s++) c = stepSpP(c);
+    const g = SsSpLayout.unpackSpirit(spOutView, i * spStride);
+    assert.equal(g.seed, c.seed, `PCG32 seed mismatch on spirit[${i}]`);
+    spMaxDiff = Math.max(spMaxDiff, Math.abs(c.pos.value0 - g.pos.value0), Math.abs(c.pos.value1 - g.pos.value1), Math.abs(c.pos.value2 - g.pos.value2));
+  }
+  assert.ok(spMaxDiff < 2e-4, `stepSpirit PCG32 + switch parity failed: maxDiff=${spMaxDiff}`);
+  console.log(`  PASS SkySanctuary PCG32 + switch @compute (${spN} spirits × ${spSteps} steps, bit-exact seeds) CPU ≡ GPU (max Δ = ${spMaxDiff.toExponential(2)})`);
+
+  // 3. Render complete 4-layer Sky Sanctuary scene (sky + sculpted island + zero-copy spirits + wisps) on Metal
+  const sw = 160, sh = 90;
+  const sEye = [23.0, 9.5, 39.0], sTgt = [-0.5, 4.5, -0.5];
+  const sVp = mat4Mul(mat4Perspective(0.78, sw / sh, 0.5, 600.0), mat4LookAt(sEye, sTgt, [0, 1, 0]));
+  const sInvVp = mat4Invert(sVp);
+  const sMood = SsPS.AzureMorning.create(0.0);
+  const sBg = new ArrayBuffer(SsSkyLayout.LAYOUT.SkyParams.stride);
+  SsSkyLayout.packSkyParams({ invViewProj: sInvVp, cameraPos: sEye, mood: sMood, time: 6.5, splitDist: 28.0, passMode: 0 }, new DataView(sBg), 0);
+  const sFg = new ArrayBuffer(SsSkyLayout.LAYOUT.SkyParams.stride);
+  SsSkyLayout.packSkyParams({ invViewProj: sInvVp, cameraPos: sEye, mood: sMood, time: 6.5, splitDist: 28.0, passMode: 1 }, new DataView(sFg), 0);
+  const sIp = new ArrayBuffer(SsIslLayout.LAYOUT.IslandParams.stride);
+  SsIslLayout.packIslandParams({ viewProj: sVp, cameraPos: sEye, mood: sMood, time: 6.5 }, new DataView(sIp), 0);
+
+  const islMesh = SsMesh.buildSanctuaryIslandMesh();
+  const islStride = SsIslLayout.VERTEX_LAYOUT.arrayStride;
+  const islVB = new ArrayBuffer(islMesh.verts.length * islStride);
+  islMesh.verts.forEach((v, i) => SsIslLayout.packVertexInput(v, new DataView(islVB), i * islStride));
+  const ptMesh = SsMesh.buildSpiritMesh();
+  const ptStride = SsPtLayout.VERTEX_LAYOUT.arrayStride;
+  const ptVB = new ArrayBuffer(ptMesh.verts.length * ptStride);
+  ptMesh.verts.forEach((v, i) => SsPtLayout.packVertexInput(v, new DataView(ptVB), i * ptStride));
+
+  const fSBg = path.join(tmpDir, 'ss_bg.bin'), fSFg = path.join(tmpDir, 'ss_fg.bin'), fSIp = path.join(tmpDir, 'ss_ip.bin');
+  const fSIV = path.join(tmpDir, 'ss_iv.bin'), fSII = path.join(tmpDir, 'ss_ii.bin');
+  const fSPV = path.join(tmpDir, 'ss_pv.bin'), fSPI = path.join(tmpDir, 'ss_pi.bin'), fSRgba = path.join(tmpDir, 'ss_frame.rgba');
+  fs.writeFileSync(fSBg, Buffer.from(sBg)); fs.writeFileSync(fSFg, Buffer.from(sFg)); fs.writeFileSync(fSIp, Buffer.from(sIp));
+  fs.writeFileSync(fSIV, Buffer.from(islVB)); fs.writeFileSync(fSII, Buffer.from(islMesh.indices.buffer));
+  fs.writeFileSync(fSPV, Buffer.from(ptVB)); fs.writeFileSync(fSPI, Buffer.from(ptMesh.indices.buffer));
+
+  const ssRender = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'render-volumetric', ssSkyWgsl, String(sw), String(sh),
+      String(svDim), String(svDim), String(svDim), svFile, fSBg, fSRgba,
+      ssPtWgsl, fSIp, fSpOut, String(spN),
+      fSPV, fSPI, String(ptStride), SsPtLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), fSFg,
+      ssIslWgsl, fSIp, fSIV, fSII, String(islStride), SsIslLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','),
+    ]).trim(),
+  );
+  const ssPix = fs.readFileSync(fSRgba);
+  assert.equal(ssPix.length, sw * sh * 4);
+  let ssLit = 0;
+  for (let i = 0; i < ssPix.length; i += 4) if (ssPix[i] + ssPix[i + 1] + ssPix[i + 2] > 40) ssLit++;
+  assert.ok(ssLit > sw * sh * 0.95, 'Expected bright sunlit Sky Sanctuary frame');
+  console.log(`  PASS SkySanctuary 4-Layer Volumetric Render (${sw}x${sh}, island + ${spN} spirits) on ${ssRender.adapter} (${ssRender.gpuMs.toFixed(2)} ms)`);
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

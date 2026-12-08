@@ -14,7 +14,7 @@ import Data.Either (Either(..))
 import Data.Foldable (foldl)
 import Data.Map (Map)
 import Data.Map as Map
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.Newtype (unwrap)
 import Data.Set (Set)
 import Data.Set as Set
@@ -1616,9 +1616,10 @@ needsStatements (NeutralExpr syn) = case syn of
   LetRec _ _ _ -> true
   _ -> false
 
--- | Lower a multi-branch `Branch` into WGSL `if / else if / else`.
+-- | Lower a multi-branch `Branch` into WGSL `switch` (for 3+ way Sum ADT tag dispatch
+-- | outside loops) or `if / else if / else`.
 -- | If the fallback is `Fail` or `PrimUndefined` (exhaustive ADT match from PBO),
--- | the last branch becomes the unconditional `else` so WGSL sees definite return.
+-- | the last branch becomes the unconditional `default` / `else` so WGSL sees definite return.
 lowerBranch
   :: Scope
   -> Maybe WgslType
@@ -1634,17 +1635,49 @@ lowerBranch scope expectedTy branches fallback lowerBody =
       case Array.unsnoc branchArr of
         Nothing -> failCG "Empty branch in WGSL codegen"
         Just { init, last: Pair _ lastBody } ->
-          lowerChain init lastBody
+          lowerArms init lastBody
     else
-      lowerChain branchArr fallback
+      lowerArms branchArr fallback
   where
-  lowerChain pairs finalElse = case Array.uncons pairs of
+  lowerArms pairs finalElse = do
+    -- Lower all conditions once; if >= 2 arms test distinct u32 tags on the same scrutinee
+    -- outside a tailLoop (where WGSL `break` would target `switch` instead of `loop`),
+    -- emit a native WGSL `switch (x.tag) { case 0u: ... default: ... }`.
+    loweredConds <- traverse (\(Pair c b) -> (\lc -> { cond: lc, body: b }) <$> lowerExpr scope (Just TBool) c) pairs
+    case extractSwitchArms loweredConds of
+      Just sw | isNothing scope.tailLoop -> do
+        caseArms <- traverse (\arm -> Tuple [ arm.tag ] <$> lowerBody scope expectedTy arm.body) sw.arms
+        defStmts <- lowerBody scope expectedTy finalElse
+        pure (sw.preStmts <> [ SSwitch sw.scrut caseArms defStmts ])
+      _ ->
+        lowerChain loweredConds finalElse
+
+  extractSwitchArms items =
+    if Array.length items < 2 then Nothing
+    else
+      case Array.uncons items of
+        Nothing -> Nothing
+        Just { head, tail } -> case head.cond.expr of
+          EBinOp "==" scrut (ELitU32 tag0) ->
+            let
+              go acc seen rem = case Array.uncons rem of
+                Nothing -> Just { preStmts: head.cond.stmts, scrut, arms: acc }
+                Just { head: h, tail: t } ->
+                  if not (Array.null h.cond.stmts) then Nothing
+                  else case h.cond.expr of
+                    EBinOp "==" s2 (ELitU32 tag) | s2 == scrut && not (Set.member tag seen) ->
+                      go (Array.snoc acc { tag, body: h.body }) (Set.insert tag seen) t
+                    _ -> Nothing
+            in
+              go [ { tag: tag0, body: head.body } ] (Set.singleton tag0) tail
+          _ -> Nothing
+
+  lowerChain items finalElse = case Array.uncons items of
     Nothing -> lowerBody scope expectedTy finalElse
-    Just { head: Pair condExpr thenExpr, tail: rest } -> do
-      { stmts: condStmts, expr: condWgsl } <- lowerExpr scope (Just TBool) condExpr
-      thenStmts <- lowerBody scope expectedTy thenExpr
+    Just { head, tail: rest } -> do
+      thenStmts <- lowerBody scope expectedTy head.body
       elseStmts <- lowerChain rest finalElse
-      pure (condStmts <> [ SIf condWgsl thenStmts elseStmts ])
+      pure (head.cond.stmts <> [ SIf head.cond.expr thenStmts elseStmts ])
 
 isUnreachableExpr :: NeutralExpr -> Boolean
 isUnreachableExpr (NeutralExpr syn) = case syn of
@@ -2132,6 +2165,12 @@ lowerBuiltinCall scope lowering argExprs = do
         in pure { stmts: preStmts, expr: ECall target [ x ], ty: retTy }
       _ -> failCG ("WGSL cast '" <> target <> "' expected 1 argument.")
 
+    BuiltinBitcast target -> case es of
+      [ x ] ->
+        let retTy = if target == "f32" then TF32 else if target == "i32" then TI32 else TU32
+        in pure { stmts: preStmts, expr: ECall ("bitcast<" <> target <> ">") [ x ], ty: retTy }
+      _ -> failCG ("WGSL bitcast<" <> target <> "> expected 1 argument.")
+
     BuiltinFloorToInt -> case es of
       [ x ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "floor" [ x ] ], ty: TI32 }
       _ -> failCG "WGSL Data.Int.floor expected 1 argument."
@@ -2371,6 +2410,8 @@ lowerPrimOp scope _ = case _ of
         TVec4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec2i -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec2u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec3i -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TVec3u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TMat3 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TMat4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         _ -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-ADT value.")
@@ -2400,7 +2441,11 @@ lowerPrimOp scope _ = case _ of
       OpIntBitShiftLeft -> pure { stmts, expr: EBinOp "<<" a.expr (ECall "u32" [ b.expr ]), ty: TI32 }
       OpIntBitShiftRight -> pure { stmts, expr: EBinOp ">>" a.expr (ECall "u32" [ b.expr ]), ty: TI32 }
       OpIntBitZeroFillShiftRight ->
-        pure { stmts, expr: ECall "i32" [ EBinOp ">>" (ECall "u32" [ a.expr ]) (ECall "u32" [ b.expr ]) ], ty: TI32 }
+        pure
+          { stmts
+          , expr: ECall "bitcast<i32>" [ EBinOp ">>" (ECall "bitcast<u32>" [ a.expr ]) (ECall "u32" [ b.expr ]) ]
+          , ty: TI32
+          }
       OpStringAppend -> failCG "String concatenation is not supported in WGSL."
       OpStringOrd _ -> failCG "String comparison is not supported in WGSL."
       OpCharOrd _ -> failCG "Char comparison is not supported in WGSL."

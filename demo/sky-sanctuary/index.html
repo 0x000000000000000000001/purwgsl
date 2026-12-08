@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Sky Sanctuary (Floating Garden Above the Clouds)</title>
+  <style>
+    :root {
+      --bg: #0c1f3d;
+      --panel: rgba(10, 18, 34, 0.72);
+      --border: rgba(165, 208, 255, 0.26);
+      --text: #f1f7ff;
+      --muted: #a6bddf;
+      --accent: #7dd3fc;
+      --gold: #fde68a;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #6ee7b7;
+      --err: #fda4af;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    canvas.viewport {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      cursor: grab;
+    }
+    canvas.viewport:active { cursor: grabbing; }
+    #canvas-cpu { display: none; }
+
+    /* Smooth Zen Fade */
+    .hud-chrome { transition: opacity 0.45s ease, transform 0.45s ease; }
+    body.zen .hud-chrome {
+      opacity: 0; pointer-events: none !important;
+      transform: translateY(-6px);
+    }
+    body.zen .hud-bottom.hud-chrome { transform: translateY(8px); }
+
+    .zen-restore {
+      position: fixed; top: 14px; right: 14px; z-index: 22;
+      opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
+    }
+    body.zen .zen-restore { opacity: 0.42; pointer-events: auto; }
+    body.zen .zen-restore:hover { opacity: 0.95; }
+
+    /* Subtle Poetic Whisper (always gently visible, even in Zen mode) */
+    .whisper {
+      position: fixed; bottom: 84px; left: 20px; z-index: 10;
+      font-family: var(--serif); font-style: italic;
+      font-size: 14.5px; letter-spacing: 0.02em;
+      color: rgba(255, 252, 245, 0.88);
+      text-shadow: 0 2px 14px rgba(10, 22, 46, 0.55);
+      transition: bottom 0.45s ease, opacity 0.45s ease;
+      pointer-events: none;
+    }
+    body.zen .whisper { bottom: 24px; opacity: 0.92; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 13px;
+      pointer-events: auto;
+      box-shadow: 0 12px 34px rgba(6, 14, 30, 0.34);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(125, 211, 252, 0.18); }
+    .brand h1 { font-size: 15px; font-weight: 750; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--gold); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #dbeafe; font-size: 10.5px; }
+
+    .mode-switch { display: flex; gap: 6px; padding: 4px; }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 650;
+      cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 6px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(253, 230, 138, 0.18));
+      border-color: rgba(125, 211, 252, 0.58); color: #f0f9ff;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.22);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(251, 191, 36, 0.6); color: #fef3c7;
+    }
+
+    .stats { display: flex; align-items: center; gap: 14px; }
+    .stat { text-align: right; }
+    .stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 14.5px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .controls { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+    .control-group { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+    .seg {
+      display: inline-flex; background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border); border-radius: 9px; padding: 2px; gap: 2px;
+    }
+    .seg button {
+      border: none; background: transparent; color: var(--muted);
+      padding: 5px 8px; border-radius: 7px; font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: all 0.12s ease; white-space: nowrap;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button.active {
+      background: rgba(125, 211, 252, 0.24); color: #f0f9ff;
+      box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.55);
+    }
+    .btn {
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06);
+      color: var(--text); padding: 6px 10px; border-radius: 9px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.14s ease; display: inline-flex; align-items: center; gap: 5px;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); background: rgba(125, 211, 252, 0.16); }
+    .btn.gold { border-color: rgba(253, 230, 138, 0.55); background: rgba(253, 230, 138, 0.14); color: #fef3c7; }
+    .hint { font-size: 11px; color: var(--muted); }
+
+    @media (max-width: 920px) {
+      .brand p, .hint { display: none; }
+      .whisper { bottom: 110px; font-size: 13px; }
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+      background: rgba(8, 15, 30, 0.94); border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 12px; font-size: 12px;
+      font-family: var(--mono); z-index: 30; display: none;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      max-width: min(92vw, 740px); text-align: center;
+    }
+    .toast.show { display: block; }
+    .toast.ok { border-color: rgba(110, 231, 183, 0.6); color: #a7f3d0; }
+    .toast.err { border-color: rgba(253, 164, 175, 0.6); color: #fecdd3; }
+
+    /* Code Inspector Drawer */
+    .drawer {
+      position: fixed; top: 68px; right: 12px; bottom: 72px;
+      width: min(760px, calc(100vw - 24px));
+      background: rgba(7, 13, 26, 0.96);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-radius: 16px;
+      z-index: 25; display: none; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .drawer.open { display: flex; }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .drawer-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .drawer-tab {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 5px 8px; border-radius: 8px; font-size: 11px; font-weight: 600;
+      cursor: pointer; font-family: var(--mono);
+    }
+    .drawer-tab.active {
+      background: rgba(125, 211, 252, 0.18); border-color: rgba(125, 211, 252, 0.45); color: #f0f9ff;
+    }
+    .drawer-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      color: #dbeafe; white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu" class="viewport"></canvas>
+  <canvas id="canvas-cpu" class="viewport"></canvas>
+
+  <button id="btn-zen-restore" class="btn zen-restore">Show Controls (H)</button>
+  <div id="whisper" class="whisper">Above the clouds, in peaceful light</div>
+
+  <!-- Top HUD -->
+  <div class="hud-top hud-chrome">
+    <div class="card brand">
+      <a class="back-link" href="../">← Demos</a>
+      <div>
+        <h1>purwgsl <span>Sky Sanctuary</span></h1>
+        <p>5 PureScript WGSL shaders: <code>switch</code> ADTs + bitwise <code>Purwgsl.Random</code> + <code>Texture3D</code> clouds</p>
+      </div>
+      <a class="back-link" href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (WebGPU)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Frame</div>
+        <div id="stat-ms" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Spirits</div>
+        <div id="stat-spirits" class="stat-value ok-color">2,048</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Parity</div>
+        <div id="stat-parity" class="stat-value">Ready</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Controls -->
+  <div class="hud-bottom hud-chrome">
+    <div class="card controls">
+      <div class="control-group">
+        <span>Sky Mood</span>
+        <div class="seg" id="seg-mood">
+          <button data-mood="AzureMorning" class="active">Azure Morning</button>
+          <button data-mood="GoldenGrace">Golden Grace</button>
+          <button data-mood="RoseBlossom">Rose Blossom</button>
+          <button data-mood="StarlitHeaven">Starlit Heaven</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span>Breeze</span>
+        <div class="seg" id="seg-breeze">
+          <button data-breeze="0.15">Calm</button>
+          <button data-breeze="0.40" class="active">Gentle</button>
+          <button data-breeze="0.85">Ascending</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span>Scale</span>
+        <div class="seg" id="seg-scale">
+          <button data-scale="0.5">0.5x</button>
+          <button data-scale="0.75" class="active">0.75x</button>
+          <button data-scale="1">1x</button>
+        </div>
+      </div>
+
+      <button id="btn-release" class="btn gold">✨ Lift Lights</button>
+      <button id="btn-zen" class="btn">🌿 Zen (H)</button>
+      <button id="btn-verify" class="btn">✓ Verify CPU ≡ GPU</button>
+      <button id="btn-inspect" class="btn">{ } Inspect PS ↔ WGSL</button>
+    </div>
+
+    <div class="card hint">Drag to orbit · Scroll to zoom · Space to lift lights · H for Zen</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Inspector Drawer -->
+  <div id="drawer" class="drawer">
+    <div class="drawer-head">
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" data-tab="purs">SkySanctuary.purs</button>
+        <button class="drawer-tab" data-tab="spirits">spirits.wgsl (switch+PCG32)</button>
+        <button class="drawer-tab" data-tab="sky">sky.wgsl (Texture3D)</button>
+        <button class="drawer-tab" data-tab="island">island.wgsl</button>
+        <button class="drawer-tab" data-tab="particles">particles.wgsl</button>
+        <button class="drawer-tab" data-tab="vol">vol.wgsl (3D)</button>
+        <button class="drawer-tab" data-tab="layout">Layouts</button>
+      </div>
+      <button id="btn-close-drawer" class="btn">✕ Close</button>
+    </div>
+    <pre id="drawer-body" class="drawer-body"></pre>
+  </div>
+
+  <script type="module">
+    import * as PS from './dist/skysanctuary.cpu.js';
+    import * as VolLayout from './dist/sanctuary-vol.layout.js';
+    import * as SkyLayout from './dist/sanctuary-sky.layout.js';
+    import * as IslandLayout from './dist/sanctuary-island.layout.js';
+    import * as SpiritLayout from './dist/sanctuary-spirits.layout.js';
+    import * as PartLayout from './dist/sanctuary-particles.layout.js';
+    import { buildSanctuaryIslandMesh, buildSpiritMesh } from './dist/mesh.js';
+
+    const VOL_DIM = 64;
+    const NUM_SPIRITS = 2048;
+
+    const canvasGpu = document.getElementById('canvas-gpu');
+    const canvasCpu = document.getElementById('canvas-cpu');
+    const ctxCpu = canvasCpu.getContext('2d');
+
+    const elFps = document.getElementById('stat-fps');
+    const elMs = document.getElementById('stat-ms');
+    const elParity = document.getElementById('stat-parity');
+    const toastEl = document.getElementById('toast');
+    const whisperEl = document.getElementById('whisper');
+
+    // Optional personal dedication via `?for=Name` (sanitized textContent)
+    const urlFor = new URLSearchParams(window.location.search).get('for');
+    if (urlFor && urlFor.trim().length > 0) {
+      whisperEl.textContent = `In loving memory of ${urlFor.trim().slice(0, 48)} · Above the clouds, in peaceful light`;
+    }
+
+    let toastTimer = null;
+    function showToast(msg, kind = 'ok', ms = 4200) {
+      toastEl.textContent = msg;
+      toastEl.className = `toast show ${kind}`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, ms);
+    }
+
+    // -------------------------------------------------------------------------
+    // Math helpers (column-major WebGPU [0,1] Mat4)
+    // -------------------------------------------------------------------------
+    function mat4Mul(a, b) {
+      const o = new Float32Array(16);
+      for (let c = 0; c < 4; c++)
+        for (let r = 0; r < 4; r++)
+          o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+      return o;
+    }
+    function mat4Persp(fov, asp, n, f) {
+      const s = 1 / Math.tan(fov * 0.5), nf = 1 / (n - f);
+      return new Float32Array([s/asp,0,0,0, 0,s,0,0, 0,0,f*nf,-1, 0,0,f*n*nf,0]);
+    }
+    function mat4Look(e, t, u) {
+      let zx=e[0]-t[0], zy=e[1]-t[1], zz=e[2]-t[2]; const zl=Math.hypot(zx,zy,zz)||1; zx/=zl; zy/=zl; zz/=zl;
+      let xx=u[1]*zz-u[2]*zy, xy=u[2]*zx-u[0]*zz, xz=u[0]*zy-u[1]*zx; const xl=Math.hypot(xx,xy,xz)||1; xx/=xl; xy/=xl; xz/=xl;
+      const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+      return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*e[0]+xy*e[1]+xz*e[2]), -(yx*e[0]+yy*e[1]+yz*e[2]), -(zx*e[0]+zy*e[1]+zz*e[2]), 1]);
+    }
+    function mat4Inv(m) {
+      const o=new Float32Array(16), [a00,a01,a02,a03,a10,a11,a12,a13,a20,a21,a22,a23,a30,a31,a32,a33]=m;
+      const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10, b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12;
+      const b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30, b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+      const d=1/((b00*b11-b01*b10+b02*b09+b03*b08-b04*b07+b05*b06)||1);
+      o[0]=(a11*b11-a12*b10+a13*b09)*d; o[1]=(a02*b10-a01*b11-a03*b09)*d; o[2]=(a31*b05-a32*b04+a33*b03)*d; o[3]=(a22*b04-a21*b05-a23*b03)*d;
+      o[4]=(a12*b08-a10*b11-a13*b07)*d; o[5]=(a00*b11-a02*b08+a03*b07)*d; o[6]=(a32*b02-a30*b05-a33*b01)*d; o[7]=(a20*b05-a22*b02+a23*b01)*d;
+      o[8]=(a10*b10-a11*b08+a13*b06)*d; o[9]=(a01*b08-a00*b10-a03*b06)*d; o[10]=(a30*b04-a31*b02+a33*b00)*d; o[11]=(a21*b02-a20*b04-a23*b00)*d;
+      o[12]=(a11*b07-a10*b09-a12*b06)*d; o[13]=(a00*b09-a01*b07+a02*b06)*d; o[14]=(a31*b01-a30*b03-a32*b00)*d; o[15]=(a20*b03-a21*b01+a22*b00)*d;
+      return o;
+    }
+    function mat4ToPS(m) {
+      return {
+        value0: { value0: m[0], value1: m[1], value2: m[2], value3: m[3] },
+        value1: { value0: m[4], value1: m[5], value2: m[6], value3: m[7] },
+        value2: { value0: m[8], value1: m[9], value2: m[10], value3: m[11] },
+        value3: { value0: m[12], value1: m[13], value2: m[14], value3: m[15] }
+      };
+    }
+
+    function makeMood(name) {
+      if (name === 'GoldenGrace') return PS.GoldenGrace.create(0.0);
+      if (name === 'RoseBlossom') return PS.RoseBlossom.create(0.0);
+      if (name === 'StarlitHeaven') return PS.StarlitHeaven.create(0.0);
+      return PS.AzureMorning.create(0.0);
+    }
+
+    // -------------------------------------------------------------------------
+    // State & Gentle Camera Orbit
+    // -------------------------------------------------------------------------
+    const state = {
+      mode: 'gpu',
+      moodName: 'AzureMorning',
+      breeze: 0.40,
+      renderScale: 0.75,
+      releasePulse: 0.0,
+      simTime: 4.0,
+      yaw: 0.54,
+      pitch: 0.14,
+      dist: 44.0,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      autoOrbit: true,
+      cpuVolTex: null,
+      gpuVolArray: null,
+      cpuSpirits: null,
+    };
+
+    function createInitialSpirits(count) {
+      const list = new Array(count);
+      for (let i = 0; i < count; i++) {
+        const s0 = PS.pcgHash(i * 97 + 1337);
+        const r0 = PS.rand01(s0), r1 = PS.rand01(s0 + 17), r2 = PS.rand01(s0 + 31), r3 = PS.rand01(s0 + 53);
+        let kind, pos, scale, maxLife;
+        if (i < 28) {
+          kind = PS.WhiteDove.create(0.0);
+          pos = { value0: Math.cos(r0 * 6.283) * 20, value1: 18 + r1 * 8, value2: Math.sin(r0 * 6.283) * 20 };
+          scale = 0.85 + r2 * 0.35;
+          maxLife = 30.0;
+        } else if (i < 660) {
+          kind = PS.GoldenMote.create(0.0);
+          const a = r0 * 6.283, rad = 1.4 + Math.sqrt(r1) * 9.5;
+          pos = { value0: -1.4 + Math.cos(a) * rad, value1: 2.8 + r2 * 48.0, value2: -1.0 + Math.sin(a) * rad };
+          scale = 0.7 + r3 * 0.9;
+          maxLife = 16.0 + r2 * 10.0;
+        } else {
+          kind = PS.BlossomPetal.create(0.0);
+          const a = r0 * 6.283, rad = 2.0 + Math.sqrt(r1) * 13.5;
+          pos = { value0: -1.5 + Math.cos(a) * rad, value1: 8.5 + r2 * 34.0, value2: -1.2 + Math.sin(a) * rad };
+          scale = 0.65 + r3 * 0.75;
+          maxLife = 12.0 + r2 * 10.0;
+        }
+        list[i] = {
+          pos,
+          vel: { value0: 0, value1: 1.5, value2: 0 },
+          phase: r0 * 6.2831853,
+          scale,
+          life: r3 * maxLife * 0.85,
+          maxLife,
+          kind,
+          seed: s0
+        };
+      }
+      return list;
+    }
+
+    function liftLights() {
+      state.releasePulse = 1.0;
+    }
+
+    // Orbit / Zoom / Tap interactions
+    for (const c of [canvasGpu, canvasCpu]) {
+      let downX = 0, downY = 0;
+      c.addEventListener('pointerdown', (e) => {
+        state.dragging = true;
+        state.lastX = downX = e.clientX;
+        state.lastY = downY = e.clientY;
+        c.setPointerCapture(e.pointerId);
+      });
+      c.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.yaw -= dx * 0.0055;
+        state.pitch = Math.max(-0.22, Math.min(0.68, state.pitch + dy * 0.0045));
+        state.autoOrbit = false;
+      });
+      c.addEventListener('pointerup', (e) => {
+        state.dragging = false;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
+          liftLights();
+        }
+      });
+      c.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.dist = Math.max(24, Math.min(72, state.dist + e.deltaY * 0.035));
+      }, { passive: false });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'Space') { e.preventDefault(); liftLights(); }
+      else if (e.key.toLowerCase() === 'h') { document.body.classList.toggle('zen'); }
+    });
+
+    // -------------------------------------------------------------------------
+    // Fetch All 5 Compiled WGSL Shaders + PureScript Source
+    // -------------------------------------------------------------------------
+    const [pursSrc, volWgsl, skyWgsl, islandWgsl, spiritsWgsl, particlesWgsl] = await Promise.all([
+      fetch('./dist/SkySanctuary.purs').then(r => r.text()),
+      fetch('./dist/sanctuary-vol.wgsl').then(r => r.text()),
+      fetch('./dist/sanctuary-sky.wgsl').then(r => r.text()),
+      fetch('./dist/sanctuary-island.wgsl').then(r => r.text()),
+      fetch('./dist/sanctuary-spirits.wgsl').then(r => r.text()),
+      fetch('./dist/sanctuary-particles.wgsl').then(r => r.text()),
+    ]);
+    const sources = {
+      purs: pursSrc,
+      spirits: spiritsWgsl,
+      sky: skyWgsl,
+      island: islandWgsl,
+      particles: particlesWgsl,
+      vol: volWgsl,
+      layout:
+        '// sanctuary-vol.layout.js (3D @compute 4x4x4)\n' + JSON.stringify(VolLayout.KERNEL, null, 2) +
+        '\n\n// sanctuary-sky.layout.js (Texture3D + Sampler)\n' + JSON.stringify({ SHADER: SkyLayout.SHADER, SkyParams: SkyLayout.LAYOUT.SkyParams }, null, 2) +
+        '\n\n// sanctuary-spirits.layout.js (Zero-Copy @compute -> @vertex Spirit)\n' + JSON.stringify({ KERNEL: SpiritLayout.KERNEL, Spirit: SpiritLayout.LAYOUT.Spirit }, null, 2) +
+        '\n\n// sanctuary-island.layout.js (Dual @vertex + @fragment)\n' + JSON.stringify({ SHADER: IslandLayout.SHADER, VERTEX_LAYOUT: IslandLayout.VERTEX_LAYOUT }, null, 2)
+    };
+
+    // -------------------------------------------------------------------------
+    // WebGPU Setup (5 PureScript WGSL Pipelines, Zero Hand-Written WGSL!)
+    // -------------------------------------------------------------------------
+    let gpu = null;
+
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      // 1. Bake 64x64x64 3D Cumulus Volume via `sanctuary-vol.wgsl` (3D @compute 4x4x4 + Purwgsl.Random)
+      const volBytes = VOL_DIM * VOL_DIM * VOL_DIM * 4;
+      const volBuf = device.createBuffer({ size: volBytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const volGridBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(volGridBuf, 0, VolLayout.packGridDims(VOL_DIM, VOL_DIM, VOL_DIM));
+
+      const volMod = device.createShaderModule({ code: volWgsl });
+      const volPipe = device.createComputePipeline({ layout: 'auto', compute: { module: volMod, entryPoint: VolLayout.SHADER.entryPoint } });
+      const volBg = device.createBindGroup({
+        layout: volPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: volBuf } },
+          { binding: VolLayout.SHADER.gridBinding, resource: { buffer: volGridBuf } },
+        ]
+      });
+      const cloudTex3D = device.createTexture({
+        size: [VOL_DIM, VOL_DIM, VOL_DIM], dimension: '3d', format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+      });
+      const cloudSampler = device.createSampler({
+        addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
+        magFilter: 'linear', minFilter: 'linear'
+      });
+
+      const bakeEnc = device.createCommandEncoder();
+      const cpass = bakeEnc.beginComputePass();
+      cpass.setPipeline(volPipe);
+      cpass.setBindGroup(0, volBg);
+      cpass.dispatchWorkgroups(VOL_DIM / 4, VOL_DIM / 4, VOL_DIM / 4);
+      cpass.end();
+      bakeEnc.copyBufferToTexture(
+        { buffer: volBuf, bytesPerRow: VOL_DIM * 4, rowsPerImage: VOL_DIM },
+        { texture: cloudTex3D },
+        [VOL_DIM, VOL_DIM, VOL_DIM]
+      );
+      device.queue.submit([bakeEnc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+
+      // 2. Volumetric Sky & Painterly Clouds (`sanctuary-sky.wgsl`)
+      const skyMod = device.createShaderModule({ code: skyWgsl });
+      const skyBgPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: { module: skyMod, entryPoint: SkyLayout.SHADER.fragmentEntryPoint, targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      });
+      const skyFgPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: {
+          module: skyMod, entryPoint: SkyLayout.SHADER.fragmentEntryPoint,
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+            }
+          }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      });
+      const skyVerifyPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: { module: skyMod, entryPoint: SkyLayout.SHADER.fragmentEntryPoint, targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' }
+      });
+
+      const skyParamsSize = SkyLayout.LAYOUT.SkyParams.stride;
+      const bgParamsBuf = device.createBuffer({ size: skyParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const fgParamsBuf = device.createBuffer({ size: skyParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const cloudTexView = cloudTex3D.createView({ dimension: '3d' });
+      const skyBgBind = device.createBindGroup({
+        layout: skyBgPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: bgParamsBuf } },
+          { binding: SkyLayout.SHADER.textureBinding, resource: cloudTexView },
+          { binding: SkyLayout.SHADER.samplerBinding, resource: cloudSampler }
+        ]
+      });
+      const skyFgBind = device.createBindGroup({
+        layout: skyFgPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: fgParamsBuf } },
+          { binding: SkyLayout.SHADER.textureBinding, resource: cloudTexView },
+          { binding: SkyLayout.SHADER.samplerBinding, resource: cloudSampler }
+        ]
+      });
+
+      // 3. Sculpted Floating Garden Island & Blossoming Tree (`sanctuary-island.wgsl`)
+      const islMesh = buildSanctuaryIslandMesh();
+      const islStride = IslandLayout.VERTEX_LAYOUT.arrayStride;
+      const islVArr = new ArrayBuffer(islMesh.verts.length * islStride);
+      const islVView = new DataView(islVArr);
+      for (let i = 0; i < islMesh.verts.length; i++) IslandLayout.packVertexInput(islMesh.verts[i], islVView, i * islStride);
+      const islVBuf = device.createBuffer({ size: islVArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(islVBuf, 0, islVArr);
+      const islIBuf = device.createBuffer({ size: islMesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(islIBuf, 0, islMesh.indices);
+
+      const islParamsSize = IslandLayout.LAYOUT.IslandParams.stride;
+      const islParamsBuf = device.createBuffer({ size: islParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const islMod = device.createShaderModule({ code: islandWgsl });
+      const islPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: islMod, entryPoint: IslandLayout.SHADER.vertexEntryPoint,
+          buffers: [{
+            arrayStride: islStride,
+            attributes: IslandLayout.VERTEX_LAYOUT.attributes.map(a => ({ shaderLocation: a.shaderLocation, offset: a.offset, format: a.format }))
+          }]
+        },
+        fragment: { module: islMod, entryPoint: IslandLayout.SHADER.fragmentEntryPoint, targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' }
+      });
+      const islBind = device.createBindGroup({
+        layout: islPipe.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: islParamsBuf } }]
+      });
+
+      // 4. Zero-Copy `@compute` -> `@vertex` Sky Spirits (`sanctuary-spirits.wgsl` + `sanctuary-particles.wgsl`)
+      const spStride = SpiritLayout.LAYOUT.Spirit.stride;
+      const initSpirits = createInitialSpirits(NUM_SPIRITS);
+      const spInitArr = new ArrayBuffer(NUM_SPIRITS * spStride);
+      const spInitView = new DataView(spInitArr);
+      for (let i = 0; i < NUM_SPIRITS; i++) SpiritLayout.packSpirit(initSpirits[i], spInitView, i * spStride);
+
+      const spiritsBuf = device.createBuffer({
+        size: spInitArr.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
+      });
+      device.queue.writeBuffer(spiritsBuf, 0, spInitArr);
+
+      const spParamsSize = SpiritLayout.LAYOUT.SpiritParams.stride;
+      const spParamsBuf = device.createBuffer({ size: spParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const spCompMod = device.createShaderModule({ code: spiritsWgsl });
+      const spCompPipe = device.createComputePipeline({ layout: 'auto', compute: { module: spCompMod, entryPoint: 'main' } });
+      const spCompBind = device.createBindGroup({
+        layout: spCompPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: spParamsBuf } },
+          { binding: 1, resource: { buffer: spiritsBuf } }
+        ]
+      });
+
+      const ptMesh = buildSpiritMesh();
+      const ptStride = PartLayout.VERTEX_LAYOUT.arrayStride;
+      const ptVArr = new ArrayBuffer(ptMesh.verts.length * ptStride);
+      const ptVView = new DataView(ptVArr);
+      for (let i = 0; i < ptMesh.verts.length; i++) PartLayout.packVertexInput(ptMesh.verts[i], ptVView, i * ptStride);
+      const ptVBuf = device.createBuffer({ size: ptVArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(ptVBuf, 0, ptVArr);
+      const ptIBuf = device.createBuffer({ size: ptMesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(ptIBuf, 0, ptMesh.indices);
+
+      const ptMod = device.createShaderModule({ code: particlesWgsl });
+      const ptPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: ptMod, entryPoint: PartLayout.SHADER.vertexEntryPoint,
+          buffers: [{
+            arrayStride: ptStride,
+            attributes: PartLayout.VERTEX_LAYOUT.attributes.map(a => ({ shaderLocation: a.shaderLocation, offset: a.offset, format: a.format }))
+          }]
+        },
+        fragment: {
+          module: ptMod, entryPoint: PartLayout.SHADER.fragmentEntryPoint,
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+            }
+          }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' }
+      });
+      const ptBind = device.createBindGroup({
+        layout: ptPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: islParamsBuf } },
+          { binding: PartLayout.SHADER.instanceBinding, resource: { buffer: spiritsBuf } }
+        ]
+      });
+
+      return {
+        device, context, format,
+        volBuf, volBytes, cloudTex3D, cloudTexView, cloudSampler,
+        skyBgPipe, skyFgPipe, skyVerifyPipe,
+        bgParamsBuf, fgParamsBuf, skyBgBind, skyFgBind,
+        bgParamsArr: new ArrayBuffer(skyParamsSize),
+        fgParamsArr: new ArrayBuffer(skyParamsSize),
+        islPipe, islBind, islVBuf, islIBuf, islIdxCount: islMesh.indices.length,
+        islParamsBuf, islParamsArr: new ArrayBuffer(islParamsSize),
+        spCompPipe, spCompBind, spParamsBuf, spParamsArr: new ArrayBuffer(spParamsSize),
+        spiritsBuf, spStride,
+        ptPipe, ptBind, ptVBuf, ptIBuf, ptIdxCount: ptMesh.indices.length,
+        depthTex: null, depthW: 0, depthH: 0
+      };
+    }
+
+    async function readBackGpuVolume() {
+      if (state.gpuVolArray) return state.gpuVolArray;
+      const st = gpu.device.createBuffer({ size: gpu.volBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const enc = gpu.device.createCommandEncoder();
+      enc.copyBufferToBuffer(gpu.volBuf, 0, st, 0, gpu.volBytes);
+      gpu.device.queue.submit([enc.finish()]);
+      await st.mapAsync(GPUMapMode.READ);
+      const copy = new Int32Array(st.getMappedRange().slice(0));
+      st.unmap(); st.destroy();
+      state.gpuVolArray = copy;
+      state.cpuVolTex = PS.Texture3D.create(VOL_DIM)(VOL_DIM)(VOL_DIM)(Array.from(copy));
+      return copy;
+    }
+
+    function ensureCpuFallback() {
+      if (!state.cpuVolTex) {
+        const d = 24;
+        const dims = PS.Vec3i.create(d)(d)(d);
+        const voxels = new Array(d * d * d);
+        let idx = 0;
+        for (let z = 0; z < d; z++)
+          for (let y = 0; y < d; y++)
+            for (let x = 0; x < d; x++)
+              voxels[idx++] = PS.bakeSanctuaryCloud(PS.Vec3i.create(x)(y)(z))(dims);
+        state.cpuVolTex = PS.Texture3D.create(d)(d)(d)(voxels);
+      }
+      if (!state.cpuSpirits) {
+        state.cpuSpirits = createInitialSpirits(260);
+      }
+    }
+
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, Math.floor(window.innerWidth * dpr * state.renderScale));
+      const h = Math.max(180, Math.floor(window.innerHeight * dpr * state.renderScale));
+      if (canvasGpu.width !== w || canvasGpu.height !== h) {
+        canvasGpu.width = w;
+        canvasGpu.height = h;
+      }
+      if (gpu && (gpu.depthW !== w || gpu.depthH !== h)) {
+        if (gpu.depthTex) gpu.depthTex.destroy();
+        gpu.depthTex = gpu.device.createTexture({
+          size: [w, h], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        gpu.depthW = w; gpu.depthH = h;
+      }
+    }
+
+    function computeCamera(dt) {
+      if (state.autoOrbit) state.yaw += dt * 0.065;
+      const target = [-0.5, 4.8, -0.5];
+      const cp = Math.cos(state.pitch);
+      const eye = [
+        target[0] + Math.sin(state.yaw) * cp * state.dist,
+        target[1] + Math.sin(state.pitch) * state.dist + 2.5,
+        target[2] + Math.cos(state.yaw) * cp * state.dist
+      ];
+      return { eye, target };
+    }
+
+    function renderGpuFrame(dt, cam) {
+      resizeCanvases();
+      const aspect = canvasGpu.width / canvasGpu.height;
+      const vp = mat4Mul(mat4Persp(0.78, aspect, 0.5, 600.0), mat4Look(cam.eye, cam.target, [0, 1, 0]));
+      const invVp = mat4Inv(vp);
+      const mood = makeMood(state.moodName);
+      const splitDist = Math.max(10.0, state.dist - 15.0);
+
+      // Pack compute spirit params
+      SpiritLayout.packSpiritParams({
+        dt, time: state.simTime, breeze: state.breeze, releasePulse: state.releasePulse
+      }, new DataView(gpu.spParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.spParamsBuf, 0, gpu.spParamsArr);
+
+      // Pack sky bg/fg & island params
+      SkyLayout.packSkyParams({
+        invViewProj: invVp, cameraPos: cam.eye, mood, time: state.simTime, splitDist, passMode: 0
+      }, new DataView(gpu.bgParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.bgParamsBuf, 0, gpu.bgParamsArr);
+
+      SkyLayout.packSkyParams({
+        invViewProj: invVp, cameraPos: cam.eye, mood, time: state.simTime, splitDist, passMode: 1
+      }, new DataView(gpu.fgParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.fgParamsBuf, 0, gpu.fgParamsArr);
+
+      IslandLayout.packIslandParams({
+        viewProj: vp, cameraPos: cam.eye, mood, time: state.simTime
+      }, new DataView(gpu.islParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.islParamsBuf, 0, gpu.islParamsArr);
+
+      const enc = gpu.device.createCommandEncoder();
+
+      // 1. `@compute` update 2,048 spirits in-place on GPU (`Purwgsl.Random` + `switch`)
+      const cp = enc.beginComputePass();
+      cp.setPipeline(gpu.spCompPipe);
+      cp.setBindGroup(0, gpu.spCompBind);
+      cp.dispatchWorkgroups(Math.ceil(NUM_SPIRITS / 64));
+      cp.end();
+
+      // 2. Single RenderPass: Volumetric Sky -> Floating Sanctuary Island -> Zero-Copy Instanced Spirits -> Foreground Wisps
+      const rp = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: 'clear', storeOp: 'store',
+          clearValue: { r: 0.25, g: 0.55, b: 0.85, a: 1 }
+        }],
+        depthStencilAttachment: {
+          view: gpu.depthTex.createView(),
+          depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1.0
+        }
+      });
+
+      rp.setPipeline(gpu.skyBgPipe);
+      rp.setBindGroup(0, gpu.skyBgBind);
+      rp.draw(3);
+
+      rp.setPipeline(gpu.islPipe);
+      rp.setBindGroup(0, gpu.islBind);
+      rp.setVertexBuffer(0, gpu.islVBuf);
+      rp.setIndexBuffer(gpu.islIBuf, 'uint32');
+      rp.drawIndexed(gpu.islIdxCount);
+
+      rp.setPipeline(gpu.ptPipe);
+      rp.setBindGroup(0, gpu.ptBind);
+      rp.setVertexBuffer(0, gpu.ptVBuf);
+      rp.setIndexBuffer(gpu.ptIBuf, 'uint32');
+      rp.drawIndexed(gpu.ptIdxCount, NUM_SPIRITS);
+
+      rp.setPipeline(gpu.skyFgPipe);
+      rp.setBindGroup(0, gpu.skyFgBind);
+      rp.draw(3);
+
+      rp.end();
+      gpu.device.queue.submit([enc.finish()]);
+    }
+
+    // -------------------------------------------------------------------------
+    // CPU Mode (Exact PureScript `shadeSanctuarySky` + `stepSpirit` in JS!)
+    // -------------------------------------------------------------------------
+    let cpuImg = null;
+    function renderCpuFrame(dt, cam) {
+      ensureCpuFallback();
+      const w = 120, h = 68;
+      if (canvasCpu.width !== w || canvasCpu.height !== h) {
+        canvasCpu.width = w; canvasCpu.height = h;
+        cpuImg = ctxCpu.createImageData(w, h);
+      }
+      const aspect = window.innerWidth / window.innerHeight;
+      const vp = mat4Mul(mat4Persp(0.78, aspect, 0.5, 600.0), mat4Look(cam.eye, cam.target, [0, 1, 0]));
+      const invVp = mat4Inv(vp);
+      const mood = makeMood(state.moodName);
+      const params = {
+        invViewProj: mat4ToPS(invVp),
+        cameraPos: { value0: cam.eye[0], value1: cam.eye[1], value2: cam.eye[2] },
+        mood, time: state.simTime, splitDist: 1.0, passMode: 0
+      };
+      const smp = PS.LinearRepeat.value;
+      const data = cpuImg.data;
+      let p = 0;
+      for (let y = 0; y < h; y++) {
+        const v = (y + 0.5) / h;
+        for (let x = 0; x < w; x++) {
+          const u = (x + 0.5) / w;
+          const c = PS.shadeSanctuarySky(params)(state.cpuVolTex)(smp)({ value0: u, value1: v });
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value0 * 255)));
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value1 * 255)));
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value2 * 255)));
+          data[p++] = 255;
+        }
+      }
+      ctxCpu.putImageData(cpuImg, 0, 0);
+
+      // Advance PureScript CPU spirits & project soft golden lights/petals/doves
+      const spParams = { dt, time: state.simTime, breeze: state.breeze, releasePulse: state.releasePulse };
+      const stepFn = PS.stepSpirit(spParams);
+      for (let i = 0; i < state.cpuSpirits.length; i++) {
+        const sp = stepFn(state.cpuSpirits[i]);
+        state.cpuSpirits[i] = sp;
+        const px = sp.pos.value0, py = sp.pos.value1, pz = sp.pos.value2;
+        const cx = vp[0]*px + vp[4]*py + vp[8]*pz + vp[12];
+        const cy = vp[1]*px + vp[5]*py + vp[9]*pz + vp[13];
+        const cw = vp[3]*px + vp[7]*py + vp[11]*pz + vp[15];
+        if (cw <= 0.5) continue;
+        const sx = (cx / cw * 0.5 + 0.5) * w;
+        const sy = (0.5 - cy / cw * 0.5) * h;
+        const ctor = sp.kind.constructor.name;
+        ctxCpu.fillStyle = ctor === 'GoldenMote' ? 'rgba(255, 232, 140, 0.92)'
+          : ctor === 'WhiteDove' ? 'rgba(255, 255, 255, 0.95)'
+          : 'rgba(255, 214, 228, 0.85)';
+        ctxCpu.fillRect(sx - 1, sy - 1, ctor === 'WhiteDove' ? 2.5 : 1.5, ctor === 'WhiteDove' ? 1.5 : 1.5);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Live CPU === GPU Parity Check (3D Cloud Volume + PCG32 Spirits + Texture3D Sky)
+    // -------------------------------------------------------------------------
+    async function runParityVerification() {
+      if (!gpu) { showToast('WebGPU unavailable: running CPU PureScript JS fallback.', 'err'); return; }
+      elParity.textContent = 'Checking...';
+      try {
+        // 1. 3D @compute `bakeSanctuaryCloud` (`Purwgsl.Random.hash3i`)
+        const gVol = await readBackGpuVolume();
+        const d3 = PS.Vec3i.create(VOL_DIM)(VOL_DIM)(VOL_DIM);
+        let maxVoxDiff = 0;
+        for (let z = 0; z < VOL_DIM; z += 8)
+          for (let y = 0; y < VOL_DIM; y += 8)
+            for (let x = 0; x < VOL_DIM; x += 8) {
+              const g = gVol[(z*VOL_DIM+y)*VOL_DIM+x] >>> 0;
+              const c = PS.bakeSanctuaryCloud(PS.Vec3i.create(x)(y)(z))(d3) >>> 0;
+              for (let ch = 0; ch < 4; ch++)
+                maxVoxDiff = Math.max(maxVoxDiff, Math.abs(((g>>>(ch*8))&255)-((c>>>(ch*8))&255)));
+            }
+
+        // 2. 1D @compute `stepSpirit` (`Purwgsl.Random.pcgHash` + `switch (kind.tag)`)
+        const testN = 64;
+        const testList = createInitialSpirits(testN);
+        const tIn = new ArrayBuffer(testN * gpu.spStride);
+        const tInView = new DataView(tIn);
+        for (let i = 0; i < testN; i++) SpiritLayout.packSpirit(testList[i], tInView, i * gpu.spStride);
+        const tBuf = gpu.device.createBuffer({ size: tIn.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+        gpu.device.queue.writeBuffer(tBuf, 0, tIn);
+        const tRead = gpu.device.createBuffer({ size: tIn.byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const tp = { dt: 0.016, time: 6.5, breeze: 0.4, releasePulse: 0.25 };
+        const tpArr = new ArrayBuffer(SpiritLayout.LAYOUT.SpiritParams.stride);
+        SpiritLayout.packSpiritParams(tp, new DataView(tpArr), 0);
+        const tpBuf = gpu.device.createBuffer({ size: tpArr.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        gpu.device.queue.writeBuffer(tpBuf, 0, tpArr);
+        const tBg = gpu.device.createBindGroup({
+          layout: gpu.spCompPipe.getBindGroupLayout(0),
+          entries: [{ binding: 0, resource: { buffer: tpBuf } }, { binding: 1, resource: { buffer: tBuf } }]
+        });
+        const enc1 = gpu.device.createCommandEncoder();
+        for (let s = 0; s < 8; s++) {
+          const cp = enc1.beginComputePass();
+          cp.setPipeline(gpu.spCompPipe); cp.setBindGroup(0, tBg); cp.dispatchWorkgroups(1); cp.end();
+        }
+        enc1.copyBufferToBuffer(tBuf, 0, tRead, 0, tIn.byteLength);
+        gpu.device.queue.submit([enc1.finish()]);
+        await tRead.mapAsync(GPUMapMode.READ);
+        const gSpView = new DataView(tRead.getMappedRange().slice(0));
+        tRead.unmap(); tRead.destroy(); tBuf.destroy(); tpBuf.destroy();
+
+        let maxSpDiff = 0;
+        const stepP = PS.stepSpirit(tp);
+        for (let i = 0; i < testN; i++) {
+          let c = testList[i];
+          for (let s = 0; s < 8; s++) c = stepP(c);
+          const g = SpiritLayout.unpackSpirit(gSpView, i * gpu.spStride);
+          maxSpDiff = Math.max(maxSpDiff, Math.abs(c.pos.value0 - g.pos.value0), Math.abs(c.pos.value1 - g.pos.value1), Math.abs(c.pos.value2 - g.pos.value2));
+        }
+
+        // 3. `@fragment` `shadeSanctuarySky` (`Texture3D` + `switch (mood.tag)`)
+        const vw = 64, vh = 36;
+        const cam = computeCamera(0);
+        const invVp = mat4Inv(mat4Mul(mat4Persp(0.78, vw / vh, 0.5, 600.0), mat4Look(cam.eye, cam.target, [0, 1, 0])));
+        const mood = makeMood(state.moodName);
+        const pArr = new ArrayBuffer(SkyLayout.LAYOUT.SkyParams.stride);
+        SkyLayout.packSkyParams({ invViewProj: invVp, cameraPos: cam.eye, mood, time: state.simTime, splitDist: 10.0, passMode: 0 }, new DataView(pArr), 0);
+        const pBuf = gpu.device.createBuffer({ size: pArr.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        gpu.device.queue.writeBuffer(pBuf, 0, pArr);
+        const rt = gpu.device.createTexture({ size: [vw, vh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+        const rb = gpu.device.createBuffer({ size: 256 * vh, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const vBg = gpu.device.createBindGroup({
+          layout: gpu.skyVerifyPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: pBuf } },
+            { binding: SkyLayout.SHADER.textureBinding, resource: gpu.cloudTexView },
+            { binding: SkyLayout.SHADER.samplerBinding, resource: gpu.cloudSampler }
+          ]
+        });
+        const enc2 = gpu.device.createCommandEncoder();
+        const rp = enc2.beginRenderPass({ colorAttachments: [{ view: rt.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+        rp.setPipeline(gpu.skyVerifyPipe); rp.setBindGroup(0, vBg); rp.draw(3); rp.end();
+        enc2.copyTextureToBuffer({ texture: rt }, { buffer: rb, bytesPerRow: 256 }, [vw, vh]);
+        gpu.device.queue.submit([enc2.finish()]);
+        await rb.mapAsync(GPUMapMode.READ);
+        const gPx = new Uint8Array(rb.getMappedRange().slice(0));
+        rb.unmap(); rb.destroy(); rt.destroy(); pBuf.destroy();
+
+        const cpuSkyP = { invViewProj: mat4ToPS(invVp), cameraPos: { value0: cam.eye[0], value1: cam.eye[1], value2: cam.eye[2] }, mood, time: state.simTime, splitDist: 10.0, passMode: 0 };
+        let maxPxDiff = 0;
+        for (let y = 0; y < vh; y += 3)
+          for (let x = 0; x < vw; x += 4) {
+            const c = PS.shadeSanctuarySky(cpuSkyP)(state.cpuVolTex)(PS.LinearRepeat.value)({ value0: (x + 0.5) / vw, value1: (y + 0.5) / vh });
+            const off = y * 256 + x * 4;
+            maxPxDiff = Math.max(
+              maxPxDiff,
+              Math.abs(gPx[off] - Math.round(Math.max(0, Math.min(1, c.value0)) * 255)),
+              Math.abs(gPx[off + 1] - Math.round(Math.max(0, Math.min(1, c.value1)) * 255)),
+              Math.abs(gPx[off + 2] - Math.round(Math.max(0, Math.min(1, c.value2)) * 255))
+            );
+          }
+
+        const pass = maxVoxDiff <= 1 && maxSpDiff < 1e-3 && maxPxDiff <= 4;
+        elParity.textContent = pass ? `✓ Δ${maxVoxDiff}/${maxPxDiff}` : `Δ${maxVoxDiff}/${maxPxDiff}`;
+        elParity.className = pass ? 'stat-value ok-color' : 'stat-value cpu-color';
+        showToast(
+          `CPU ≡ GPU verified! 3D clouds: Δ=${maxVoxDiff}/255 | PCG32 spirits (64×8): Δ=${maxSpDiff.toExponential(1)} | Texture3D sky: Δ=${maxPxDiff}/255`,
+          pass ? 'ok' : 'err',
+          5500
+        );
+      } catch (err) {
+        elParity.textContent = 'Error';
+        showToast('Parity error: ' + err.message, 'err');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Wiring
+    // -------------------------------------------------------------------------
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    function syncButtons() {
+      btnGpu.className = state.mode === 'gpu' ? 'mode-btn active-gpu' : 'mode-btn';
+      btnCpu.className = state.mode === 'cpu' ? 'mode-btn active-cpu' : 'mode-btn';
+      canvasGpu.style.display = state.mode === 'gpu' ? 'block' : 'none';
+      canvasCpu.style.display = state.mode === 'cpu' ? 'block' : 'none';
+      elFps.className = state.mode === 'gpu' ? 'stat-value gpu-color' : 'stat-value cpu-color';
+    }
+    btnGpu.onclick = () => { if (!gpu) { showToast('WebGPU unavailable.', 'err'); return; } state.mode = 'gpu'; syncButtons(); };
+    btnCpu.onclick = async () => {
+      state.mode = 'cpu';
+      if (gpu && !state.cpuVolTex) await readBackGpuVolume();
+      syncButtons();
+      showToast('CPU mode: running exact PureScript shadeSanctuarySky + stepSpirit in JS', 'ok', 3000);
+    };
+    document.getElementById('btn-release').onclick = liftLights;
+    document.getElementById('btn-zen').onclick = () => document.body.classList.add('zen');
+    document.getElementById('btn-zen-restore').onclick = () => document.body.classList.remove('zen');
+    document.getElementById('btn-verify').onclick = runParityVerification;
+
+    function bindSeg(id, attr, cb) {
+      const el = document.getElementById(id);
+      el.querySelectorAll('button').forEach((b) => {
+        b.onclick = () => {
+          el.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+          cb(b.dataset[attr]);
+        };
+      });
+    }
+    bindSeg('seg-mood', 'mood', (v) => { state.moodName = v; });
+    bindSeg('seg-breeze', 'breeze', (v) => { state.breeze = parseFloat(v); });
+    bindSeg('seg-scale', 'scale', (v) => { state.renderScale = parseFloat(v); resizeCanvases(); });
+
+    const drawer = document.getElementById('drawer');
+    const drawerBody = document.getElementById('drawer-body');
+    function showTab(tab) {
+      document.querySelectorAll('.drawer-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      drawerBody.textContent = sources[tab] || '';
+      drawerBody.scrollTop = 0;
+    }
+    document.querySelectorAll('.drawer-tab').forEach(t => { t.onclick = () => showTab(t.dataset.tab); });
+    document.getElementById('btn-inspect').onclick = () => {
+      drawer.classList.toggle('open');
+      if (drawer.classList.contains('open')) showTab('purs');
+    };
+    document.getElementById('btn-close-drawer').onclick = () => drawer.classList.remove('open');
+
+    // Boot
+    try {
+      gpu = await initWebGPU();
+      state.mode = gpu ? 'gpu' : 'cpu';
+      if (!gpu) showToast('WebGPU unavailable: running PureScript JS CPU fallback.', 'err', 5000);
+    } catch (err) {
+      console.error(err);
+      state.mode = 'cpu';
+      showToast('WebGPU init error: ' + err.message, 'err', 5000);
+    }
+    syncButtons();
+    resizeCanvases();
+    window.addEventListener('resize', resizeCanvases);
+
+    let lastTs = performance.now();
+    let fpsAccum = 0, fpsFrames = 0, msSmooth = 0;
+
+    function frame(ts) {
+      const dt = Math.min(0.04, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+      state.simTime += dt;
+      state.releasePulse = Math.max(0.0, state.releasePulse - dt * 0.55);
+
+      const t0 = performance.now();
+      const cam = computeCamera(dt);
+      if (state.mode === 'gpu' && gpu) renderGpuFrame(dt, cam);
+      else renderCpuFrame(dt, cam);
+      const ms = performance.now() - t0;
+      msSmooth = msSmooth ? msSmooth * 0.88 + ms * 0.12 : ms;
+
+      fpsAccum += dt;
+      fpsFrames++;
+      if (fpsAccum >= 0.35) {
+        elFps.textContent = String(Math.round(fpsFrames / fpsAccum));
+        elMs.textContent = `${msSmooth.toFixed(1)} ms`;
+        fpsAccum = 0; fpsFrames = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

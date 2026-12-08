@@ -117,14 +117,19 @@ fn addGerstnerWave(rawDir: vec2<f32>, steepness: f32, wavelength: f32, speed: f3
 
 fn evalOceanSurface(params: Params, p: vec2<f32>) -> Rec_worldPos_normal_foam {
   var ws: Rec_steep_speed;
-  if (params.weather.tag == 0u) {
-    ws = Rec_steep_speed(params.weather.c0_0, params.weather.c0_1);
-  } else if (params.weather.tag == 1u) {
-    ws = Rec_steep_speed(params.weather.c1_0, params.weather.c1_1);
-  } else if (params.weather.tag == 2u) {
-    ws = Rec_steep_speed(params.weather.c2_0, params.weather.c2_1);
-  } else {
-    ws = Rec_steep_speed(params.weather.c3_0, params.weather.c3_1);
+  switch (params.weather.tag) {
+    case 0u: {
+      ws = Rec_steep_speed(params.weather.c0_0, params.weather.c0_1);
+    }
+    case 1u: {
+      ws = Rec_steep_speed(params.weather.c1_0, params.weather.c1_1);
+    }
+    case 2u: {
+      ws = Rec_steep_speed(params.weather.c2_0, params.weather.c2_1);
+    }
+    default: {
+      ws = Rec_steep_speed(params.weather.c3_0, params.weather.c3_1);
+    }
   }
   let s: f32 = ws.steep * params.waveScale;
   let acc6: Rec_disp_tangent_binormal_foam = addGerstnerWave(vec2<f32>(0.94, -0.28), 0.08 * s, 1.45, 1.42 * ws.speed, params.time, p, addGerstnerWave(vec2<f32>(-0.88, -0.48), 0.1 * s, 2.3, 1.35 * ws.speed, params.time, p, addGerstnerWave(vec2<f32>(0.28, 0.96), 0.12 * s, 3.9, 1.26 * ws.speed, params.time, p, addGerstnerWave(vec2<f32>(-0.44, 0.9), 0.16 * s, 6.6, 1.16 * ws.speed, params.time, p, addGerstnerWave(vec2<f32>(0.72, -0.68), 0.2 * s, 11.2, 1.08 * ws.speed, params.time, p, addGerstnerWave(vec2<f32>(1.0, 0.34), 0.24 * s, 17.5, 1.0 * ws.speed, params.time, p, Rec_disp_tangent_binormal_foam(vec3<f32>(p.x, 0.0, p.y), vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), 0.0)))))));
@@ -137,14 +142,19 @@ fn displaceVertex(params: Params, v: Vertex) -> Varyings {
 }
 
 fn sunDirection(v: Weather) -> vec3<f32> {
-  if (v.tag == 0u) {
-    return purwgsl_normalize3(vec3<f32>(0.38, 0.42, -0.82));
-  } else if (v.tag == 1u) {
-    return purwgsl_normalize3(vec3<f32>(-0.3, 0.26, -0.92));
-  } else if (v.tag == 2u) {
-    return purwgsl_normalize3(vec3<f32>(0.04, 0.13, -0.99));
-  } else {
-    return purwgsl_normalize3(vec3<f32>(-0.18, 0.34, -0.92));
+  switch (v.tag) {
+    case 0u: {
+      return purwgsl_normalize3(vec3<f32>(0.38, 0.42, -0.82));
+    }
+    case 1u: {
+      return purwgsl_normalize3(vec3<f32>(-0.3, 0.26, -0.92));
+    }
+    case 2u: {
+      return purwgsl_normalize3(vec3<f32>(0.04, 0.13, -0.99));
+    }
+    default: {
+      return purwgsl_normalize3(vec3<f32>(-0.18, 0.34, -0.92));
+    }
   }
 }
 
@@ -197,22 +207,27 @@ fn skyGradient(weather: Weather, time: f32, rd: vec3<f32>) -> vec3<f32> {
   let cloudUv: vec2<f32> = ((vec2<f32>(rd.x, rd.z) * (1.0 / (upY + 0.14))) * 0.24) + vec2<f32>(time * 0.018, time * 0.008);
   let cloudVal: f32 = fbm3(cloudUv);
   let cloudFade: f32 = smoothstep(0.02, 0.22, upY);
-  if (weather.tag == 0u) {
-    return mix(mix(vec3<f32>(0.26, 0.46, 0.68), vec3<f32>(0.025, 0.11, 0.34), pow(t, 0.55)) + (vec3<f32>(0.52, 0.7, 0.85) * (horizon * 0.22)), vec3<f32>(0.92, 0.95, 1.0), (smoothstep(0.48, 0.82, cloudVal) * cloudFade) * 0.55) + (vec3<f32>(1.0, 0.94, 0.8) * ((pow(sunDot, 16.0) * 0.32) + (pow(sunDot, 380.0) * 3.8)));
-  } else if (weather.tag == 1u) {
-    return mix(mix(vec3<f32>(0.09, 0.13, 0.18), vec3<f32>(0.015, 0.028, 0.052), pow(t, 0.58)), mix(vec3<f32>(0.035, 0.05, 0.072), vec3<f32>(0.18, 0.23, 0.28), (pow(sunDot, 4.0) * 0.65) + 0.25), (smoothstep(0.34, 0.78, fbm3(cloudUv * 1.45)) * cloudFade) * 0.78) + (vec3<f32>(0.42, 0.52, 0.62) * ((pow(sunDot, 12.0) * 0.26) + (horizon * 0.08)));
-  } else if (weather.tag == 2u) {
-    return mix(mix(vec3<f32>(0.92, 0.24, 0.06), vec3<f32>(0.025, 0.032, 0.135), pow(t, 0.45)) + (vec3<f32>(1.25, 0.52, 0.14) * (pow(1.0 - t, 7.0) * 0.72)), mix(vec3<f32>(0.16, 0.06, 0.14), vec3<f32>(1.35, 0.46, 0.14), (pow(sunDot, 3.0) * 0.8) + 0.2), (smoothstep(0.44, 0.78, cloudVal) * cloudFade) * 0.65) + (vec3<f32>(1.0, 0.78, 0.38) * ((pow(sunDot, 20.0) * 0.75) + (pow(sunDot, 480.0) * 6.5)));
-  } else {
-    let starGridY: f32 = upY * 52.0;
-    let starIy: f32 = floor(starGridY);
-    let starFy: f32 = (starGridY - starIy) - 0.5;
-    let skyX: f32 = rd.x / (upY + 0.25);
-    let starGridX: f32 = skyX * 52.0;
-    let starIx: f32 = floor(starGridX);
-    let starFx: f32 = (starGridX - starIx) - 0.5;
-    let aurFade: f32 = smoothstep(0.03, 0.16, upY) * (1.0 - smoothstep(0.45, 0.85, upY));
-    return ((mix(vec3<f32>(0.015, 0.042, 0.088), vec3<f32>(0.002, 0.005, 0.018), pow(t, 0.55)) + ((vec3<f32>(0.04, 0.95, 0.58) * (((exp(-(abs(upY - ((0.24 + (0.08 * sin((skyX * 1.3) + (time * 0.22)))) + (0.05 * cos((skyX * 2.7) - (time * 0.16))))) * 11.0)) * smoothstep(0.22, 0.78, fbm3(vec2<f32>((skyX * 3.8) + (time * 0.12), (upY * 2.4) - (time * 0.08))))) * aurFade) * 0.95)) + (vec3<f32>(0.14, 0.48, 1.0) * (((exp(-(abs(upY - (0.34 + (0.06 * cos(((skyX * 1.9) - (time * 0.18)) + 1.4)))) * 14.0)) * smoothstep(0.28, 0.8, fbm3(vec2<f32>((skyX * 5.2) - (time * 0.1), (upY * 3.0) + (time * 0.06))))) * aurFade) * 0.75)))) + (vec3<f32>(0.85, 0.92, 1.0) * (((smoothstep(0.988, 1.0, hash2(vec2<f32>(starIx, starIy))) * (1.0 - smoothstep(0.04, 0.22, sqrt((starFx * starFx) + (starFy * starFy))))) * smoothstep(0.1, 0.32, upY)) * 0.9))) + (vec3<f32>(0.84, 0.94, 1.0) * ((pow(sunDot, 32.0) * 0.22) + (pow(sunDot, 640.0) * 4.2)));
+  switch (weather.tag) {
+    case 0u: {
+      return mix(mix(vec3<f32>(0.26, 0.46, 0.68), vec3<f32>(0.025, 0.11, 0.34), pow(t, 0.55)) + (vec3<f32>(0.52, 0.7, 0.85) * (horizon * 0.22)), vec3<f32>(0.92, 0.95, 1.0), (smoothstep(0.48, 0.82, cloudVal) * cloudFade) * 0.55) + (vec3<f32>(1.0, 0.94, 0.8) * ((pow(sunDot, 16.0) * 0.32) + (pow(sunDot, 380.0) * 3.8)));
+    }
+    case 1u: {
+      return mix(mix(vec3<f32>(0.09, 0.13, 0.18), vec3<f32>(0.015, 0.028, 0.052), pow(t, 0.58)), mix(vec3<f32>(0.035, 0.05, 0.072), vec3<f32>(0.18, 0.23, 0.28), (pow(sunDot, 4.0) * 0.65) + 0.25), (smoothstep(0.34, 0.78, fbm3(cloudUv * 1.45)) * cloudFade) * 0.78) + (vec3<f32>(0.42, 0.52, 0.62) * ((pow(sunDot, 12.0) * 0.26) + (horizon * 0.08)));
+    }
+    case 2u: {
+      return mix(mix(vec3<f32>(0.92, 0.24, 0.06), vec3<f32>(0.025, 0.032, 0.135), pow(t, 0.45)) + (vec3<f32>(1.25, 0.52, 0.14) * (pow(1.0 - t, 7.0) * 0.72)), mix(vec3<f32>(0.16, 0.06, 0.14), vec3<f32>(1.35, 0.46, 0.14), (pow(sunDot, 3.0) * 0.8) + 0.2), (smoothstep(0.44, 0.78, cloudVal) * cloudFade) * 0.65) + (vec3<f32>(1.0, 0.78, 0.38) * ((pow(sunDot, 20.0) * 0.75) + (pow(sunDot, 480.0) * 6.5)));
+    }
+    default: {
+      let starGridY: f32 = upY * 52.0;
+      let starIy: f32 = floor(starGridY);
+      let starFy: f32 = (starGridY - starIy) - 0.5;
+      let skyX: f32 = rd.x / (upY + 0.25);
+      let starGridX: f32 = skyX * 52.0;
+      let starIx: f32 = floor(starGridX);
+      let starFx: f32 = (starGridX - starIx) - 0.5;
+      let aurFade: f32 = smoothstep(0.03, 0.16, upY) * (1.0 - smoothstep(0.45, 0.85, upY));
+      return ((mix(vec3<f32>(0.015, 0.042, 0.088), vec3<f32>(0.002, 0.005, 0.018), pow(t, 0.55)) + ((vec3<f32>(0.04, 0.95, 0.58) * (((exp(-(abs(upY - ((0.24 + (0.08 * sin((skyX * 1.3) + (time * 0.22)))) + (0.05 * cos((skyX * 2.7) - (time * 0.16))))) * 11.0)) * smoothstep(0.22, 0.78, fbm3(vec2<f32>((skyX * 3.8) + (time * 0.12), (upY * 2.4) - (time * 0.08))))) * aurFade) * 0.95)) + (vec3<f32>(0.14, 0.48, 1.0) * (((exp(-(abs(upY - (0.34 + (0.06 * cos(((skyX * 1.9) - (time * 0.18)) + 1.4)))) * 14.0)) * smoothstep(0.28, 0.8, fbm3(vec2<f32>((skyX * 5.2) - (time * 0.1), (upY * 3.0) + (time * 0.06))))) * aurFade) * 0.75)))) + (vec3<f32>(0.85, 0.92, 1.0) * (((smoothstep(0.988, 1.0, hash2(vec2<f32>(starIx, starIy))) * (1.0 - smoothstep(0.04, 0.22, sqrt((starFx * starFx) + (starFy * starFy))))) * smoothstep(0.1, 0.32, upY)) * 0.9))) + (vec3<f32>(0.84, 0.94, 1.0) * ((pow(sunDot, 32.0) * 0.22) + (pow(sunDot, 640.0) * 4.2)));
+    }
   }
 }
 
@@ -221,14 +236,19 @@ fn shadeOcean(params: Params, v: Varyings) -> vec4<f32> {
   let viewDir: vec3<f32> = purwgsl_normalize3(toCam);
   let sunDir: vec3<f32> = sunDirection(params.weather);
   var palette: Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias;
-  if (params.weather.tag == 0u) {
-    palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.004, 0.035, 0.095), vec3<f32>(0.012, 0.165, 0.245), vec3<f32>(0.035, 0.56, 0.52), vec3<f32>(1.0, 0.94, 0.8), vec3<f32>(0.86, 0.94, 0.98), 3.4, 0.02);
-  } else if (params.weather.tag == 1u) {
-    palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.006, 0.018, 0.03), vec3<f32>(0.022, 0.068, 0.082), vec3<f32>(0.04, 0.26, 0.27), vec3<f32>(0.62, 0.74, 0.84), vec3<f32>(0.72, 0.8, 0.86), 1.8, 0.14);
-  } else if (params.weather.tag == 2u) {
-    palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.008, 0.012, 0.045), vec3<f32>(0.045, 0.048, 0.105), vec3<f32>(0.82, 0.26, 0.08), vec3<f32>(1.0, 0.66, 0.26), vec3<f32>(0.98, 0.76, 0.58), 5.2, -0.04);
-  } else {
-    palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.003, 0.01, 0.032), vec3<f32>(0.008, 0.052, 0.112), vec3<f32>(0.04, 0.68, 0.76), vec3<f32>(0.76, 0.9, 1.0), vec3<f32>(0.28, 0.86, 0.88), 3.6, 0.04);
+  switch (params.weather.tag) {
+    case 0u: {
+      palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.004, 0.035, 0.095), vec3<f32>(0.012, 0.165, 0.245), vec3<f32>(0.035, 0.56, 0.52), vec3<f32>(1.0, 0.94, 0.8), vec3<f32>(0.86, 0.94, 0.98), 3.4, 0.02);
+    }
+    case 1u: {
+      palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.006, 0.018, 0.03), vec3<f32>(0.022, 0.068, 0.082), vec3<f32>(0.04, 0.26, 0.27), vec3<f32>(0.62, 0.74, 0.84), vec3<f32>(0.72, 0.8, 0.86), 1.8, 0.14);
+    }
+    case 2u: {
+      palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.008, 0.012, 0.045), vec3<f32>(0.045, 0.048, 0.105), vec3<f32>(0.82, 0.26, 0.08), vec3<f32>(1.0, 0.66, 0.26), vec3<f32>(0.98, 0.76, 0.58), 5.2, -0.04);
+    }
+    default: {
+      palette = Rec_deep_shallow_sss_sunCol_foamCol_specBoost_foamBias(vec3<f32>(0.003, 0.01, 0.032), vec3<f32>(0.008, 0.052, 0.112), vec3<f32>(0.04, 0.68, 0.76), vec3<f32>(0.76, 0.9, 1.0), vec3<f32>(0.28, 0.86, 0.88), 3.6, 0.04);
+    }
   }
   let incDir: vec3<f32> = viewDir * -1.0;
   let foamUv: vec2<f32> = vec2<f32>((v.worldPos.x * 0.55) + (params.time * 0.16), (v.worldPos.z * 0.55) - (params.time * 0.12));

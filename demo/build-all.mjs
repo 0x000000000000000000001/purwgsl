@@ -48,6 +48,17 @@ const demos = [
       'cloudflight.cpu.js', 'CloudFlight.purs', 'mesh.js',
     ],
   },
+  {
+    slug: 'sky-sanctuary',
+    files: [
+      'sanctuary-vol.wgsl', 'sanctuary-vol.layout.js',
+      'sanctuary-sky.wgsl', 'sanctuary-sky.layout.js',
+      'sanctuary-island.wgsl', 'sanctuary-island.layout.js',
+      'sanctuary-spirits.wgsl', 'sanctuary-spirits.layout.js',
+      'sanctuary-particles.wgsl', 'sanctuary-particles.layout.js',
+      'skysanctuary.cpu.js', 'SkySanctuary.purs', 'mesh.js',
+    ],
+  },
 ];
 
 for (const demo of demos) {

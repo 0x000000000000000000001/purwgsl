@@ -170,31 +170,36 @@ fn clampVelocity(minSp: f32, maxSp: f32, v: vec2<f32>) -> vec2<f32> {
 }
 
 fn applyCue(cue: Cue, pos: vec2<f32>) -> vec2<f32> {
-  if (cue.tag == 0u) {
-    let delta: vec2<f32> = pos - cue.c0_0;
-    let dist: f32 = length(delta) + 0.002;
-    if (dist < cue.c0_1) {
-      let factor: f32 = 1.0 - (dist / cue.c0_1);
-      return delta * (((cue.c0_2 * factor) * factor) / dist);
-    } else {
+  switch (cue.tag) {
+    case 0u: {
+      let delta: vec2<f32> = pos - cue.c0_0;
+      let dist: f32 = length(delta) + 0.002;
+      if (dist < cue.c0_1) {
+        let factor: f32 = 1.0 - (dist / cue.c0_1);
+        return delta * (((cue.c0_2 * factor) * factor) / dist);
+      } else {
+        return vec2<f32>(0.0, 0.0);
+      }
+    }
+    case 1u: {
+      let delta_1: vec2<f32> = cue.c1_0 - pos;
+      let dist_1: f32 = length(delta_1) + 0.01;
+      if (dist_1 < cue.c1_1) {
+        return (delta_1 * ((cue.c1_2 * 0.65) / dist_1)) + (vec2<f32>((-delta_1.y) / dist_1, delta_1.x / dist_1) * (cue.c1_2 * 0.55));
+      } else {
+        return vec2<f32>(0.0, 0.0);
+      }
+    }
+    case 2u: {
+      let delta_2: vec2<f32> = cue.c2_0 - pos;
+      let distSq: f32 = dot(delta_2, delta_2) + 0.03;
+      let falloff: f32 = 1.0 / (1.0 + (distSq * 1.4));
+      let invDist: f32 = 1.0 / sqrt(distSq);
+      return (vec2<f32>((-delta_2.y) * invDist, delta_2.x * invDist) * (cue.c2_1 * falloff)) + ((delta_2 * (invDist * cue.c2_2)) * falloff);
+    }
+    default: {
       return vec2<f32>(0.0, 0.0);
     }
-  } else if (cue.tag == 1u) {
-    let delta_1: vec2<f32> = cue.c1_0 - pos;
-    let dist_1: f32 = length(delta_1) + 0.01;
-    if (dist_1 < cue.c1_1) {
-      return (delta_1 * ((cue.c1_2 * 0.65) / dist_1)) + (vec2<f32>((-delta_1.y) / dist_1, delta_1.x / dist_1) * (cue.c1_2 * 0.55));
-    } else {
-      return vec2<f32>(0.0, 0.0);
-    }
-  } else if (cue.tag == 2u) {
-    let delta_2: vec2<f32> = cue.c2_0 - pos;
-    let distSq: f32 = dot(delta_2, delta_2) + 0.03;
-    let falloff: f32 = 1.0 / (1.0 + (distSq * 1.4));
-    let invDist: f32 = 1.0 / sqrt(distSq);
-    return (vec2<f32>((-delta_2.y) * invDist, delta_2.x * invDist) * (cue.c2_1 * falloff)) + ((delta_2 * (invDist * cue.c2_2)) * falloff);
-  } else {
-    return vec2<f32>(0.0, 0.0);
   }
 }
 

@@ -1754,10 +1754,24 @@ fn run_render_volumetric(
     params_bg_path: &str,
     rgba_out_path: &str,
     jet_spec: Option<(&str, &str, &str, u32, &str, &str, u64, &str, &str)>,
+    base_mesh_spec: Option<(&str, &str, &str, &str, u64, &str)>,
 ) -> Result<(), String> {
     let clouds_src = validate_wgsl(clouds_wgsl_path)?;
     let vol_bytes = fs::read(vol_path).map_err(|e| format!("Failed to read volume {vol_path}: {e}"))?;
     let params_bg_bytes = fs::read(params_bg_path).map_err(|e| format!("Failed to read params {params_bg_path}: {e}"))?;
+    let inst_alpha_blend = base_mesh_spec.is_some();
+
+    let base_loaded = match base_mesh_spec {
+        Some((b_wgsl, b_p, b_v, b_i, b_stride, b_attrs)) => {
+            let src = validate_wgsl(b_wgsl)?;
+            let pb = fs::read(b_p).map_err(|e| format!("Failed to read {b_p}: {e}"))?;
+            let vb = fs::read(b_v).map_err(|e| format!("Failed to read {b_v}: {e}"))?;
+            let ib = fs::read(b_i).map_err(|e| format!("Failed to read {b_i}: {e}"))?;
+            let attrs = parse_attr_spec(b_attrs)?;
+            Some((src, pb, vb, ib, b_stride, attrs))
+        }
+        None => None,
+    };
 
     let jet_loaded = match jet_spec {
         Some((j_wgsl, j_p, j_inst, j_cnt, j_v, j_i, j_stride, j_attrs, fg_p)) => {
@@ -1911,11 +1925,66 @@ fn run_render_volumetric(
             ],
         });
 
+        let base_gpu = base_loaded.as_ref().map(|(src, pb, vb, ib, stride, attrs)| {
+            let bm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("base-mesh-shader"),
+                source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
+            });
+            let bp = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("base-mesh-pipeline"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &bm,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: *stride,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: attrs,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &bm,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+            let b_pbuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-p"), size: pb.len() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&b_pbuf, 0, pb);
+            let b_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("base-bg"),
+                layout: &bp.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: b_pbuf.as_entire_binding() }],
+            });
+            let b_vb = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-vb"), size: vb.len() as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&b_vb, 0, vb);
+            let b_ib = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-ib"), size: ib.len() as u64, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&b_ib, 0, ib);
+            (bp, b_bg, b_vb, b_ib, (ib.len() / 4) as u32)
+        });
+
         let jet_gpu = jet_loaded.as_ref().map(|(src, pb, instb, j_cnt, vb, ib, stride, attrs, fgb)| {
             let jm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("jet-shader"),
                 source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
             });
+            let inst_blend = if inst_alpha_blend {
+                Some(wgpu::BlendState::ALPHA_BLENDING)
+            } else {
+                None
+            };
             let jp = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("jet-pipeline"),
                 layout: None,
@@ -1933,12 +2002,12 @@ fn run_render_volumetric(
                     module: &jm,
                     entry_point: Some("fs_main"),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: inst_blend, write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth_format,
-                    depth_write_enabled: true,
+                    depth_write_enabled: !inst_alpha_blend,
                     depth_compare: wgpu::CompareFunction::Less,
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
@@ -2032,6 +2101,13 @@ fn run_render_volumetric(
             pass.set_pipeline(&bg_pipeline);
             pass.set_bind_group(0, &bg_group, &[]);
             pass.draw(0..3, 0..1);
+            if let Some((ref bp, ref b_bg, ref b_vb, ref b_ib, b_idx_cnt)) = base_gpu {
+                pass.set_pipeline(bp);
+                pass.set_bind_group(0, b_bg, &[]);
+                pass.set_vertex_buffer(0, b_vb.slice(..));
+                pass.set_index_buffer(b_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..b_idx_cnt, 0, 0..1);
+            }
             if let Some((ref jp, ref j_bg, ref j_vb, ref j_ib, idx_cnt, inst_cnt, ref fg_group)) = jet_gpu {
                 pass.set_pipeline(jp);
                 pass.set_bind_group(0, j_bg, &[]);
@@ -2200,7 +2276,13 @@ fn main() {
                 } else {
                     None
                 };
-                run_render_volumetric(&args[2], w, h, vw, vh, vd, &args[8], &args[9], &args[10], jet_spec)
+                let base_spec = if args.len() >= 26 {
+                    let b_stride: u64 = args[24].parse().unwrap_or(0);
+                    Some((args[20].as_str(), args[21].as_str(), args[22].as_str(), args[23].as_str(), b_stride, args[25].as_str()))
+                } else {
+                    None
+                };
+                run_render_volumetric(&args[2], w, h, vw, vh, vd, &args[8], &args[9], &args[10], jet_spec, base_spec)
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

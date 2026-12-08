@@ -53,23 +53,28 @@ fn clampSpeed(maxSpeed: f32, v: vec2<f32>) -> vec2<f32> {
 }
 
 fn applyForce(force: Force, pos: vec2<f32>) -> vec2<f32> {
-  if (force.tag == 0u) {
-    let delta: vec2<f32> = force.c0_0 - pos;
-    let distSq: f32 = ((delta.x * delta.x) + (delta.y * delta.y)) + 0.015;
-    let falloff: f32 = 1.0 / (1.0 + (distSq * 1.8));
-    let invDist: f32 = 1.0 / sqrt(distSq);
-    return (vec2<f32>((-delta.y) * invDist, delta.x * invDist) * (force.c0_1 * falloff)) + ((delta * (invDist * force.c0_2)) * falloff);
-  } else if (force.tag == 1u) {
-    let delta_1: vec2<f32> = pos - force.c1_0;
-    let dist: f32 = length(delta_1) + 0.001;
-    let factor: f32 = max(0.0, 1.0 - (dist / force.c1_2));
-    return delta_1 * (((force.c1_1 * factor) * factor) / dist);
-  } else if (force.tag == 2u) {
-    let delta_2: vec2<f32> = force.c2_0 - pos;
-    let distSq_1: f32 = ((delta_2.x * delta_2.x) + (delta_2.y * delta_2.y)) + force.c2_2;
-    return delta_2 * (force.c2_1 * (1.0 / (distSq_1 * sqrt(distSq_1))));
-  } else {
-    return vec2<f32>(force.c3_0, force.c3_1);
+  switch (force.tag) {
+    case 0u: {
+      let delta: vec2<f32> = force.c0_0 - pos;
+      let distSq: f32 = ((delta.x * delta.x) + (delta.y * delta.y)) + 0.015;
+      let falloff: f32 = 1.0 / (1.0 + (distSq * 1.8));
+      let invDist: f32 = 1.0 / sqrt(distSq);
+      return (vec2<f32>((-delta.y) * invDist, delta.x * invDist) * (force.c0_1 * falloff)) + ((delta * (invDist * force.c0_2)) * falloff);
+    }
+    case 1u: {
+      let delta_1: vec2<f32> = pos - force.c1_0;
+      let dist: f32 = length(delta_1) + 0.001;
+      let factor: f32 = max(0.0, 1.0 - (dist / force.c1_2));
+      return delta_1 * (((force.c1_1 * factor) * factor) / dist);
+    }
+    case 2u: {
+      let delta_2: vec2<f32> = force.c2_0 - pos;
+      let distSq_1: f32 = ((delta_2.x * delta_2.x) + (delta_2.y * delta_2.y)) + force.c2_2;
+      return delta_2 * (force.c2_1 * (1.0 / (distSq_1 * sqrt(distSq_1))));
+    }
+    default: {
+      return vec2<f32>(force.c3_0, force.c3_1);
+    }
   }
 }
 

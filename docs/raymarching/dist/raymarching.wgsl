@@ -153,45 +153,50 @@ fn mapScene(params: Params, p: vec3<f32>) -> Rec_d_matId {
   let k: f32 = max(0.02, params.blend);
   let tmp: Rec_d_matId = Rec_d_matId(p.y + 1.15, 0i);
   var tmp_1: Rec_d_matId;
-  if (params.scene.tag == 0u) {
-    let phase: f32 = params.time * params.scene.c0_0;
-    let tmp_2: Rec_d_matId = Rec_d_matId(smin(smoothUnionSdf__121934573(k, Sphere(vec3<f32>(0.0, 0.15 + (sin(phase) * 0.14), 0.0), 0.62), Sphere(vec3<f32>(cos(phase) * 0.95, 0.2 + (sin(phase * 1.4) * 0.35), sin(phase) * 0.95), 0.34), p), length(p - vec3<f32>(cos((phase * 0.7) + 2.1) * 1.05, 0.05 + (cos(phase * 1.1) * 0.3), sin((phase * 0.7) + 2.1) * 1.05)) - 0.28, k), 1i);
-    let tmp_3: Rec_d_matId = Rec_d_matId(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.12, 0.11), rotX(0.45 + (sin(phase * 0.6) * 0.25), rotY(phase * 0.5, p - vec3<f32>(0.0, 0.15, 0.0)))), 2i);
-    if (tmp_2.d < tmp_3.d) {
-      tmp_1 = tmp_2;
-    } else {
-      tmp_1 = tmp_3;
+  switch (params.scene.tag) {
+    case 0u: {
+      let phase: f32 = params.time * params.scene.c0_0;
+      let tmp_2: Rec_d_matId = Rec_d_matId(smin(smoothUnionSdf__121934573(k, Sphere(vec3<f32>(0.0, 0.15 + (sin(phase) * 0.14), 0.0), 0.62), Sphere(vec3<f32>(cos(phase) * 0.95, 0.2 + (sin(phase * 1.4) * 0.35), sin(phase) * 0.95), 0.34), p), length(p - vec3<f32>(cos((phase * 0.7) + 2.1) * 1.05, 0.05 + (cos(phase * 1.1) * 0.3), sin((phase * 0.7) + 2.1) * 1.05)) - 0.28, k), 1i);
+      let tmp_3: Rec_d_matId = Rec_d_matId(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.12, 0.11), rotX(0.45 + (sin(phase * 0.6) * 0.25), rotY(phase * 0.5, p - vec3<f32>(0.0, 0.15, 0.0)))), 2i);
+      if (tmp_2.d < tmp_3.d) {
+        tmp_1 = tmp_2;
+      } else {
+        tmp_1 = tmp_3;
+      }
     }
-  } else if (params.scene.tag == 1u) {
-    let phase_1: f32 = params.time * params.scene.c1_1;
-    let q0: vec3<f32> = rotY(phase_1 * 0.55, rotX(phase_1 * 0.35, p - vec3<f32>(0.0, 0.12, 0.0)));
-    let qTwisted: vec3<f32> = rotY((q0.y * params.scene.c1_0) + (phase_1 * 0.4), q0);
-    let tmp_4: Rec_d_matId = Rec_d_matId(smin(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.24), qTwisted), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.14), rotZ(1.5707963, qTwisted)), k), 1i);
-    let tmp_5: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.12, 0.0)) - (0.34 + (0.05 * sin(phase_1 * 2.0))), 2i);
-    if (tmp_4.d < tmp_5.d) {
-      tmp_1 = tmp_4;
-    } else {
-      tmp_1 = tmp_5;
+    case 1u: {
+      let phase_1: f32 = params.time * params.scene.c1_1;
+      let q0: vec3<f32> = rotY(phase_1 * 0.55, rotX(phase_1 * 0.35, p - vec3<f32>(0.0, 0.12, 0.0)));
+      let qTwisted: vec3<f32> = rotY((q0.y * params.scene.c1_0) + (phase_1 * 0.4), q0);
+      let tmp_4: Rec_d_matId = Rec_d_matId(smin(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.24), qTwisted), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.14), rotZ(1.5707963, qTwisted)), k), 1i);
+      let tmp_5: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.12, 0.0)) - (0.34 + (0.05 * sin(phase_1 * 2.0))), 2i);
+      if (tmp_4.d < tmp_5.d) {
+        tmp_1 = tmp_4;
+      } else {
+        tmp_1 = tmp_5;
+      }
     }
-  } else if (params.scene.tag == 2u) {
-    let phase_2: f32 = params.time * params.scene.c2_0;
-    let q: vec3<f32> = rotY(phase_2 * 0.45, p - vec3<f32>(0.0, 0.08, 0.0));
-    let tmp_6: Rec_d_matId = Rec_d_matId(-smin(-evalSdf__1019470451(RoundBox(vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(0.68, 0.68, 0.68), 0.12), q), -(-(length(q - vec3<f32>(0.0, 0.0, 0.0)) - (0.86 + (0.08 * sin(phase_2 * 1.3))))), k * 0.45), 1i);
-    let tmp_7: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.08 + (sin(phase_2 * 1.8) * 0.12), 0.0)) - 0.36, 2i);
-    if (tmp_6.d < tmp_7.d) {
-      tmp_1 = tmp_6;
-    } else {
-      tmp_1 = tmp_7;
+    case 2u: {
+      let phase_2: f32 = params.time * params.scene.c2_0;
+      let q: vec3<f32> = rotY(phase_2 * 0.45, p - vec3<f32>(0.0, 0.08, 0.0));
+      let tmp_6: Rec_d_matId = Rec_d_matId(-smin(-evalSdf__1019470451(RoundBox(vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(0.68, 0.68, 0.68), 0.12), q), -(-(length(q - vec3<f32>(0.0, 0.0, 0.0)) - (0.86 + (0.08 * sin(phase_2 * 1.3))))), k * 0.45), 1i);
+      let tmp_7: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.08 + (sin(phase_2 * 1.8) * 0.12), 0.0)) - 0.36, 2i);
+      if (tmp_6.d < tmp_7.d) {
+        tmp_1 = tmp_6;
+      } else {
+        tmp_1 = tmp_7;
+      }
     }
-  } else {
-    let phase_3: f32 = params.time * params.scene.c3_0;
-    let pRel: vec3<f32> = p - vec3<f32>(0.0, 0.15, 0.0);
-    let tmp_8: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.15, 0.0)) - (0.42 + (0.04 * sin(phase_3 * 2.4))), 2i);
-    let tmp_9: Rec_d_matId = Rec_d_matId(min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(0.95, rotY(phase_3, pRel))), min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotZ(0.95, rotY((phase_3 * 0.8) + 2.094, pRel))), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(-0.95, rotZ((phase_3 * 0.7) + 4.188, pRel))))), 1i);
-    if (tmp_8.d < tmp_9.d) {
-      tmp_1 = tmp_8;
-    } else {
-      tmp_1 = tmp_9;
+    default: {
+      let phase_3: f32 = params.time * params.scene.c3_0;
+      let pRel: vec3<f32> = p - vec3<f32>(0.0, 0.15, 0.0);
+      let tmp_8: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.15, 0.0)) - (0.42 + (0.04 * sin(phase_3 * 2.4))), 2i);
+      let tmp_9: Rec_d_matId = Rec_d_matId(min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(0.95, rotY(phase_3, pRel))), min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotZ(0.95, rotY((phase_3 * 0.8) + 2.094, pRel))), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(-0.95, rotZ((phase_3 * 0.7) + 4.188, pRel))))), 1i);
+      if (tmp_8.d < tmp_9.d) {
+        tmp_1 = tmp_8;
+      } else {
+        tmp_1 = tmp_9;
+      }
     }
   }
   if (tmp.d < tmp_1.d) {
@@ -232,14 +237,19 @@ fn skyColor(params: Params, rd: vec3<f32>) -> vec3<f32> {
   let sunAmt: f32 = max(dot(rd, purwgsl_normalize3(vec3<f32>(0.55, 0.72, 0.42))), 0.0);
   let horizonGlow: f32 = pow(1.0 - abs(rd.y), 5.0);
   var _val4: vec3<f32>;
-  if (params.look.tag == 0u) {
-    _val4 = mix(vec3<f32>(0.006, 0.012, 0.028), vec3<f32>(0.032, 0.085, 0.19), pow(t, 0.85)) + (vec3<f32>(0.18, 0.55, 0.95) * (horizonGlow * 0.16));
-  } else if (params.look.tag == 1u) {
-    _val4 = mix(vec3<f32>(0.01, 0.006, 0.026), vec3<f32>(0.055, 0.035, 0.16), pow(t, 0.85)) + (vec3<f32>(0.55, 0.25, 0.9) * (horizonGlow * 0.18));
-  } else if (params.look.tag == 2u) {
-    _val4 = mix(vec3<f32>(0.035, 0.042, 0.062), vec3<f32>(0.16, 0.2, 0.27), pow(t, 0.75));
-  } else {
-    _val4 = mix(vec3<f32>(0.005, 0.004, 0.016), params.look.c3_1 * 0.09, pow(t, 0.9)) + (mix(params.look.c3_1, params.look.c3_0, 0.35) * (horizonGlow * 0.22));
+  switch (params.look.tag) {
+    case 0u: {
+      _val4 = mix(vec3<f32>(0.006, 0.012, 0.028), vec3<f32>(0.032, 0.085, 0.19), pow(t, 0.85)) + (vec3<f32>(0.18, 0.55, 0.95) * (horizonGlow * 0.16));
+    }
+    case 1u: {
+      _val4 = mix(vec3<f32>(0.01, 0.006, 0.026), vec3<f32>(0.055, 0.035, 0.16), pow(t, 0.85)) + (vec3<f32>(0.55, 0.25, 0.9) * (horizonGlow * 0.18));
+    }
+    case 2u: {
+      _val4 = mix(vec3<f32>(0.035, 0.042, 0.062), vec3<f32>(0.16, 0.2, 0.27), pow(t, 0.75));
+    }
+    default: {
+      _val4 = mix(vec3<f32>(0.005, 0.004, 0.016), params.look.c3_1 * 0.09, pow(t, 0.9)) + (mix(params.look.c3_1, params.look.c3_0, 0.35) * (horizonGlow * 0.22));
+    }
   }
   return _val4 + (vec3<f32>(1.0, 0.93, 0.84) * ((pow(sunAmt, 24.0) * 0.65) + (pow(sunAmt, 160.0) * 1.8)));
 }
@@ -284,12 +294,16 @@ fn floorAlbedo(params: Params, p: vec3<f32>) -> vec3<f32> {
   let gridLine: f32 = 1.0 - smoothstep(0.0, 0.045, min(abs(fract((p.x * 1.25) + 0.5) - 0.5), abs(fract((p.z * 1.25) + 0.5) - 0.5)));
   let tmp: f32 = floor(p.x * 1.25) + floor(p.z * 1.25);
   let checker: f32 = tmp - (2.0 * floor(tmp / 2.0));
-  if (params.look.tag == 3u) {
-    return mix(vec3<f32>(0.025, 0.03, 0.06), vec3<f32>(0.05, 0.06, 0.11), checker) + (params.look.c3_1 * (gridLine * 0.55));
-  } else if (params.look.tag == 2u) {
-    return mix(vec3<f32>(0.16, 0.18, 0.22), vec3<f32>(0.25, 0.27, 0.32), checker);
-  } else {
-    return mix(vec3<f32>(0.015, 0.022, 0.042), vec3<f32>(0.045, 0.062, 0.105), checker) + (vec3<f32>(0.22, 0.76, 1.0) * (gridLine * 0.14));
+  switch (params.look.tag) {
+    case 3u: {
+      return mix(vec3<f32>(0.025, 0.03, 0.06), vec3<f32>(0.05, 0.06, 0.11), checker) + (params.look.c3_1 * (gridLine * 0.55));
+    }
+    case 2u: {
+      return mix(vec3<f32>(0.16, 0.18, 0.22), vec3<f32>(0.25, 0.27, 0.32), checker);
+    }
+    default: {
+      return mix(vec3<f32>(0.015, 0.022, 0.042), vec3<f32>(0.045, 0.062, 0.105), checker) + (vec3<f32>(0.22, 0.76, 1.0) * (gridLine * 0.14));
+    }
   }
 }
 
@@ -330,39 +344,46 @@ fn shadeSurface(params: Params, rd: vec3<f32>, hit: Rec_dist_pos_matId) -> Rec_c
   var albedoAndSpec: Rec_albedo_specPow_specStr_refl_emissive;
   if (hit.matId == 0i) {
     albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(floorAlbedo(params, hit.pos), 32.0, 0.35, 0.24, vec3<f32>(0.0, 0.0, 0.0));
-  } else if (params.look.tag == 0u) {
-    var _val9: vec3<f32>;
-    if (hit.matId == 2i) {
-      _val9 = vec3<f32>(0.92, 0.58, 0.22);
-    } else {
-      _val9 = params.look.c0_0 * 0.48;
-    }
-    albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(_val9, mix(180.0, 28.0, params.look.c0_1), 1.65, mix(0.9, 0.3, params.look.c0_1), vec3<f32>(0.0, 0.0, 0.0));
-  } else if (params.look.tag == 1u) {
-    var _val10: f32;
-    if (hit.matId == 2i) {
-      _val10 = 0.35;
-    } else {
-      _val10 = 0.0;
-    }
-    let phase: f32 = (((ndotv * 0.85) + params.look.c1_0) + (params.time * 0.12)) + _val10;
-    albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(iridescentColor(phase), 96.0, 1.1, 0.65, iridescentColor(phase + 0.25) * (fresnel * 0.22));
-  } else if (params.look.tag == 2u) {
-    var _val11: vec3<f32>;
-    if (hit.matId == 2i) {
-      _val11 = vec3<f32>(0.96, 0.46, 0.32);
-    } else {
-      _val11 = params.look.c2_0;
-    }
-    albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(_val11, 48.0, 0.55, 0.18, vec3<f32>(0.0, 0.0, 0.0));
   } else {
-    var col: vec3<f32>;
-    if (hit.matId == 2i) {
-      col = params.look.c3_1;
-    } else {
-      col = params.look.c3_0;
+    switch (params.look.tag) {
+      case 0u: {
+        var _val9: vec3<f32>;
+        if (hit.matId == 2i) {
+          _val9 = vec3<f32>(0.92, 0.58, 0.22);
+        } else {
+          _val9 = params.look.c0_0 * 0.48;
+        }
+        albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(_val9, mix(180.0, 28.0, params.look.c0_1), 1.65, mix(0.9, 0.3, params.look.c0_1), vec3<f32>(0.0, 0.0, 0.0));
+      }
+      case 1u: {
+        var _val10: f32;
+        if (hit.matId == 2i) {
+          _val10 = 0.35;
+        } else {
+          _val10 = 0.0;
+        }
+        let phase: f32 = (((ndotv * 0.85) + params.look.c1_0) + (params.time * 0.12)) + _val10;
+        albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(iridescentColor(phase), 96.0, 1.1, 0.65, iridescentColor(phase + 0.25) * (fresnel * 0.22));
+      }
+      case 2u: {
+        var _val11: vec3<f32>;
+        if (hit.matId == 2i) {
+          _val11 = vec3<f32>(0.96, 0.46, 0.32);
+        } else {
+          _val11 = params.look.c2_0;
+        }
+        albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(_val11, 48.0, 0.55, 0.18, vec3<f32>(0.0, 0.0, 0.0));
+      }
+      default: {
+        var col: vec3<f32>;
+        if (hit.matId == 2i) {
+          col = params.look.c3_1;
+        } else {
+          col = params.look.c3_0;
+        }
+        albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(col * 0.35, 110.0, 1.2, 0.58, col * (0.18 + (fresnel * 0.75)));
+      }
     }
-    albedoAndSpec = Rec_albedo_specPow_specStr_refl_emissive(col * 0.35, 110.0, 1.2, 0.58, col * (0.18 + (fresnel * 0.75)));
   }
   return Rec_color_reflectivity_normal(mix((((albedoAndSpec.albedo * ((max(dot(n, lightDir), 0.0) * shadow) * 1.15)) + ((albedoAndSpec.albedo * vec3<f32>(0.55, 0.72, 1.0)) * (0.28 * calcAO(params, hit.pos, n)))) + (vec3<f32>(1.0, 0.97, 0.92) * ((pow(max(dot(n, purwgsl_normalize3(lightDir + viewDir)), 0.0), albedoAndSpec.specPow) * albedoAndSpec.specStr) * shadow))) + ((vec3<f32>(0.38, 0.78, 1.0) * ((max(dot(n, purwgsl_normalize3(vec3<f32>(-0.65, 0.35, -0.65))), 0.0) * fresnel) * 0.65)) + albedoAndSpec.emissive), skyColor(params, rd), clamp(1.0 - exp(-((hit.dist * hit.dist) * 0.0085)), 0.0, 1.0)), clamp((albedoAndSpec.refl * (0.35 + (0.65 * fresnel))) * params.reflectStrength, 0.0, 0.92), n);
 }
@@ -372,24 +393,33 @@ fn shadeBounce(params: Params, rd: vec3<f32>, hit: Rec_dist_pos_matId) -> vec3<f
   var _val17: vec3<f32>;
   if (hit.matId == 0i) {
     _val17 = floorAlbedo(params, hit.pos);
-  } else if (params.look.tag == 0u) {
-    if (hit.matId == 2i) {
-      _val17 = vec3<f32>(0.95, 0.65, 0.35);
-    } else {
-      _val17 = params.look.c0_0;
-    }
-  } else if (params.look.tag == 1u) {
-    _val17 = iridescentColor((0.4 + params.look.c1_0) + (params.time * 0.12));
-  } else if (params.look.tag == 2u) {
-    if (hit.matId == 2i) {
-      _val17 = vec3<f32>(0.96, 0.46, 0.32);
-    } else {
-      _val17 = params.look.c2_0;
-    }
-  } else if (hit.matId == 2i) {
-    _val17 = params.look.c3_1;
   } else {
-    _val17 = params.look.c3_0;
+    switch (params.look.tag) {
+      case 0u: {
+        if (hit.matId == 2i) {
+          _val17 = vec3<f32>(0.95, 0.65, 0.35);
+        } else {
+          _val17 = params.look.c0_0;
+        }
+      }
+      case 1u: {
+        _val17 = iridescentColor((0.4 + params.look.c1_0) + (params.time * 0.12));
+      }
+      case 2u: {
+        if (hit.matId == 2i) {
+          _val17 = vec3<f32>(0.96, 0.46, 0.32);
+        } else {
+          _val17 = params.look.c2_0;
+        }
+      }
+      default: {
+        if (hit.matId == 2i) {
+          _val17 = params.look.c3_1;
+        } else {
+          _val17 = params.look.c3_0;
+        }
+      }
+    }
   }
   return mix((_val17 * (0.25 + (max(dot(n, purwgsl_normalize3(vec3<f32>(0.55, 0.72, 0.42))), 0.0) * 0.95))) + (skyColor(params, n) * 0.15), skyColor(params, rd), clamp(1.0 - exp(-((hit.dist * hit.dist) * 0.014)), 0.0, 1.0));
 }

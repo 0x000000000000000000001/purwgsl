@@ -11,6 +11,7 @@ import Data.Maybe (Maybe(..))
 import Data.Number as Number
 import Data.String as String
 import Data.String.Pattern (Pattern(..))
+import Data.Tuple (Tuple(..))
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslParam, WgslStmt(..), WgslStruct, WgslStructField, WgslType(..))
 
 printModule :: WgslModule -> String
@@ -154,6 +155,19 @@ printStmt lvl = case _ of
         _ ->
           let elseBody = String.joinWith "\n" (map (printStmt (lvl + 1)) elseStmts)
           in headLine <> thenBody <> "\n" <> indent lvl <> "} else {\n" <> elseBody <> "\n" <> indent lvl <> "}"
+  SSwitch scrut cases defaultStmts ->
+    let
+      printCase (Tuple tags body) =
+        let
+          selectors = String.joinWith ", " (map (\t -> show t <> "u") tags)
+          bodyStr = String.joinWith "\n" (map (printStmt (lvl + 2)) body)
+        in
+          indent (lvl + 1) <> "case " <> selectors <> ": {\n" <> bodyStr <> "\n" <> indent (lvl + 1) <> "}"
+      casesStr = String.joinWith "\n" (map printCase cases)
+      defBody = String.joinWith "\n" (map (printStmt (lvl + 2)) defaultStmts)
+      defStr = indent (lvl + 1) <> "default: {\n" <> defBody <> "\n" <> indent (lvl + 1) <> "}"
+    in
+      indent lvl <> "switch (" <> printTopExpr scrut <> ") {\n" <> casesStr <> "\n" <> defStr <> "\n" <> indent lvl <> "}"
   SLoop body ->
     indent lvl <> "loop {\n" <> String.joinWith "\n" (map (printStmt (lvl + 1)) body) <> "\n" <> indent lvl <> "}"
   SBreak -> indent lvl <> "break;"

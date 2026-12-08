@@ -33,6 +33,7 @@ data BuiltinLowering
   | BuiltinVec3uCtor
   | BuiltinSafeNormalize Int -- vecN safe normalize (guards length == 0)
   | BuiltinCast String -- e.g. f32(x) or i32(floor(x))
+  | BuiltinBitcast String -- e.g. bitcast<f32>(x) or bitcast<i32>(x)
   | BuiltinFloorToInt
   | BuiltinPack4x8Unorm
   | BuiltinSampleLevel
@@ -220,6 +221,11 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Texture" "sample3D") BuiltinSampleLevel
   , Tuple (qIdent "Purwgsl.Texture" "dimensions2D") (BuiltinTexDims 2)
   , Tuple (qIdent "Purwgsl.Texture" "dimensions3D") (BuiltinTexDims 3)
+
+  -- Purwgsl.Random (deterministic 32-bit wrapping mul & IEEE-754 bitcasts)
+  , Tuple (qIdent "Purwgsl.Random" "imul") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Random" "bitcastF32") (BuiltinBitcast "f32")
+  , Tuple (qIdent "Purwgsl.Random" "bitcastI32") (BuiltinBitcast "i32")
   ]
 
 -- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to

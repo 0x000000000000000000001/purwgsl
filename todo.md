@@ -28,15 +28,15 @@
 | **05** | **Procedural 3D Ocean (Gerstner Waves)** | 3D Graphics | Dual-stage `@vertex` + `@fragment`, `@location` varyings, `Mat3`/`Mat4`, vertex buffer layouts, depth buffer | ✅ Done |
 | **06** | **Playable 3D Formula 1 Racing** | 3D Game | GPU instancing (`instance_index`), zero-copy `@compute` -> `@vertex` AI grid, erased `newtype`s, playable 3D racing | ✅ Done |
 | **07** | **Playable 3D Cloud Flight Simulator** | Volumetric / 3D Game | 3D `@compute @workgroup_size(4, 4, 4)`, `Texture2D`/`Texture3D`/`Sampler`, `Vec3i`/`Vec3u`, `pack4x8unorm`, volumetric clouds + 6-DOF flight | ✅ Done |
-| **08** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
-| **09** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
-| **10** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
-| **11** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
-| **12** | **3D Monte Carlo Path Tracer** | PBR Rendering | Deterministic `u32`/bitwise PRNG (`bitcast`), static HOF defunctionalization/specialization | ⬜ Planned |
-| **13** | **Falling Sand (Noita-style)** | Cellular Automata | Sum ADT `switch` lowering, compact payload-free enums (`u32`), ADT payload compaction | ⬜ Planned |
-| **14** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
-| **15** | **GPU Audio Synth & Live FFT** | Audio / DSP | Radix-2 FFT (bit-level builtins), typed async GPU -> CPU readback, WebAudio | ⬜ Planned |
-| **16** | **Neural Cellular Automata** | Generative AI | `enable f16;` (with `f32` fallback), workgroup reductions (Softmax/LayerNorm), kernel fusion | ⬜ Planned |
+| **08** | **Sky Sanctuary (Garden Above the Clouds)** | 3D Art / Tribute | Native Sum ADT `switch (x.tag)` lowering, bitwise `Purwgsl.Random` PCG32 PRNG (`imul`, `bitcast<f32>`/`bitcast<i32>`), 5-shader volumetric sanctuary | ✅ Done |
+| **09** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
+| **10** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
+| **11** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
+| **12** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
+| **13** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization, progressive multi-frame `vec4<f32>` accumulation | ⬜ Planned |
+| **14** | **Falling Sand (Noita-style)** | Cellular Automata | Payload-free enum compaction (`u32`), bit-packed cell states, Margolus neighborhoods | ⬜ Planned |
+| **15** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
+| **16** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (with `f32` fallback), workgroup reductions, bit-level FFT intrinsics & async readback | ⬜ Planned |
 
 ---
 
@@ -106,13 +106,20 @@
   - **3D integer vectors & RGBA8 packing**: `Vec3i` (`vec3<i32>`), `Vec3u` (`vec3<u32>`), and `pack4x8unorm` (`bitcast<i32>(pack4x8unorm(v))`) enabling zero-copy `copyBufferToTexture` from `@compute` straight into a `64x64x64` `rgba8unorm` 3D texture.
 - **Demo highlights:** fly a supersonic twin-tail jet + 4 wingmen with full 6-DOF flight controls (zero gimbal lock) through backlit Perlin-Worley cumulus clouds with silver linings, 4 `SkyMood` ADTs (`AzureCumulus | GoldenAlps | CrimsonSunset | StormFront`), fighter avionics HUD, foreground cloud mist wrapping around the wings, and live CPU ≡ GPU parity verification.
 
-#### [ ] #08 · Live Image / Webcam Filter Lab
+#### [x] #08 · Sky Sanctuary (Floating Garden Above the Clouds)
+- **Live:** [`docs/sky-sanctuary/`](https://0x000000000000000000001.github.io/purwgsl/sky-sanctuary/) (`demo/sky-sanctuary/`).
+- **New `purwgsl` capabilities:**
+  - **Native Sum ADT `switch (x.tag)` lowering** (`SSwitch` AST node & printer): multi-arm ADT matches outside loops emit idiomatic WGSL `switch` statements with `case 0u: ... default: ...` across all demos.
+  - **Deterministic bitwise PRNG (`Purwgsl.Random`)**: `imul` (32-bit wrapping `Math.imul` on JS / `i32 * i32` on WGSL), `bitcastF32` / `bitcastI32` (`bitcast<f32>` / `bitcast<i32>`), explicit `bitcast<u32>` logical right shifts (`Data.Int.Bits.zshr`), and `pcgHash` / `hash2i` / `hash3i` / `rand01` / `randRange` / `randVec3` with bit-exact CPU JS ≡ GPU WGSL parity.
+- **Demo highlights:** serene Studio Ghibli-inspired floating island garden and blossoming tree suspended above a sunlit sea of volumetric `Texture3D` clouds, 4 `SanctuaryMood` ADTs (`AzureMorning | GoldenGrace | RoseBlossom | StarlitHeaven`), 2,048 zero-copy `@compute` -> `@vertex` ascending sakura petals, golden light motes, and flapping white doves, plus 1-click Zen mode (`H`) and optional `?for=Name` dedication whisper.
+
+#### [ ] #09 · Live Image / Webcam Filter Lab
 - **New `purwgsl` capabilities:**
   - **Storage textures (`StorageTexture2D`)** + `textureLoad` / `textureStore` for compute-to-texture image filters.
   - **Fixed-size arrays** (`FixedArray n a` -> `array<T, N>`) for 3×3 / 5×5 convolution kernels and color palettes.
 - **Demo highlights:** real-time Sum ADT filters (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT`) on a sample image or live webcam, with split comparison and CPU `ImageData` toggle.
 
-#### [ ] #09 · GPU Bitonic Sort & Parallel Prefix Sum (Scan)
+#### [ ] #10 · GPU Bitonic Sort & Parallel Prefix Sum (Scan)
 - **New `purwgsl` capabilities:**
   - **Workgroup shared memory (`var<workgroup>`)** and **`workgroupBarrier()`** synchronization.
   - Workgroup topology builtins: `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`.
@@ -123,30 +130,28 @@
 
 ### Tier 3: Atomics, PureScript Expressiveness & Multi-Pass Architectures
 
-#### [ ] #10 · Strange Attractors Density Heatmap
+#### [ ] #11 · Strange Attractors Density Heatmap
 - **New `purwgsl` capabilities:**
   - **WGSL atomics** (`Purwgsl.Atomic`: `atomic<u32>`, `atomic<i32>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicExchange`, `atomicCompareExchangeWeak`).
   - **Multiple heterogeneous storage bindings** in a single kernel (`@binding(0..k)` derived automatically from PureScript function parameters).
   - Multi-pass pipeline (`clear` -> atomic `splat` -> logarithmic `tonemap`).
 - **Demo highlights:** 2M+ iterations per frame of Clifford, Peter de Jong, and Ikeda attractors (Sum ADT) rendered as luminous density veils.
 
-#### [ ] #11 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
+#### [ ] #12 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
 - **New `purwgsl` capabilities:**
   - **Tiled matrix multiplication** combining `var<workgroup>` + multiple `storage, read` weight/bias buffers.
   - **Specialization constants (`override`)** to configure tile sizes and layer dimensions at pipeline creation time.
   - First-class **`UInt` (`u32`)** type + quantized packing intrinsics (`pack4x8snorm`, `unpack4x8unorm`) for quantized weights.
 - **Demo highlights:** interactive drawing pad for digit recognition (MNIST), live hidden-layer activation visualizer, and batch inference benchmark (10k inferences CPU vs GPU).
 
-#### [ ] #12 · 3D Monte Carlo Path Tracer
+#### [ ] #13 · 3D Monte Carlo Path Tracer
 - **New `purwgsl` capabilities:**
-  - **`Purwgsl.Random`**: deterministic `u32` PRNG (PCG32 / Hash) with full bitwise ops and **`bitcast<f32>` / `bitcast<u32>`**, bit-for-bit identical between CPU JS and GPU WGSL.
   - **Static HOF defunctionalization / specialization**: write idiomatic PureScript combinators (`foldRange`, `iterateN`, `sampleHemisphere`) taking function arguments, fully inlined/specialized before WGSL emission with zero runtime closures.
-  - Progressive multi-frame `vec4<f32>` accumulation.
+  - Progressive multi-frame `vec4<f32>` accumulation building on `Purwgsl.Random`.
 - **Demo highlights:** Cornell Box with glass, metal, and emissive spheres converging smoothly at 60 FPS on GPU vs noisy crawl on CPU.
 
-#### [ ] #13 · Falling Sand (Cellular Automata Rich Physics)
+#### [ ] #14 · Falling Sand (Cellular Automata Rich Physics)
 - **New `purwgsl` capabilities:**
-  - **Sum ADT `switch (x.tag)` lowering** (cleaner WGSL and better GPU branch efficiency than `if / else if` chains).
   - **ADT compaction**:
     - Payload-free enums lowered to bare `u32` (instead of `struct { tag: u32 }`).
     - Compact / bit-packed cell states to slash GPU memory bandwidth.
@@ -156,21 +161,15 @@
 
 ### Tier 4: Multi-Kernel Solvers, Audio & AI
 
-#### [ ] #14 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
+#### [ ] #15 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
 - **New `purwgsl` capabilities:**
   - **Multi-kernel compilation from a single PureScript module** (e.g. `--kernels splat,advect,divergence,jacobi,project`) sharing structs, uniforms, and helpers in one `.wgsl` without duplication.
   - Bilinear grid advection + declarative multi-pass graph orchestration from `*.layout.js`.
 - **Demo highlights:** interactive colorful viscous smoke & dye simulation written 100% in PureScript.
 
-#### [ ] #15 · GPU Audio Synthesizer & Live FFT Spectrogram
-- **New `purwgsl` capabilities:**
-  - **Bit-level WGSL intrinsics** (`reverseBits`, `countTrailingZeros`, `firstLeadingBit`, `countOneBits`) for GPU **Radix-2 FFT**.
-  - **Typed async GPU -> CPU readback** helpers generated in `*.layout.js` (`readItems` / staging buffer + `mapAsync`) to feed WebAudio blocks.
-- **Demo highlights:** additive/granular synth (thousands of partials defined by an oscillator/filter ADT) computed on GPU + live FFT spectrogram.
-
-#### [ ] #16 · Neural Cellular Automata (NCA)
+#### [ ] #16 · Neural Cellular Automata & GPU Audio FFT
 - **New `purwgsl` capabilities:**
   - **WGSL `enable f16;` extension** (half-precision math for AI workloads) with automatic `f32` fallback when the adapter lacks `shader-f16`.
-  - **Parallel workgroup reductions** (reusable max/sum reductions for numerically stable `softmax` and `layerNorm`).
+  - **Parallel workgroup reductions** (reusable max/sum reductions for numerically stable `softmax` and `layerNorm`), **bit-level FFT intrinsics** (`reverseBits`, `countTrailingZeros`, `firstLeadingBit`, `countOneBits`), and typed async GPU -> CPU readback.
   - **Static kernel fusion** (Sobel perception + per-cell MLP layers with zero intermediate buffers).
 - **Demo highlights:** a living neural organism that grows and **self-regenerates** the PureScript / `purwgsl` emblem even after you cut chunks out with your mouse or finger.

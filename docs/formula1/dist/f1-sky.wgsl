@@ -43,12 +43,16 @@ fn toneMap(x: vec3<f32>) -> vec3<f32> {
 }
 
 fn sunDirForTime(v: TimeOfDay) -> vec3<f32> {
-  if (v.tag == 0u) {
-    return purwgsl_normalize3(vec3<f32>(0.45, 0.62, -0.64));
-  } else if (v.tag == 1u) {
-    return purwgsl_normalize3(vec3<f32>(0.25, 0.16, -0.95));
-  } else {
-    return purwgsl_normalize3(vec3<f32>(-0.22, 0.48, -0.85));
+  switch (v.tag) {
+    case 0u: {
+      return purwgsl_normalize3(vec3<f32>(0.45, 0.62, -0.64));
+    }
+    case 1u: {
+      return purwgsl_normalize3(vec3<f32>(0.25, 0.16, -0.95));
+    }
+    default: {
+      return purwgsl_normalize3(vec3<f32>(-0.22, 0.48, -0.85));
+    }
   }
 }
 
@@ -58,12 +62,16 @@ fn skyColorForDir(tod: TimeOfDay, time: f32, rd: vec3<f32>) -> vec3<f32> {
   let t: f32 = clamp(upY, 0.0, 1.0);
   let cloudWave: f32 = 0.5 + ((0.5 * sin(((rd.x * 4.5) / (upY + 0.22)) + (time * 0.06))) * cos(((rd.z * 3.8) / (upY + 0.22)) - (time * 0.04)));
   let cloudFade: f32 = smoothstep(0.05, 0.28, upY);
-  if (tod.tag == 0u) {
-    return mix(mix(vec3<f32>(0.32, 0.54, 0.78), vec3<f32>(0.04, 0.15, 0.42), pow(t, 0.55)), vec3<f32>(0.92, 0.96, 1.0), (smoothstep(0.62, 0.94, cloudWave) * cloudFade) * 0.35) + (vec3<f32>(1.0, 0.95, 0.82) * ((pow(sDot, 18.0) * 0.35) + (pow(sDot, 420.0) * 4.0)));
-  } else if (tod.tag == 1u) {
-    return (mix(vec3<f32>(0.95, 0.3, 0.09), vec3<f32>(0.04, 0.05, 0.18), pow(t, 0.46)) + (vec3<f32>(1.25, 0.55, 0.18) * (pow(1.0 - t, 6.0) * 0.65))) + (vec3<f32>(1.0, 0.76, 0.36) * ((pow(sDot, 20.0) * 0.85) + (pow(sDot, 460.0) * 6.0)));
-  } else {
-    return (mix(vec3<f32>(0.025, 0.055, 0.115), vec3<f32>(0.004, 0.008, 0.024), pow(t, 0.55)) + (vec3<f32>(0.14, 0.38, 0.62) * (pow(1.0 - t, 8.0) * 0.35))) + (vec3<f32>(0.82, 0.92, 1.0) * ((pow(sDot, 36.0) * 0.25) + (pow(sDot, 540.0) * 3.2)));
+  switch (tod.tag) {
+    case 0u: {
+      return mix(mix(vec3<f32>(0.32, 0.54, 0.78), vec3<f32>(0.04, 0.15, 0.42), pow(t, 0.55)), vec3<f32>(0.92, 0.96, 1.0), (smoothstep(0.62, 0.94, cloudWave) * cloudFade) * 0.35) + (vec3<f32>(1.0, 0.95, 0.82) * ((pow(sDot, 18.0) * 0.35) + (pow(sDot, 420.0) * 4.0)));
+    }
+    case 1u: {
+      return (mix(vec3<f32>(0.95, 0.3, 0.09), vec3<f32>(0.04, 0.05, 0.18), pow(t, 0.46)) + (vec3<f32>(1.25, 0.55, 0.18) * (pow(1.0 - t, 6.0) * 0.65))) + (vec3<f32>(1.0, 0.76, 0.36) * ((pow(sDot, 20.0) * 0.85) + (pow(sDot, 460.0) * 6.0)));
+    }
+    default: {
+      return (mix(vec3<f32>(0.025, 0.055, 0.115), vec3<f32>(0.004, 0.008, 0.024), pow(t, 0.55)) + (vec3<f32>(0.14, 0.38, 0.62) * (pow(1.0 - t, 8.0) * 0.35))) + (vec3<f32>(0.82, 0.92, 1.0) * ((pow(sDot, 36.0) * 0.25) + (pow(sDot, 540.0) * 3.2)));
+    }
   }
 }
 

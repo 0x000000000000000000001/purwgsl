@@ -199,12 +199,16 @@ fn driverHash(x: f32) -> f32 {
 
 fn stepRacer(params: SimParams, idx: i32) -> Racer {
   var modeCfg: Rec_paceScale_aggr_limitSpd;
-  if (params.mode.tag == 0u) {
-    modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c0_0, 1.0, 96.0);
-  } else if (params.mode.tag == 1u) {
-    modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c1_0 * 0.56, 0.45, 58.0);
-  } else {
-    modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c2_0 * 1.12, 1.65, 102.0);
+  switch (params.mode.tag) {
+    case 0u: {
+      modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c0_0, 1.0, 96.0);
+    }
+    case 1u: {
+      modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c1_0 * 0.56, 0.45, 58.0);
+    }
+    default: {
+      modeCfg = Rec_paceScale_aggr_limitSpd(params.mode.c2_0 * 1.12, 1.65, 102.0);
+    }
   }
   let me: Racer = buf_in[u32(idx)];
   let traffic: Rec_draft_steerAvoid_brakeAvoid_pushLat = scanTraffic(idx, me.s, me.lat, me.speed);

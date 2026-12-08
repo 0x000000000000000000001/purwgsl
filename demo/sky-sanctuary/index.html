@@ -273,13 +273,14 @@
         </div>
       </div>
 
+      <button id="btn-sound" class="btn gold">🔊 Sound: ON</button>
       <button id="btn-release" class="btn gold">✨ Lift Lights</button>
       <button id="btn-zen" class="btn">🌿 Zen (H)</button>
       <button id="btn-verify" class="btn">✓ Verify CPU ≡ GPU</button>
       <button id="btn-inspect" class="btn">{ } Inspect PS ↔ WGSL</button>
     </div>
 
-    <div class="card hint">Drag to orbit · Scroll to zoom · Space to lift lights · H for Zen</div>
+    <div class="card hint">Drag to orbit · Scroll to zoom · Space to lift lights · M sound · H Zen</div>
   </div>
 
   <div id="toast" class="toast"></div>
@@ -446,6 +447,7 @@
 
     function liftLights() {
       state.releasePulse = 1.0;
+      if (sanctuaryAudio) sanctuaryAudio.playLiftChime();
     }
 
     // Orbit / Zoom / Tap interactions
@@ -483,7 +485,455 @@
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.code === 'Space') { e.preventDefault(); liftLights(); }
       else if (e.key.toLowerCase() === 'h') { document.body.classList.toggle('zen'); }
+      else if (e.key.toLowerCase() === 'm') { toggleSound(); }
     });
+
+    // -------------------------------------------------------------------------
+    // Peaceful Procedural Soundscape (Felt Piano + Warm Sky Pad + Morning Birds)
+    // Default ON: starts immediately if autoplay is permitted, or unlocks gently
+    // on the very first tap, click, drag, or key press.
+    // -------------------------------------------------------------------------
+    const btnSound = document.getElementById('btn-sound');
+
+    function createSanctuaryAudio() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      let ctx = null;
+      let masterGain = null;
+      let reverbNode = null;
+      let dryBus = null;
+      let wetBus = null;
+      let breezeGain = null;
+      let padFilter = null;
+      let padOscs = [];
+      let enabled = true;
+      let started = false;
+      let chordIdx = 0;
+      let lastMelIdx = 3;
+      let melodyTimer = null;
+      let chordTimer = null;
+      let birdTimer = null;
+
+      // Warm Joe Hisaishi / Studio Ghibli F major 9 -> Dm9 -> Bbmaj7#11 -> C6/9
+      const chords = [
+        [174.61, 261.63, 392.00, 440.00], // Fmaj9
+        [146.83, 220.00, 329.63, 349.23], // Dm9
+        [116.54, 174.61, 220.00, 293.66], // Bbmaj7
+        [130.81, 196.00, 220.00, 293.66], // C6/9
+      ];
+      // F major pentatonic / Lydian sweet spot for felt piano
+      const scale = [349.23, 392.00, 440.00, 523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 1046.50];
+
+      function buildImpulse(ac, seconds = 4.2, decay = 2.6) {
+        const len = Math.floor(ac.sampleRate * seconds);
+        const buf = ac.createBuffer(2, len, ac.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = buf.getChannelData(ch);
+          let lp = 0;
+          for (let i = 0; i < len; i++) {
+            const env = Math.pow(1 - i / len, decay);
+            const white = (Math.random() * 2 - 1);
+            // Warm gentle low-pass smoothing inside the impulse tail
+            lp = lp * 0.72 + white * 0.28;
+            data[i] = lp * env;
+          }
+        }
+        return buf;
+      }
+
+      function buildPinkBreeze(ac, seconds = 6.0) {
+        const len = Math.floor(ac.sampleRate * seconds);
+        const buf = ac.createBuffer(2, len, ac.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = buf.getChannelData(ch);
+          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+          for (let i = 0; i < len; i++) {
+            const w = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + w * 0.0555179;
+            b1 = 0.99332 * b1 + w * 0.0750759;
+            b2 = 0.96900 * b2 + w * 0.1538520;
+            b3 = 0.86650 * b3 + w * 0.3104856;
+            b4 = 0.55000 * b4 + w * 0.5329522;
+            b5 = -0.7616 * b5 - w * 0.0168980;
+            const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.04;
+            b6 = w * 0.115926;
+            // Smooth fade at ends for seamless loop
+            const edge = Math.min(i / 4000, (len - 1 - i) / 4000, 1);
+            data[i] = pink * edge;
+          }
+        }
+        return buf;
+      }
+
+      function initGraph() {
+        if (ctx) return;
+        ctx = new AudioCtx();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.0001;
+        masterGain.connect(ctx.destination);
+
+        dryBus = ctx.createGain();
+        dryBus.gain.value = 0.62;
+        dryBus.connect(masterGain);
+
+        reverbNode = ctx.createConvolver();
+        reverbNode.buffer = buildImpulse(ctx, 4.2, 2.5);
+        wetBus = ctx.createGain();
+        wetBus.gain.value = 0.56;
+        reverbNode.connect(wetBus);
+        wetBus.connect(masterGain);
+
+        // 1. Soft breathing morning sky breeze
+        const breezeSrc = ctx.createBufferSource();
+        breezeSrc.buffer = buildPinkBreeze(ctx, 6.0);
+        breezeSrc.loop = true;
+        const breezeFilt = ctx.createBiquadFilter();
+        breezeFilt.type = 'bandpass';
+        breezeFilt.frequency.value = 340;
+        breezeFilt.Q.value = 1.25;
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 0.075;
+        const lfoGain = ctx.createGain();
+        lfoGain.gain.value = 95;
+        lfo.connect(lfoGain);
+        lfoGain.connect(breezeFilt.frequency);
+        lfo.start();
+        breezeGain = ctx.createGain();
+        breezeGain.gain.value = 0.045;
+        breezeSrc.connect(breezeFilt);
+        breezeFilt.connect(breezeGain);
+        breezeGain.connect(dryBus);
+        breezeGain.connect(reverbNode);
+        breezeSrc.start();
+
+        // 2. Warm floating cloud string pad (4 gentle detuned voices)
+        padFilter = ctx.createBiquadFilter();
+        padFilter.type = 'lowpass';
+        padFilter.frequency.value = 560;
+        padFilter.Q.value = 0.5;
+        const padGain = ctx.createGain();
+        padGain.gain.value = 0.075;
+        padFilter.connect(padGain);
+        padGain.connect(dryBus);
+        padGain.connect(reverbNode);
+
+        const initChord = chords[0];
+        for (let i = 0; i < 4; i++) {
+          const oscA = ctx.createOscillator();
+          const oscB = ctx.createOscillator();
+          oscA.type = 'sine';
+          oscB.type = 'triangle';
+          oscA.frequency.value = initChord[i];
+          oscB.frequency.value = initChord[i] * 1.0022;
+          const gA = ctx.createGain(); gA.gain.value = 0.28;
+          const gB = ctx.createGain(); gB.gain.value = 0.09;
+          oscA.connect(gA); gA.connect(padFilter);
+          oscB.connect(gB); gB.connect(padFilter);
+          oscA.start(); oscB.start();
+          padOscs.push({ oscA, oscB });
+        }
+      }
+
+      function playFeltNote(freq, vel = 0.11, dur = 3.6, delay = 0) {
+        if (!ctx || !enabled || ctx.state !== 'running') return;
+        const t = ctx.currentTime + delay;
+
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(1450, t);
+        filt.frequency.exponentialRampToValueAtTime(360, t + dur * 0.72);
+
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(vel, t + 0.018);
+        env.gain.exponentialRampToValueAtTime(vel * 0.34, t + 0.45);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+        const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        if (pan) pan.pan.value = (Math.random() - 0.5) * 0.36;
+
+        // Warm acoustic felt-piano harmonics
+        const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.setValueAtTime(freq, t);
+        const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.setValueAtTime(freq * 2.0, t);
+        const o3 = ctx.createOscillator(); o3.type = 'sine'; o3.frequency.setValueAtTime(freq * 3.0, t);
+        const g1 = ctx.createGain(); g1.gain.value = 0.80;
+        const g2 = ctx.createGain(); g2.gain.setValueAtTime(0.18, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 1.1);
+        const g3 = ctx.createGain(); g3.gain.setValueAtTime(0.045, t); g3.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+
+        o1.connect(g1); g1.connect(filt);
+        o2.connect(g2); g2.connect(filt);
+        o3.connect(g3); g3.connect(filt);
+        filt.connect(env);
+        if (pan) {
+          env.connect(pan);
+          pan.connect(dryBus);
+          pan.connect(reverbNode);
+        } else {
+          env.connect(dryBus);
+          env.connect(reverbNode);
+        }
+        o1.start(t); o2.start(t); o3.start(t);
+        o1.stop(t + dur + 0.08); o2.stop(t + dur + 0.08); o3.stop(t + dur + 0.08);
+      }
+
+      // 1. Lyrical morning garden blackbird / flute-like songbird
+      function playGardenSongbird() {
+        if (!ctx || !enabled || ctx.state !== 'running') return;
+        const t0 = ctx.currentTime + 0.05;
+        const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        if (pan) {
+          pan.pan.value = (Math.random() * 2 - 1) * 0.78;
+          pan.connect(reverbNode);
+          const d = ctx.createGain(); d.gain.value = 0.32;
+          pan.connect(d); d.connect(dryBus);
+        }
+        const out = pan || reverbNode;
+        const base = 1850 + Math.random() * 520;
+        const notes = 2 + Math.floor(Math.random() * 3);
+        let cur = t0;
+        for (let n = 0; n < notes; n++) {
+          const dur = 0.14 + Math.random() * 0.14;
+          const fStart = base * (0.92 + Math.random() * 0.24);
+          const fPeak = fStart * (1.10 + Math.random() * 0.22);
+          const fEnd = fStart * (0.95 + Math.random() * 0.14);
+
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(fStart, cur);
+          osc.frequency.exponentialRampToValueAtTime(fPeak, cur + dur * 0.45);
+          osc.frequency.exponentialRampToValueAtTime(fEnd, cur + dur);
+
+          const g = ctx.createGain();
+          const peak = 0.020 + Math.random() * 0.012;
+          g.gain.setValueAtTime(0.0001, cur);
+          g.gain.linearRampToValueAtTime(peak, cur + 0.028);
+          g.gain.exponentialRampToValueAtTime(0.0001, cur + dur);
+
+          osc.connect(g); g.connect(out);
+          osc.start(cur); osc.stop(cur + dur + 0.04);
+          cur += dur + 0.06 + Math.random() * 0.09;
+        }
+      }
+
+      // 2. Soft shimmering robin / woodland warbler trill
+      function playMorningRobin() {
+        if (!ctx || !enabled || ctx.state !== 'running') return;
+        const t0 = ctx.currentTime + 0.05;
+        const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        if (pan) {
+          pan.pan.value = (Math.random() * 2 - 1) * 0.82;
+          pan.connect(reverbNode);
+          const d = ctx.createGain(); d.gain.value = 0.26;
+          pan.connect(d); d.connect(dryBus);
+        }
+        const out = pan || reverbNode;
+        const f0 = 2650 + Math.random() * 650;
+        for (let k = 0; k < 2; k++) {
+          const cur = t0 + k * 0.22;
+          const dur = 0.16;
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f0 * (k === 0 ? 1.0 : 0.88), cur);
+          osc.frequency.exponentialRampToValueAtTime(f0 * (k === 0 ? 1.18 : 0.78), cur + dur);
+
+          // Gentle natural trill vibrato
+          const vib = ctx.createOscillator();
+          vib.frequency.value = 26;
+          const vibG = ctx.createGain();
+          vibG.gain.value = 32;
+          vib.connect(vibG); vibG.connect(osc.frequency);
+          vib.start(cur); vib.stop(cur + dur + 0.02);
+
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, cur);
+          g.gain.linearRampToValueAtTime(0.015, cur + 0.022);
+          g.gain.exponentialRampToValueAtTime(0.0001, cur + dur);
+
+          osc.connect(g); g.connect(out);
+          osc.start(cur); osc.stop(cur + dur + 0.03);
+        }
+      }
+
+      // 3. Peaceful distant morning dove coo ("coo... COOO... coo")
+      function playDistantDove() {
+        if (!ctx || !enabled || ctx.state !== 'running') return;
+        const t0 = ctx.currentTime + 0.08;
+        const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+        if (pan) {
+          pan.pan.value = (Math.random() * 2 - 1) * 0.7;
+          pan.connect(reverbNode);
+          const d = ctx.createGain(); d.gain.value = 0.25;
+          pan.connect(d); d.connect(dryBus);
+        }
+        const out = pan || reverbNode;
+        const phrases = [
+          { off: 0.00, dur: 0.26, fA: 465, fB: 535, fC: 485, amp: 0.019 },
+          { off: 0.34, dur: 0.44, fA: 515, fB: 575, fC: 465, amp: 0.025 },
+          { off: 0.88, dur: 0.30, fA: 470, fB: 490, fC: 445, amp: 0.017 },
+        ];
+        for (const p of phrases) {
+          const cur = t0 + p.off;
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(p.fA, cur);
+          osc.frequency.exponentialRampToValueAtTime(p.fB, cur + p.dur * 0.38);
+          osc.frequency.exponentialRampToValueAtTime(p.fC, cur + p.dur);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, cur);
+          g.gain.linearRampToValueAtTime(p.amp, cur + 0.06);
+          g.gain.exponentialRampToValueAtTime(0.0001, cur + p.dur);
+          osc.connect(g); g.connect(out);
+          osc.start(cur); osc.stop(cur + p.dur + 0.05);
+        }
+      }
+
+      function advanceChord() {
+        if (!ctx || !started) return;
+        chordIdx = (chordIdx + 1) % chords.length;
+        const next = chords[chordIdx];
+        const t = ctx.currentTime;
+        const bright = state.moodName === 'StarlitHeaven' ? 380 : state.moodName === 'GoldenGrace' ? 520 : 610;
+        padFilter.frequency.setTargetAtTime(bright, t, 1.8);
+        for (let i = 0; i < padOscs.length; i++) {
+          padOscs[i].oscA.frequency.setTargetAtTime(next[i], t, 1.4);
+          padOscs[i].oscB.frequency.setTargetAtTime(next[i] * 1.0022, t, 1.4);
+        }
+        // Soft bass root bloom on the felt piano when the chord turns
+        playFeltNote(next[0] * 2.0, 0.065, 4.4, 0.05);
+        chordTimer = setTimeout(advanceChord, 10500);
+      }
+
+      function scheduleMelody() {
+        if (!started) return;
+        if (ctx && enabled && ctx.state === 'running') {
+          // Gentle stepwise lyrical motion (never erratic jumps)
+          const step = [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)];
+          lastMelIdx = Math.max(0, Math.min(scale.length - 1, lastMelIdx + step));
+          const freq = scale[lastMelIdx];
+          playFeltNote(freq, 0.085 + Math.random() * 0.03, 3.8);
+          // Occasional soft warm harmony third or fifth
+          if (Math.random() < 0.34) {
+            const harmIdx = Math.max(0, lastMelIdx - 2);
+            playFeltNote(scale[harmIdx], 0.048, 4.2, 0.14);
+          }
+        }
+        melodyTimer = setTimeout(scheduleMelody, 1850 + Math.random() * 2100);
+      }
+
+      function scheduleBirds() {
+        if (!started) return;
+        if (ctx && enabled && ctx.state === 'running') {
+          if (state.moodName === 'StarlitHeaven') {
+            // Peaceful distant dove or gentle starlight chime at night
+            if (Math.random() < 0.45) playDistantDove();
+            else playFeltNote(scale[6 + Math.floor(Math.random() * 4)] * 2.0, 0.032, 4.6);
+          } else {
+            const r = Math.random();
+            if (r < 0.44) playGardenSongbird();
+            else if (r < 0.76) playMorningRobin();
+            else playDistantDove();
+          }
+        }
+        const gap = state.moodName === 'StarlitHeaven'
+          ? 6500 + Math.random() * 5500
+          : 3200 + Math.random() * 4600;
+        birdTimer = setTimeout(scheduleBirds, gap);
+      }
+
+      function syncSoundButton() {
+        if (!enabled) {
+          btnSound.className = 'btn';
+          btnSound.textContent = '🔇 Sound: OFF';
+        } else if (ctx && ctx.state === 'running') {
+          btnSound.className = 'btn gold';
+          btnSound.textContent = '🔊 Sound: ON';
+        } else {
+          btnSound.className = 'btn gold';
+          btnSound.textContent = '🔊 Tap for Music';
+        }
+      }
+
+      function beginLoops() {
+        if (started) return;
+        started = true;
+        // Welcome gentle arpeggio + morning songbird right as audio fades in
+        playFeltNote(349.23, 0.08, 4.2, 0.15);
+        playFeltNote(523.25, 0.075, 4.2, 0.55);
+        playFeltNote(659.25, 0.085, 4.4, 0.98);
+        setTimeout(() => playGardenSongbird(), 1400);
+        chordTimer = setTimeout(advanceChord, 9500);
+        melodyTimer = setTimeout(scheduleMelody, 2600);
+        birdTimer = setTimeout(scheduleBirds, 4200);
+      }
+
+      async function tryUnlock() {
+        if (!enabled) return;
+        initGraph();
+        try {
+          if (ctx.state === 'suspended') await ctx.resume();
+        } catch (_) {}
+        if (ctx.state === 'running') {
+          masterGain.gain.setTargetAtTime(0.85, ctx.currentTime, 0.9);
+          beginLoops();
+        }
+        syncSoundButton();
+      }
+
+      function setBreeze(b) {
+        if (ctx && breezeGain && enabled && ctx.state === 'running') {
+          breezeGain.gain.setTargetAtTime(0.025 + b * 0.055, ctx.currentTime, 0.8);
+        }
+      }
+
+      function playLiftChime() {
+        if (!enabled) return;
+        if (!ctx || ctx.state !== 'running') {
+          tryUnlock();
+          return;
+        }
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((f, idx) => playFeltNote(f, 0.068 - idx * 0.008, 3.8, idx * 0.115));
+      }
+
+      async function toggle() {
+        enabled = !enabled;
+        if (enabled) {
+          await tryUnlock();
+        } else if (ctx && masterGain) {
+          masterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.25);
+        }
+        syncSoundButton();
+      }
+
+      return { tryUnlock, toggle, setBreeze, playLiftChime, syncSoundButton };
+    }
+
+    const sanctuaryAudio = createSanctuaryAudio();
+    function toggleSound() {
+      if (sanctuaryAudio) sanctuaryAudio.toggle();
+    }
+    btnSound.onclick = (e) => { e.stopPropagation(); toggleSound(); };
+
+    // Attempt immediate autoplay on load (works when navigated from the mosaic hub);
+    // otherwise unlock smoothly on the very first user gesture anywhere on the page.
+    if (sanctuaryAudio) {
+      sanctuaryAudio.tryUnlock();
+      let unlocked = false;
+      const unlockOnce = async () => {
+        if (unlocked) return;
+        await sanctuaryAudio.tryUnlock();
+        if (btnSound.textContent === '🔊 Sound: ON') {
+          unlocked = true;
+          window.removeEventListener('pointerdown', unlockOnce);
+          window.removeEventListener('keydown', unlockOnce);
+          window.removeEventListener('touchstart', unlockOnce);
+        }
+      };
+      window.addEventListener('pointerdown', unlockOnce, { passive: true });
+      window.addEventListener('keydown', unlockOnce, { passive: true });
+      window.addEventListener('touchstart', unlockOnce, { passive: true });
+    }
 
     // -------------------------------------------------------------------------
     // Fetch All 5 Compiled WGSL Shaders + PureScript Source
@@ -1071,7 +1521,10 @@
       });
     }
     bindSeg('seg-mood', 'mood', (v) => { state.moodName = v; });
-    bindSeg('seg-breeze', 'breeze', (v) => { state.breeze = parseFloat(v); });
+    bindSeg('seg-breeze', 'breeze', (v) => {
+      state.breeze = parseFloat(v);
+      if (sanctuaryAudio) sanctuaryAudio.setBreeze(state.breeze);
+    });
     bindSeg('seg-scale', 'scale', (v) => { state.renderScale = parseFloat(v); resizeCanvases(); });
 
     const drawer = document.getElementById('drawer');

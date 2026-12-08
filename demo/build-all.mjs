@@ -37,6 +37,7 @@ const demos = [
       'f1-scenery.wgsl', 'f1-scenery.layout.js',
       'f1-sky.wgsl', 'f1-sky.layout.js',
       'formula1.cpu.js', 'Formula1.purs', 'mesh.js',
+      'f1-pack.bin', 'f1-atlas.jpg', 'CREDITS.txt',
     ],
   },
   {

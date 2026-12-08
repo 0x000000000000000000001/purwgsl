@@ -1,0 +1,16 @@
+Formula 1 Grand Prix 3D Assets Credits (All CC0 1.0 Universal Public Domain)
+==========================================================================
+
+The photogrammetry 3D props and PBR diffuse textures baked into
+`f1-pack.bin` and `f1-atlas.jpg` are sourced from Poly Haven
+(https://polyhaven.com/) under the CC0 1.0 Universal Public Domain license:
+
+- Asphalt Track (`asphalt_track`): https://polyhaven.com/a/asphalt_track
+- Gravel Stones (`gravel_stones`): https://polyhaven.com/a/gravel_stones
+- Leafy Grass (`leafy_grass`): https://polyhaven.com/a/leafy_grass
+- Concrete Road Barrier (`concrete_road_barrier`): https://polyhaven.com/a/concrete_road_barrier
+- Corrugated Iron (`corrugated_iron`): https://polyhaven.com/a/corrugated_iron
+- Old Tyre (`old_tyre`): https://polyhaven.com/a/old_tyre
+- Island Tree 02 (`island_tree_02`): https://polyhaven.com/a/island_tree_02
+
+Sculpted 2026 Formula 1 aero chassis and circuit architecture baked by `tools/bake_f1_assets.py`.

@@ -1176,6 +1176,8 @@ fn run_render_instanced(
     rgba_out_path: &str,
     sky_wgsl_path: Option<&str>,
     track_spec: Option<(&str, &str, &str, u64, &str)>,
+    atlas_spec: Option<(&str, u32, u32)>,
+    scenery_spec: Option<(&str, u64, &str, &str)>,
 ) -> Result<(), String> {
     let source = validate_wgsl(wgsl_path)?;
     let sky_source = match sky_wgsl_path {
@@ -1191,6 +1193,36 @@ fn run_render_instanced(
             Some((src, vb, ib, t_stride, attrs))
         }
         None => None,
+    };
+    let atlas_loaded = match atlas_spec {
+        Some((p, aw, ah)) if p != "-" && aw > 0 && ah > 0 => {
+            let bytes = fs::read(p).map_err(|e| format!("Failed to read atlas {p}: {e}"))?;
+            if bytes.len() != (aw as usize) * (ah as usize) * 4 {
+                return Err(format!("Atlas size {} != {}x{}x4", bytes.len(), aw, ah));
+            }
+            Some((bytes, aw, ah))
+        }
+        _ => None,
+    };
+    let scenery_loaded = match scenery_spec {
+        Some((s_wgsl, s_stride, s_attrs, draws_str)) if s_wgsl != "-" => {
+            let src = validate_wgsl(s_wgsl)?;
+            let attrs = parse_attr_spec(s_attrs)?;
+            let mut draws = Vec::new();
+            for item in draws_str.split(';').filter(|s| !s.is_empty()) {
+                let parts: Vec<&str> = item.split(':').collect();
+                if parts.len() != 4 {
+                    return Err(format!("Bad scenery draw spec '{item}' (expected vb:ib:first:count)"));
+                }
+                let vb = fs::read(parts[0]).map_err(|e| format!("Failed to read {}: {e}", parts[0]))?;
+                let ib = fs::read(parts[1]).map_err(|e| format!("Failed to read {}: {e}", parts[1]))?;
+                let first: u32 = parts[2].parse().map_err(|e| format!("Bad first_inst: {e}"))?;
+                let count: u32 = parts[3].parse().map_err(|e| format!("Bad inst_count: {e}"))?;
+                draws.push((vb, ib, first, count));
+            }
+            Some((src, s_stride, attrs, draws))
+        }
+        _ => None,
     };
 
     if width == 0 || height == 0 {
@@ -1441,12 +1473,149 @@ fn run_render_instanced(
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() }],
             })
         });
+        let atlas_gpu = atlas_loaded.as_ref().map(|(bytes, aw, ah)| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("inst-atlas-2d"),
+                size: wgpu::Extent3d { width: *aw, height: *ah, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(*aw * 4),
+                    rows_per_image: Some(*ah),
+                },
+                wgpu::Extent3d { width: *aw, height: *ah, depth_or_array_layers: 1 },
+            );
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            let smp = device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("inst-atlas-smp"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            });
+            (tex, view, smp)
+        });
+
+        let scenery_gpu = scenery_loaded.as_ref().map(|(src, s_stride, s_attrs, draws)| {
+            let sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("purwgsl-scenery"),
+                source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
+            });
+            let sp = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("purwgsl-scenery-pipeline"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &sm,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: *s_stride,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: s_attrs,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &sm,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+            let gpu_draws: Vec<(wgpu::Buffer, wgpu::Buffer, u32, u32, u32)> = draws
+                .iter()
+                .map(|(vb, ib, first, count)| {
+                    let gvb = device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("scenery-vb"),
+                        size: vb.len() as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    queue.write_buffer(&gvb, 0, vb);
+                    let gib = device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("scenery-ib"),
+                        size: ib.len() as u64,
+                        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    queue.write_buffer(&gib, 0, ib);
+                    (gvb, gib, (ib.len() / 4) as u32, *first, *count)
+                })
+                .collect();
+            (sp, gpu_draws)
+        });
+
         let track_bg = track_gpu.as_ref().zip(pbuf.as_ref()).map(|((tp, _, _, _), pb)| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("bg-track"),
-                layout: &tp.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() }],
-            })
+            if let Some((_, ref aview, ref asmp)) = atlas_gpu {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-track-tex"),
+                    layout: &tp.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(aview) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(asmp) },
+                    ],
+                })
+            } else {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-track"),
+                    layout: &tp.get_bind_group_layout(0),
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() }],
+                })
+            }
+        });
+        let scenery_bg = scenery_gpu.as_ref().zip(pbuf.as_ref()).map(|((sp, _), pb)| {
+            if let Some((_, ref aview, ref asmp)) = atlas_gpu {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-scenery-tex"),
+                    layout: &sp.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(aview) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(asmp) },
+                    ],
+                })
+            } else {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bg-scenery"),
+                    layout: &sp.get_bind_group_layout(0),
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() }],
+                })
+            }
         });
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -1524,6 +1693,17 @@ fn run_render_instanced(
                 pass.set_vertex_buffer(0, tvb.slice(..));
                 pass.set_index_buffer(tib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..t_idx_count, 0, 0..1);
+            }
+            if let Some((ref sp, ref draws)) = scenery_gpu {
+                pass.set_pipeline(sp);
+                if let Some(ref scbg) = scenery_bg {
+                    pass.set_bind_group(0, scbg, &[]);
+                }
+                for (gvb, gib, idx_c, first_i, cnt_i) in draws {
+                    pass.set_vertex_buffer(0, gvb.slice(..));
+                    pass.set_index_buffer(gib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*idx_c, 0, *first_i..(*first_i + *cnt_i));
+                }
             }
             pass.set_pipeline(&pipeline);
             if let Some(ref bg) = main_bg {
@@ -2278,9 +2458,23 @@ fn main() {
                 } else {
                     None
                 };
+                let atlas_spec = if args.len() >= 22 {
+                    let aw: u32 = args[20].parse().unwrap_or(0);
+                    let ah: u32 = args[21].parse().unwrap_or(0);
+                    Some((args[19].as_str(), aw, ah))
+                } else {
+                    None
+                };
+                let scenery_spec = if args.len() >= 26 {
+                    let ss: u64 = args[23].parse().unwrap_or(0);
+                    Some((args[22].as_str(), ss, args[24].as_str(), args[25].as_str()))
+                } else {
+                    None
+                };
                 run_render_instanced(
                     &args[2], width, height, &args[5], &args[6], inst_count,
                     &args[8], &args[9], stride, &args[11], &args[12], sky_path, track_spec,
+                    atlas_spec, scenery_spec,
                 )
             }
         }

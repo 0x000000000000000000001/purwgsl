@@ -50,7 +50,8 @@ export const LAYOUT = {
       { name: "normal", psName: "normal", type: "vec3<f32>", offset: 32, size: 12, align: 16 },
       { name: "s", psName: "s", type: "f32", offset: 44, size: 4, align: 4 },
       { name: "lat", psName: "lat", type: "f32", offset: 48, size: 4, align: 4 },
-      { name: "kind", psName: "kind", type: "i32", offset: 52, size: 4, align: 4 }
+      { name: "curv", psName: "curv", type: "f32", offset: 52, size: 4, align: 4 },
+      { name: "kind", psName: "kind", type: "i32", offset: 56, size: 4, align: 4 }
     ]
   },
   Rec_pos_fwd_right_up_arcLen_curvature: {
@@ -79,9 +80,9 @@ export const SHADER = {
   instanced: false,
   instanceStruct: null,
   instanceBinding: null,
-  textureBinding: null,
-  textureDimension: null,
-  samplerBinding: null
+  textureBinding: 1,
+  textureDimension: "2d",
+  samplerBinding: 2
 };
 
 export const VERTEX_LAYOUT = {
@@ -211,7 +212,8 @@ export function packTrackVaryings(val, view, base = 0) {
   { const _v = readVec3(val.normal); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
   view.setFloat32(base + 44, val.s, true);
   view.setFloat32(base + 48, val.lat, true);
-  view.setInt32(base + 52, val.kind, true);
+  view.setFloat32(base + 52, val.curv, true);
+  view.setInt32(base + 56, val.kind, true);
 }
 export function unpackTrackVaryings(view, base = 0) {
   return {
@@ -220,7 +222,8 @@ export function unpackTrackVaryings(view, base = 0) {
     normal: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) },
     s: view.getFloat32(base + 44, true),
     lat: view.getFloat32(base + 48, true),
-    kind: view.getInt32(base + 52, true)
+    curv: view.getFloat32(base + 52, true),
+    kind: view.getInt32(base + 56, true)
   };
 }
 

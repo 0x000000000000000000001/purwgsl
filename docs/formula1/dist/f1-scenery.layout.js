@@ -29,26 +29,30 @@ export const LAYOUT = {
     ]
   },
   SceneryVertex: {
-    size: 32,
-    align: 16,
-    stride: 32,
-    addressSpace: "storage",
-    fields: [
-      { name: "pos", psName: "pos", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
-      { name: "normal", psName: "normal", type: "vec3<f32>", offset: 16, size: 12, align: 16 }
-    ]
-  },
-  SceneryVaryings: {
     size: 64,
     align: 16,
     stride: 64,
     addressSpace: "storage",
     fields: [
+      { name: "pos", psName: "pos", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
+      { name: "normal", psName: "normal", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
+      { name: "uv", psName: "uv", type: "vec2<f32>", offset: 32, size: 8, align: 8 },
+      { name: "tint", psName: "tint", type: "vec3<f32>", offset: 48, size: 12, align: 16 },
+      { name: "partId", psName: "partId", type: "i32", offset: 60, size: 4, align: 4 }
+    ]
+  },
+  SceneryVaryings: {
+    size: 80,
+    align: 16,
+    stride: 80,
+    addressSpace: "storage",
+    fields: [
       { name: "clipPos", psName: "clipPos", type: "vec4<f32>", offset: 0, size: 16, align: 16 },
       { name: "worldPos", psName: "worldPos", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
       { name: "normal", psName: "normal", type: "vec3<f32>", offset: 32, size: 12, align: 16 },
-      { name: "style", psName: "style", type: "i32", offset: 44, size: 4, align: 4 },
-      { name: "s", psName: "s", type: "f32", offset: 48, size: 4, align: 4 }
+      { name: "uv", psName: "uv", type: "vec2<f32>", offset: 48, size: 8, align: 8 },
+      { name: "tint", psName: "tint", type: "vec3<f32>", offset: 64, size: 12, align: 16 },
+      { name: "partId", psName: "partId", type: "i32", offset: 76, size: 4, align: 4 }
     ]
   },
   Rec_pos_fwd_right_up_arcLen_curvature: {
@@ -64,6 +68,16 @@ export const LAYOUT = {
       { name: "arcLen", psName: "arcLen", type: "f32", offset: 60, size: 4, align: 4 },
       { name: "curvature", psName: "curvature", type: "f32", offset: 64, size: 4, align: 4 }
     ]
+  },
+  Rec_wPos_wNorm: {
+    size: 32,
+    align: 16,
+    stride: 32,
+    addressSpace: "storage",
+    fields: [
+      { name: "wPos", psName: "wPos", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
+      { name: "wNorm", psName: "wNorm", type: "vec3<f32>", offset: 16, size: 12, align: 16 }
+    ]
   }
 };
 
@@ -77,22 +91,28 @@ export const SHADER = {
   instanced: true,
   instanceStruct: null,
   instanceBinding: null,
-  textureBinding: null,
-  textureDimension: null,
-  samplerBinding: null
+  textureBinding: 1,
+  textureDimension: "2d",
+  samplerBinding: 2
 };
 
 export const VERTEX_LAYOUT = {
-  arrayStride: 24,
+  arrayStride: 48,
   attributes: [
     { shaderLocation: 0, offset: 0, format: "float32x3", name: "pos" },
-    { shaderLocation: 1, offset: 12, format: "float32x3", name: "normal" }
+    { shaderLocation: 1, offset: 12, format: "float32x3", name: "normal" },
+    { shaderLocation: 2, offset: 24, format: "float32x2", name: "uv" },
+    { shaderLocation: 3, offset: 32, format: "float32x3", name: "tint" },
+    { shaderLocation: 4, offset: 44, format: "sint32", name: "partId" }
   ]
 };
 
 export function packVertexInput(val, view, base = 0) {
   { const _v = readVec3(val.pos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 12, _v[0], true); view.setFloat32(base + 12 + 4, _v[1], true); view.setFloat32(base + 12 + 8, _v[2], true); }
+  { const _v = readVec2(val.uv); view.setFloat32(base + 24, _v[0], true); view.setFloat32(base + 24 + 4, _v[1], true); }
+  { const _v = readVec3(val.tint); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
+  view.setInt32(base + 44, val.partId, true);
 }
 
 function readVec2(v) {
@@ -191,11 +211,17 @@ export function unpackRenderParams(view, base = 0) {
 export function packSceneryVertex(val, view, base = 0) {
   { const _v = readVec3(val.pos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
+  { const _v = readVec2(val.uv); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); }
+  { const _v = readVec3(val.tint); view.setFloat32(base + 48, _v[0], true); view.setFloat32(base + 48 + 4, _v[1], true); view.setFloat32(base + 48 + 8, _v[2], true); }
+  view.setInt32(base + 60, val.partId, true);
 }
 export function unpackSceneryVertex(view, base = 0) {
   return {
     pos: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true) },
-    normal: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) }
+    normal: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
+    uv: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true) },
+    tint: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true), value2: view.getFloat32(base + 48 + 8, true) },
+    partId: view.getInt32(base + 60, true)
   };
 }
 
@@ -203,16 +229,18 @@ export function packSceneryVaryings(val, view, base = 0) {
   { const _v = readVec4(val.clipPos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); view.setFloat32(base + 0 + 12, _v[3], true); }
   { const _v = readVec3(val.worldPos); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
-  view.setInt32(base + 44, val.style, true);
-  view.setFloat32(base + 48, val.s, true);
+  { const _v = readVec2(val.uv); view.setFloat32(base + 48, _v[0], true); view.setFloat32(base + 48 + 4, _v[1], true); }
+  { const _v = readVec3(val.tint); view.setFloat32(base + 64, _v[0], true); view.setFloat32(base + 64 + 4, _v[1], true); view.setFloat32(base + 64 + 8, _v[2], true); }
+  view.setInt32(base + 76, val.partId, true);
 }
 export function unpackSceneryVaryings(view, base = 0) {
   return {
     clipPos: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true), value3: view.getFloat32(base + 0 + 12, true) },
     worldPos: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
     normal: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) },
-    style: view.getInt32(base + 44, true),
-    s: view.getFloat32(base + 48, true)
+    uv: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true) },
+    tint: { value0: view.getFloat32(base + 64, true), value1: view.getFloat32(base + 64 + 4, true), value2: view.getFloat32(base + 64 + 8, true) },
+    partId: view.getInt32(base + 76, true)
   };
 }
 
@@ -232,6 +260,17 @@ export function unpackRec_pos_fwd_right_up_arcLen_curvature(view, base = 0) {
     up: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true), value2: view.getFloat32(base + 48 + 8, true) },
     arcLen: view.getFloat32(base + 60, true),
     curvature: view.getFloat32(base + 64, true)
+  };
+}
+
+export function packRec_wPos_wNorm(val, view, base = 0) {
+  { const _v = readVec3(val.wPos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
+  { const _v = readVec3(val.wNorm); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
+}
+export function unpackRec_wPos_wNorm(view, base = 0) {
+  return {
+    wPos: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true) },
+    wNorm: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) }
   };
 }
 

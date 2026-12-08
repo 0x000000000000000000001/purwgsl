@@ -125,6 +125,7 @@ const cpuEntry = `
 export * from './output/Formula1/index.js';
 export { Vec2, Vec3, Vec4, vec2, vec3, vec4 } from './output/Purwgsl.Vec/index.js';
 export { Mat3, Mat4, mat3, mat4 } from './output/Purwgsl.Mat/index.js';
+export { Texture2D, LinearRepeat, LinearClamp, sample2D } from './output/Purwgsl.Texture/index.js';
 `;
 await esbuild({
   stdin: {
@@ -141,4 +142,10 @@ await esbuild({
 
 fs.copyFileSync(path.join(demoDir, 'src/Formula1.purs'), path.join(distDir, 'Formula1.purs'));
 fs.copyFileSync(path.join(demoDir, 'mesh.js'), path.join(distDir, 'mesh.js'));
+for (const asset of ['f1-pack.bin', 'f1-atlas.jpg', 'CREDITS.txt']) {
+  const srcAsset = path.join(demoDir, 'assets', asset);
+  if (fs.existsSync(srcAsset)) {
+    fs.copyFileSync(srcAsset, path.join(distDir, asset));
+  }
+}
 console.log('[formula1:build] Ready: demo/formula1/dist/*');

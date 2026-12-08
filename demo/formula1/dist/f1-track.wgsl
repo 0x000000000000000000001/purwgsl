@@ -26,13 +26,14 @@ struct TrackVertex {
   kind: i32,
 }
 
-// PureScript record { clipPos, worldPos, normal, s, lat, kind }
+// PureScript record { clipPos, worldPos, normal, s, lat, curv, kind }
 struct TrackVaryings {
   clipPos: vec4<f32>,
   worldPos: vec3<f32>,
   normal: vec3<f32>,
   s: f32,
   lat: f32,
+  curv: f32,
   kind: i32,
 }
 
@@ -60,10 +61,13 @@ struct PurwgslVsOut {
   @location(1) normal: vec3<f32>,
   @location(2) s: f32,
   @location(3) lat: f32,
-  @location(4) @interpolate(flat) kind: i32,
+  @location(4) curv: f32,
+  @location(5) @interpolate(flat) kind: i32,
 }
 
 @group(0) @binding(0) var<uniform> u_params: RenderParams;
+@group(0) @binding(1) var tex_0: texture_2d<f32>;
+@group(0) @binding(2) var smp_0: sampler;
 
 fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
   let len: f32 = length(v);
@@ -106,13 +110,19 @@ fn vsTrack(params: RenderParams, v: TrackVertex) -> TrackVaryings {
   }
   var wallH: f32;
   if (v.kind == 2i) {
-    wallH = 1.35;
+    wallH = 1.42;
+  } else if (v.kind == 5i) {
+    if ((abs(v.lat) > 11.15) && (abs(v.lat) < 12.15)) {
+      wallH = 0.085;
+    } else {
+      wallH = 0.01;
+    }
   } else {
     wallH = 0.0;
   }
   var hillLift: f32;
   if (v.kind == 1i) {
-    hillLift = clamp(max(0.0, abs(v.lat) - 16.0) * 0.06, 0.0, 0.75) - 0.06;
+    hillLift = -0.06 - clamp(max(0.0, abs(v.lat) - 16.0) * 0.22, 0.0, 2.6);
   } else if (v.kind == 4i) {
     hillLift = -4.5;
   } else {
@@ -121,19 +131,34 @@ fn vsTrack(params: RenderParams, v: TrackVertex) -> TrackVaryings {
   let frame: Rec_pos_fwd_right_up_arcLen_curvature = trackFrame(v.s);
   var basePos: vec3<f32>;
   if (v.kind == 4i) {
-    basePos = vec3<f32>(v.s * 760.0, -1.8, v.lat * 760.0);
+    basePos = vec3<f32>(v.s * 820.0, -1.8, v.lat * 820.0);
   } else {
     basePos = frame.pos + ((frame.right * v.lat) + (frame.up * (wallH + hillLift)));
   }
   var _val0: vec3<f32>;
-  if ((v.kind == 2i) || (v.kind == 3i)) {
+  if (v.kind == 2i) {
+    _val0 = frame.right * wallSign;
+  } else if (v.kind == 3i) {
     _val0 = frame.right * wallSign;
   } else if (v.kind == 4i) {
     _val0 = vec3<f32>(0.0, 1.0, 0.0);
+  } else if (v.kind == 5i) {
+    var _val1: f32;
+    if (abs(v.lat) < 11.4) {
+      _val1 = (-wallSign) * 0.24;
+    } else {
+      _val1 = wallSign * 0.14;
+    }
+    _val0 = purwgsl_normalize3(frame.up + (frame.right * _val1));
   } else {
     _val0 = frame.up;
   }
-  return TrackVaryings(params.viewProj * vec4<f32>(basePos.x, basePos.y, basePos.z, 1.0), basePos, _val0, v.s, v.lat, v.kind);
+  return TrackVaryings(params.viewProj * vec4<f32>(basePos.x, basePos.y, basePos.z, 1.0), basePos, _val0, v.s, v.lat, frame.curvature, v.kind);
+}
+
+fn sampleAtlasTile(uRep: f32, vRep: f32, u0: f32, v0: f32, u1: f32, v1: f32) -> vec3<f32> {
+  let s: vec4<f32> = textureSampleLevel(tex_0, smp_0, vec2<f32>((u0 + 0.0048) + ((1.0 - abs((fract(uRep * 0.5) * 2.0) - 1.0)) * ((u1 - u0) - 0.0096)), (v0 + 0.0048) + ((1.0 - abs((fract(vRep * 0.5) * 2.0) - 1.0)) * ((v1 - v0) - 0.0096))), 0.0);
+  return pow(clamp(vec3<f32>(s.x, s.y, s.z), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(2.2, 2.2, 2.2));
 }
 
 fn sunDirForTime(v: TimeOfDay) -> vec3<f32> {
@@ -210,97 +235,116 @@ fn ambientForTime(v: TimeOfDay) -> vec3<f32> {
 }
 
 fn fsTrack(params: RenderParams, v: TrackVaryings) -> vec4<f32> {
+  let viewDir: vec3<f32> = purwgsl_normalize3(params.cameraPos - v.worldPos);
+  let slotFrac: f32 = fract((0.99 - v.s) * 142.0);
+  let sMeters: f32 = v.s * 1520.0;
+  let wallTex: vec3<f32> = sampleAtlasTile(sMeters * 0.2, v.worldPos.y * 0.45, 0.75, 0.5, 1.0, 0.75);
   let sDir: vec3<f32> = sunDirForTime(params.timeOfDay);
-  let sCol: vec3<f32> = sunColorForTime(params.timeOfDay);
   let n: vec3<f32> = purwgsl_normalize3(v.normal);
-  let lampPool: f32 = pow(0.5 + (0.5 * cos(v.s * 201.0619296)), 6.0);
+  let lampPool: f32 = pow(0.5 + (0.5 * cos(v.s * 201.0619296)), 5.0);
   var nightBoost: vec3<f32>;
   if (params.timeOfDay.tag == 2u) {
-    nightBoost = vec3<f32>(0.88, 0.94, 1.0) * (lampPool * 0.65);
+    nightBoost = vec3<f32>(0.9, 0.95, 1.02) * ((lampPool * 0.95) + 0.14);
   } else {
     nightBoost = vec3<f32>(0.0, 0.0, 0.0);
   }
-  let kerbStripe: bool = fract(floor(v.s * 340.0) * 0.5) > 0.25;
-  let g2: f32 = fract((v.worldPos.x * 0.739) - (v.worldPos.z * 0.293));
-  let g1: f32 = fract((v.worldPos.x * 0.371) + (v.worldPos.z * 0.523));
-  let grain: f32 = fract((g1 + g2) * (((g1 * 17.3) + (g2 * 13.7)) + 1.0));
-  var _val1: f32;
-  if (v.s > 0.5) {
-    _val1 = (1.0 - v.s) * 1444.0;
+  let lightCol: vec3<f32> = sunColorForTime(params.timeOfDay) + nightBoost;
+  let kerbStripe: bool = fract(floor(sMeters * 0.28) * 0.5) > 0.25;
+  let gravelTex: vec3<f32> = sampleAtlasTile(sMeters * 0.25, v.lat * 0.25, 0.5, 0.0, 1.0, 0.5);
+  let grassTex: vec3<f32> = sampleAtlasTile(v.worldPos.x * 0.065, v.worldPos.z * 0.065, 0.0, 0.5, 0.5, 1.0);
+  let fresnel: f32 = pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
+  var _val2: f32;
+  if (fract(floor((0.99 - v.s) * 142.0) * 0.5) > 0.25) {
+    _val2 = v.lat - 3.2;
   } else {
-    _val1 = v.s * 1444.0;
+    _val2 = v.lat - -3.2;
   }
-  let chkParity: f32 = fract((floor(_val1) + floor((v.lat + 12.0) * 0.95)) * 0.5);
+  let dBoxX: f32 = abs(_val2);
+  var _val3: f32;
+  if (v.s > 0.5) {
+    _val3 = (1.0 - v.s) * 1747.9999999999998;
+  } else {
+    _val3 = v.s * 1747.9999999999998;
+  }
+  let chkParity: f32 = fract((floor(_val3) + floor((v.lat + 12.0) * 1.15)) * 0.5);
+  let asphaltTex: vec3<f32> = sampleAtlasTile(sMeters * 0.22, v.lat * 0.22, 0.0, 0.0, 0.5, 0.5);
   let absLat: f32 = abs(v.lat);
-  let isCenterDash: bool = (absLat < 0.14) && (fract(v.s * 110.0) < 0.42);
-  let isCheckered: bool = ((v.s < 0.0045) || (v.s > 0.9955)) && (absLat < 10.6);
-  let isKerb: bool = (absLat >= 10.85) && (absLat <= 12.35);
-  let isWhiteLine: bool = (absLat >= 10.35) && (absLat < 10.85);
+  let inGridZone: bool = (v.s > 0.92) && ((v.s < 0.99) && (absLat < 7.2));
+  let isGridMark: bool = (inGridZone && ((slotFrac < 0.075) && (dBoxX < 1.35))) || (inGridZone && ((slotFrac < 0.42) && (abs(dBoxX - 1.35) < 0.14)));
+  let isCheckered: bool = ((v.s < 0.0038) || (v.s > 0.9962)) && (absLat < 10.45);
+  let isDrsLine: bool = ((abs(v.s - 0.065) < 0.0005) || (abs(v.s - 0.52) < 0.0005)) && (absLat < 10.35);
+  let isWhiteLine: bool = (absLat >= 10.32) && (absLat < 10.82);
   if (v.kind == 4i) {
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.032, 0.115, 0.032), vec3<f32>(0.055, 0.155, 0.042), 0.5 + ((0.5 * sin(v.worldPos.x * 0.025)) * cos(v.worldPos.z * 0.025))) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.02))));
+    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((grassTex * ((0.85 + ((0.25 * sin(v.worldPos.x * 0.018)) * cos(v.worldPos.z * 0.018))) * 0.85)) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 12.0) * 0.03))));
     return vec4<f32>(col.x, col.y, col.z, 1.0);
-  } else if ((v.kind == 2i) || (v.kind == 3i)) {
-    let panel: f32 = fract(floor(v.s * 180.0) * 0.3333);
-    var _val2: vec3<f32>;
+  } else if (v.kind == 2i) {
+    let panel: f32 = fract(floor(sMeters * 0.14) * 0.3333);
+    var _val4: vec3<f32>;
     if (panel < 0.33) {
-      _val2 = vec3<f32>(0.82, 0.08, 0.1);
+      _val4 = vec3<f32>(0.98, 0.12, 0.14);
     } else if (panel < 0.66) {
-      _val2 = vec3<f32>(0.86, 0.88, 0.92);
+      _val4 = vec3<f32>(1.05, 1.07, 1.1);
     } else {
-      _val2 = vec3<f32>(0.08, 0.26, 0.62);
+      _val4 = vec3<f32>(0.12, 0.34, 0.82);
     }
-    let col_1: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val2 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.35))));
+    let col_1: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((wallTex * _val4) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 36.0) * 0.42))));
     return vec4<f32>(col_1.x, col_1.y, col_1.z, 1.0);
-  } else if (v.kind == 1i) {
-    if (absLat < 18.5) {
-      let col_2: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.44, 0.41, 0.36), vec3<f32>(0.32, 0.3, 0.26), grain) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.05))));
-      return vec4<f32>(col_2.x, col_2.y, col_2.z, 1.0);
+  } else if (v.kind == 3i) {
+    let panel_1: f32 = fract(floor(sMeters * 0.14) * 0.3333);
+    var _val5: vec3<f32>;
+    if (panel_1 < 0.33) {
+      _val5 = vec3<f32>(0.98, 0.12, 0.14);
+    } else if (panel_1 < 0.66) {
+      _val5 = vec3<f32>(1.05, 1.07, 1.1);
     } else {
-      let col_3: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.055, 0.165, 0.045), vec3<f32>(0.085, 0.225, 0.062), ((0.5 + (0.5 * sin(v.s * 565.486677))) * 0.6) + (grain * 0.4)) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.04))));
-      return vec4<f32>(col_3.x, col_3.y, col_3.z, 1.0);
+      _val5 = vec3<f32>(0.12, 0.34, 0.82);
+    }
+    let col_2: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((wallTex * _val5) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 36.0) * 0.42))));
+    return vec4<f32>(col_2.x, col_2.y, col_2.z, 1.0);
+  } else if (v.kind == 5i) {
+    var _val6: vec3<f32>;
+    if (kerbStripe) {
+      _val6 = vec3<f32>(0.88, 0.05, 0.06);
+    } else {
+      _val6 = vec3<f32>(0.95, 0.96, 0.98);
+    }
+    let col_3: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((_val6 * ((asphaltTex * 0.35) + vec3<f32>(0.72, 0.72, 0.72))) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 24.0) * 0.26))));
+    return vec4<f32>(col_3.x, col_3.y, col_3.z, 1.0);
+  } else if (v.kind == 1i) {
+    if (absLat < 18.6) {
+      let col_4: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((gravelTex * (0.9 + (0.12 * sin(absLat * 6.5)))) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 14.0) * 0.06))));
+      return vec4<f32>(col_4.x, col_4.y, col_4.z, 1.0);
+    } else {
+      let col_5: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((grassTex * (0.84 + (0.24 * sin(sMeters * 0.38)))) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 16.0) * 0.05))));
+      return vec4<f32>(col_5.x, col_5.y, col_5.z, 1.0);
     }
   } else if (isCheckered) {
-    var _val3: vec3<f32>;
+    var _val7: vec3<f32>;
     if (chkParity > 0.25) {
-      _val3 = vec3<f32>(0.94, 0.95, 0.98);
+      _val7 = vec3<f32>(0.95, 0.96, 0.98);
     } else {
-      _val3 = vec3<f32>(0.04, 0.04, 0.05);
+      _val7 = vec3<f32>(0.025, 0.028, 0.032);
     }
-    let col_4: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val3 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.25))));
-    return vec4<f32>(col_4.x, col_4.y, col_4.z, 1.0);
-  } else if (isKerb) {
-    var _val4: vec3<f32>;
-    if (kerbStripe) {
-      _val4 = vec3<f32>(0.88, 0.07, 0.07);
-    } else {
-      _val4 = vec3<f32>(0.94, 0.95, 0.97);
-    }
-    let col_5: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val4 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.22))));
-    return vec4<f32>(col_5.x, col_5.y, col_5.z, 1.0);
-  } else if (isWhiteLine) {
-    let col_6: vec3<f32> = toneMap(applyFog(params, v.worldPos, (vec3<f32>(0.92, 0.94, 0.96) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.24))));
+    let col_6: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val7 * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 32.0) * 0.32))));
     return vec4<f32>(col_6.x, col_6.y, col_6.z, 1.0);
-  } else {
-    let groove: f32 = exp(-(abs(absLat - 3.6) * 0.65)) * 0.22;
-    let baseAsphalt: vec3<f32> = vec3<f32>((0.085 - (groove * 0.12)) + (grain * 0.018), (0.09 - (groove * 0.12)) + (grain * 0.018), (0.1 - (groove * 0.12)) + (grain * 0.02));
-    var _val5: vec3<f32>;
-    if (isCenterDash) {
-      _val5 = mix(baseAsphalt, vec3<f32>(0.45, 0.48, 0.52), 0.45);
-    } else {
-      _val5 = baseAsphalt;
-    }
-    let col_7: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val5 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.38))));
+  } else if (isWhiteLine || (isGridMark || isDrsLine)) {
+    let col_7: vec3<f32> = toneMap(applyFog(params, v.worldPos, (((asphaltTex * 0.3) + vec3<f32>(0.82, 0.84, 0.86)) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 34.0) * 0.34))));
     return vec4<f32>(col_7.x, col_7.y, col_7.z, 1.0);
+  } else {
+    let dLine: f32 = abs(v.lat - clamp(v.curv * -1250.0, -7.4, 7.4));
+    let rubber: f32 = exp(-((dLine * dLine) * 0.16)) * 0.52;
+    let col_8: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((asphaltTex * (1.68 - rubber)) * ((lightCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + (nightBoost * 0.55)))) + (lightCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 38.0 + (rubber * 40.0)) * ((0.28 + (rubber * 0.62)) + (fresnel * 0.26))))));
+    return vec4<f32>(col_8.x, col_8.y, col_8.z, 1.0);
   }
 }
 
 @vertex
 fn vs_main(vs_in: PurwgslVsIn) -> PurwgslVsOut {
   let _v: TrackVaryings = vsTrack(u_params, TrackVertex(vs_in.s, vs_in.lat, vs_in.kind));
-  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.s, _v.lat, _v.kind);
+  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.s, _v.lat, _v.curv, _v.kind);
 }
 
 @fragment
 fn fs_main(vs_in: PurwgslVsOut) -> @location(0) vec4<f32> {
-  return fsTrack(u_params, TrackVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.s, vs_in.lat, vs_in.kind));
+  return fsTrack(u_params, TrackVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.s, vs_in.lat, vs_in.curv, vs_in.kind));
 }

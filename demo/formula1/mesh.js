@@ -1,13 +1,84 @@
-// Procedural 3D geometry builders for the Formula 1 Grand Prix WebGPU demo.
-// Vertex buffers are packed using purwgsl's TAST-derived packVertexInput helpers.
+// 3D geometry & CC0 binary pack decoder for the Formula 1 Grand Prix WebGPU demo.
+// - `decodeF1Pack(arrayBuffer)`: unpacks `f1-pack.bin` containing 5 high-detail meshes:
+//     [0] Sculpted 2026 F1 race car (4,935v / 6,802t)
+//     [1] Unique circuit architecture (Start/Finish bridge, Race Control, Pit Garages, 14 Grandstands, Hills)
+//     [2] CC0 Poly Haven photogrammetry trackside tree (`island_tree_02`, instanced 96x)
+//     [3] Sculpted FIA stadium floodlight tower (instanced 32x)
+//     [4] CC0 Poly Haven photogrammetry FIA tire-barrier stack (`old_tyre`, instanced 44x)
+// - `buildTrackMesh(segments)`: high-resolution 3D circuit ribbon with beveled raised FIA kerbs.
+// - `buildF1CarMesh()` / `buildSceneryBoxMesh()`: procedural fallbacks matching TAST layouts.
+
+export function decodeF1Pack(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'PWF1') throw new Error(`Invalid f1-pack.bin magic: ${magic}`);
+  const meshCount = dv.getUint32(4, true);
+  const lengths = [];
+  for (let m = 0; m < meshCount; m++) lengths.push(dv.getUint32(8 + m * 4, true));
+  let offset = 8 + meshCount * 4;
+  const meshes = [];
+  const invU16 = 1.0 / 65535.0;
+  const invTint = 1.5 / 255.0;
+
+  for (let m = 0; m < meshCount; m++) {
+    let o = offset;
+    const vc = dv.getUint32(o, true);
+    const ic = dv.getUint32(o + 4, true);
+    const flags = dv.getUint32(o + 8, true);
+    const minX = dv.getFloat32(o + 12, true);
+    const minY = dv.getFloat32(o + 16, true);
+    const minZ = dv.getFloat32(o + 20, true);
+    const maxX = dv.getFloat32(o + 24, true);
+    const maxY = dv.getFloat32(o + 28, true);
+    const maxZ = dv.getFloat32(o + 32, true);
+    const sx = (maxX - minX) / 65535.0;
+    const sy = (maxY - minY) / 65535.0;
+    const sz = (maxZ - minZ) / 65535.0;
+    o += 36;
+
+    const verts = new Array(vc);
+    for (let i = 0; i < vc; i++) {
+      const px = minX + dv.getUint16(o, true) * sx;
+      const py = minY + dv.getUint16(o + 2, true) * sy;
+      const pz = minZ + dv.getUint16(o + 4, true) * sz;
+      const u = dv.getUint16(o + 6, true) * invU16;
+      const v = dv.getUint16(o + 8, true) * invU16;
+      const nx = dv.getInt8(o + 10) / 127.0;
+      const ny = dv.getInt8(o + 11) / 127.0;
+      const nz = dv.getInt8(o + 12) / 127.0;
+      const partId = dv.getUint8(o + 13);
+      const tr = dv.getUint8(o + 14) * invTint;
+      const tg = dv.getUint8(o + 15) * invTint;
+      const tb = dv.getUint8(o + 16) * invTint;
+      verts[i] = { pos: [px, py, pz], normal: [nx, ny, nz], uv: [u, v], tint: [tr, tg, tb], partId };
+      o += 18;
+    }
+    if (o % 4 !== 0) o += 4 - (o % 4);
+    const indices = new Uint32Array(ic);
+    if (flags === 0) {
+      for (let i = 0; i < ic; i++) indices[i] = dv.getUint16(o + i * 2, true);
+    } else {
+      for (let i = 0; i < ic; i++) indices[i] = dv.getUint32(o + i * 4, true);
+    }
+    meshes.push({ verts, indices });
+    offset += lengths[m];
+  }
+  return {
+    car: meshes[0],
+    architecture: meshes[1],
+    tree: meshes[2],
+    floodlight: meshes[3],
+    tireWall: meshes[4],
+  };
+}
 
 function pushQuad(verts, indices, p0, p1, p2, p3, n, partId) {
   const base = verts.length;
   verts.push(
-    { pos: p0, normal: n, partId },
-    { pos: p1, normal: n, partId },
-    { pos: p2, normal: n, partId },
-    { pos: p3, normal: n, partId },
+    { pos: p0, normal: n, uv: [0.5, 0.5], partId },
+    { pos: p1, normal: n, uv: [0.5, 0.5], partId },
+    { pos: p2, normal: n, uv: [0.5, 0.5], partId },
+    { pos: p3, normal: n, uv: [0.5, 0.5], partId },
   );
   indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
@@ -53,17 +124,17 @@ function addWheelCylinder(verts, indices, cx, cy, cz, radius, width, segs, partI
     // Outer & inner sidewalls
     const bOut = verts.length;
     verts.push(
-      { pos: [cx + hx, cy, cz], normal: [1, 0, 0], partId },
-      { pos: [cx + hx, y0, z0], normal: [1, 0, 0], partId },
-      { pos: [cx + hx, y1, z1], normal: [1, 0, 0], partId },
+      { pos: [cx + hx, cy, cz], normal: [1, 0, 0], uv: [0.0, 0.5], partId },
+      { pos: [cx + hx, y0, z0], normal: [1, 0, 0], uv: [0.9, 0.5], partId },
+      { pos: [cx + hx, y1, z1], normal: [1, 0, 0], uv: [0.9, 0.5], partId },
     );
     indices.push(bOut, bOut + 1, bOut + 2);
 
     const bIn = verts.length;
     verts.push(
-      { pos: [cx - hx, cy, cz], normal: [-1, 0, 0], partId },
-      { pos: [cx - hx, y1, z1], normal: [-1, 0, 0], partId },
-      { pos: [cx - hx, y0, z0], normal: [-1, 0, 0], partId },
+      { pos: [cx - hx, cy, cz], normal: [-1, 0, 0], uv: [0.0, 0.5], partId },
+      { pos: [cx - hx, y1, z1], normal: [-1, 0, 0], uv: [0.9, 0.5], partId },
+      { pos: [cx - hx, y0, z0], normal: [-1, 0, 0], uv: [0.9, 0.5], partId },
     );
     indices.push(bIn, bIn + 1, bIn + 2);
   }
@@ -136,7 +207,7 @@ export function buildF1CarMesh() {
   return { verts, indices: new Uint32Array(indices) };
 }
 
-export function buildTrackMesh(segments = 420) {
+export function buildTrackMesh(segments = 600) {
   const verts = [];
   const indices = [];
 
@@ -160,11 +231,14 @@ export function buildTrackMesh(segments = 420) {
     }
   }
 
-  // Road surface + red/white FIA kerbs (kind 0)
-  addStrip([-12.5, -10.8, -5.5, 0.0, 5.5, 10.8, 12.5], 0);
-  // Left & right gravel traps + gentle grass verge (kind 1, compact width so tight corners never fold)
-  addStrip([-26.0, -18.5, -15.8, -12.4], 1);
-  addStrip([12.4, 15.8, 18.5, 26.0], 1);
+  // Main textured motorsport tarmac surface (kind 0)
+  addStrip([-10.85, -7.2, -3.6, 0.0, 3.6, 7.2, 10.85], 0);
+  // 3D raised beveled red/white FIA apex kerbs along both track borders (kind 5)
+  addStrip([-12.40, -12.10, -11.20, -10.84], 5);
+  addStrip([10.84, 11.20, 12.10, 12.40], 5);
+  // Left & right gravel traps + sloping grass embankment into valley plain (kind 1)
+  addStrip([-21.5, -18.6, -15.8, -12.38], 1);
+  addStrip([12.38, 15.8, 18.6, 21.5], 1);
 
   // Expansive flat valley plain underneath the entire circuit (kind 4)
   const gBase = verts.length;
@@ -176,7 +250,7 @@ export function buildTrackMesh(segments = 420) {
   );
   indices.push(gBase, gBase + 1, gBase + 2, gBase, gBase + 2, gBase + 3);
 
-  // Left & right raised Armco barriers (vertical wall: bottom kind 1 @ y~0 -> top kind 2 @ y=1.25)
+  // Left & right raised corrugated Armco safety barriers (bottom kind 3 @ y=0 -> top kind 2 @ y=1.42)
   function addBarrier(lat) {
     const base = verts.length;
     for (let i = 0; i <= segments; i++) {
@@ -201,9 +275,9 @@ export function buildTrackMesh(segments = 420) {
 export function buildSceneryBoxMesh() {
   const verts = [];
   const indices = [];
-  addBox(verts, indices, 0, 0, 0, 1, 1, 1, 0);
+  addBox(verts, indices, 0, 0, 0, 1, 1, 1, 1);
   return {
-    verts: verts.map((v) => ({ pos: v.pos, normal: v.normal })),
+    verts: verts.map((v) => ({ pos: v.pos, normal: v.normal, uv: [0.62, 0.62], tint: [1, 1, 1], partId: 1 })),
     indices: new Uint32Array(indices),
   };
 }

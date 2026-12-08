@@ -1095,17 +1095,20 @@ for (const p of [f1SimWgsl, f1CarsWgsl, f1TrackWgsl, f1SceneryWgsl, f1SkyWgsl]) 
 
 const f1SimText = fs.readFileSync(f1SimWgsl, 'utf8');
 const f1CarsText = fs.readFileSync(f1CarsWgsl, 'utf8');
+const f1TrackText = fs.readFileSync(f1TrackWgsl, 'utf8');
 const f1SceneryText = fs.readFileSync(f1SceneryWgsl, 'utf8');
 // Verify guaranteed zero-cost newtype erasure (no wrapper structs for TrackPos/LateralOff/SpeedMs/TeamId)
 for (const nt of ['struct TrackPos', 'struct LateralOff', 'struct SpeedMs', 'struct TeamId']) {
   assert.ok(!f1SimText.includes(nt), `Newtype wrapper leaked into f1-sim.wgsl: ${nt}`);
   assert.ok(!f1CarsText.includes(nt), `Newtype wrapper leaked into f1-cars.wgsl: ${nt}`);
 }
-// Verify instanced @vertex + zero-copy storage buffer sharing
+// Verify instanced @vertex + zero-copy storage buffer sharing + Texture2D PBR circuit sampling
 assert.ok(f1CarsText.includes('@builtin(instance_index)'), 'Expected @builtin(instance_index) in f1-cars.wgsl');
 assert.ok(f1CarsText.includes('var<storage, read> buf_instances: array<Racer>'), 'Expected buf_instances storage binding in f1-cars.wgsl');
 assert.ok(f1CarsText.includes('@interpolate(flat) team: i32'), 'Expected automatic @interpolate(flat) on erased newtype i32 varying');
 assert.ok(f1SceneryText.includes('@builtin(instance_index)'), 'Expected procedural @builtin(instance_index) in f1-scenery.wgsl');
+assert.ok(f1TrackText.includes('texture_2d<f32>') && f1TrackText.includes('textureSampleLevel'), 'Expected Texture2D PBR atlas in f1-track.wgsl');
+assert.ok(f1SceneryText.includes('texture_2d<f32>') && f1SceneryText.includes('textureSampleLevel'), 'Expected Texture2D PBR atlas in f1-scenery.wgsl');
 
 const F1PS = await import(pathToFileURL(path.join(f1Dist, 'formula1.cpu.js')).href);
 const F1SimLayout = await import(pathToFileURL(path.join(f1Dist, 'f1-sim.layout.js')).href);
@@ -1202,20 +1205,39 @@ if (hasWgpuVerify) {
     console.log(`  PASS F1 Sim [${mName}] (${numCars} cars × ${steps} steps) CPU ≡ GPU Metal (max Δ = ${maxDiff.toExponential(2)})`);
   }
 
-  // Render zero-copy GPU Racer buffer directly with instanced f1-cars.wgsl + f1-track.wgsl + f1-sky.wgsl on Metal!
-  const carMesh = F1Mesh.buildF1CarMesh();
-  const trackMesh = F1Mesh.buildTrackMesh(240);
+  // Render zero-copy GPU Racer buffer directly with instanced sculpted 2026 F1 cars + textured CC0 track + CC0 scenery + sky on Metal!
+  const f1PackPath = path.join(f1Dist, 'f1-pack.bin');
+  const f1AtlasPath = path.join(f1Dist, 'f1-atlas.jpg');
+  assert.ok(fs.existsSync(f1PackPath) && fs.existsSync(f1AtlasPath), 'Expected baked f1-pack.bin and f1-atlas.jpg');
+  const f1PackBytes = fs.readFileSync(f1PackPath);
+  const f1Pack = F1Mesh.decodeF1Pack(f1PackBytes.buffer.slice(f1PackBytes.byteOffset, f1PackBytes.byteOffset + f1PackBytes.byteLength));
+  assert.ok(f1Pack.car.verts.length > 4000 && f1Pack.car.indices.length > 18000, 'Expected high-detail sculpted 2026 F1 car mesh');
+
+  const trackMesh = F1Mesh.buildTrackMesh(300);
   const cStride = F1CarsLayout.VERTEX_LAYOUT.arrayStride;
   const tStride = F1TrackLayout.VERTEX_LAYOUT.arrayStride;
-  const cVB = new ArrayBuffer(carMesh.verts.length * cStride);
-  carMesh.verts.forEach((v, i) => F1CarsLayout.packVertexInput(v, new DataView(cVB), i * cStride));
-  const tVB = new ArrayBuffer(trackMesh.verts.length * tStride);
-  trackMesh.verts.forEach((v, i) => F1TrackLayout.packVertexInput(v, new DataView(tVB), i * tStride));
-  const f1CV = path.join(tmpDir, 'f1_cv.bin'), f1CI = path.join(tmpDir, 'f1_ci.bin');
-  const f1TV = path.join(tmpDir, 'f1_tv.bin'), f1TI = path.join(tmpDir, 'f1_ti.bin');
+  const sStride = F1SceneryLayout.VERTEX_LAYOUT.arrayStride;
+  const packMeshFile = (slug, mesh, layout) => {
+    const st = layout.VERTEX_LAYOUT.arrayStride;
+    const vb = new ArrayBuffer(mesh.verts.length * st);
+    const dv = new DataView(vb);
+    mesh.verts.forEach((v, i) => layout.packVertexInput(v, dv, i * st));
+    const fv = path.join(tmpDir, `f1_${slug}_v.bin`), fi = path.join(tmpDir, `f1_${slug}_i.bin`);
+    fs.writeFileSync(fv, Buffer.from(vb)); fs.writeFileSync(fi, Buffer.from(mesh.indices.buffer));
+    return { fv, fi };
+  };
+  const f1C = packMeshFile('car', f1Pack.car, F1CarsLayout);
+  const f1T = packMeshFile('trk', trackMesh, F1TrackLayout);
+  const f1A = packMeshFile('arch', f1Pack.architecture, F1SceneryLayout);
+  const f1Tr = packMeshFile('tree', f1Pack.tree, F1SceneryLayout);
+  const f1Lm = packMeshFile('lamp', f1Pack.floodlight, F1SceneryLayout);
+  const f1Tw = packMeshFile('tire', f1Pack.tireWall, F1SceneryLayout);
   const f1RP = path.join(tmpDir, 'f1_rp.bin'), f1Rgba = path.join(tmpDir, 'f1_frame.rgba');
-  fs.writeFileSync(f1CV, Buffer.from(cVB)); fs.writeFileSync(f1CI, Buffer.from(carMesh.indices.buffer));
-  fs.writeFileSync(f1TV, Buffer.from(tVB)); fs.writeFileSync(f1TI, Buffer.from(trackMesh.indices.buffer));
+
+  const f1AtlasRgba = path.join(tmpDir, 'f1_atlas_4x4.rgba');
+  const f1A4 = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) { f1A4[i * 4] = 95; f1A4[i * 4 + 1] = 110; f1A4[i * 4 + 2] = 85; f1A4[i * 4 + 3] = 255; }
+  fs.writeFileSync(f1AtlasRgba, f1A4);
 
   const gFinal = fs.readFileSync(lastSimOutFile);
   const p0 = F1SimLayout.unpackRacer(new DataView(gFinal.buffer, gFinal.byteOffset, gFinal.byteLength), 0);
@@ -1232,11 +1254,20 @@ if (hasWgpuVerify) {
   );
   fs.writeFileSync(f1RP, Buffer.from(f1RPBuf));
 
+  const f1SceneryDraws = [
+    `${f1A.fv}:${f1A.fi}:0:1`,
+    `${f1Tr.fv}:${f1Tr.fi}:1:96`,
+    `${f1Lm.fv}:${f1Lm.fi}:100:32`,
+    `${f1Tw.fv}:${f1Tw.fi}:200:44`,
+  ].join(';');
+
   const f1RenderJson = JSON.parse(
     runChecked(wgpuVerifyBin, [
       'render-instanced', f1CarsWgsl, '320', '180', f1RP, lastSimOutFile, String(numCars),
-      f1CV, f1CI, String(cStride), F1CarsLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), f1Rgba,
-      f1SkyWgsl, f1TrackWgsl, f1TV, f1TI, String(tStride), F1TrackLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','),
+      f1C.fv, f1C.fi, String(cStride), F1CarsLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), f1Rgba,
+      f1SkyWgsl, f1TrackWgsl, f1T.fv, f1T.fi, String(tStride), F1TrackLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','),
+      f1AtlasRgba, '4', '4',
+      f1SceneryWgsl, String(sStride), F1SceneryLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), f1SceneryDraws,
     ]).trim(),
   );
   const f1Pix = fs.readFileSync(f1Rgba);

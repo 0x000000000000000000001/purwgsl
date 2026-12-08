@@ -19,19 +19,23 @@ struct RenderParams {
   playerSpeed: f32,
 }
 
-// PureScript record { pos, normal }
+// PureScript record { pos, normal, uv, tint, partId }
 struct SceneryVertex {
   pos: vec3<f32>,
   normal: vec3<f32>,
+  uv: vec2<f32>,
+  tint: vec3<f32>,
+  partId: i32,
 }
 
-// PureScript record { clipPos, worldPos, normal, style, s }
+// PureScript record { clipPos, worldPos, normal, uv, tint, partId }
 struct SceneryVaryings {
   clipPos: vec4<f32>,
   worldPos: vec3<f32>,
   normal: vec3<f32>,
-  style: i32,
-  s: f32,
+  uv: vec2<f32>,
+  tint: vec3<f32>,
+  partId: i32,
 }
 
 // PureScript record { pos, fwd, right, up, arcLen, curvature }
@@ -44,10 +48,19 @@ struct Rec_pos_fwd_right_up_arcLen_curvature {
   curvature: f32,
 }
 
+// PureScript record { wPos, wNorm }
+struct Rec_wPos_wNorm {
+  wPos: vec3<f32>,
+  wNorm: vec3<f32>,
+}
+
 // Vertex buffer input attributes derived from SceneryVertex
 struct PurwgslVsIn {
   @location(0) pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
+  @location(2) uv: vec2<f32>,
+  @location(3) tint: vec3<f32>,
+  @location(4) partId: i32,
 }
 
 // Vertex-to-fragment interpolants derived from SceneryVaryings
@@ -55,11 +68,14 @@ struct PurwgslVsOut {
   @builtin(position) clipPos: vec4<f32>,
   @location(0) worldPos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) @interpolate(flat) style: i32,
-  @location(3) s: f32,
+  @location(2) uv: vec2<f32>,
+  @location(3) tint: vec3<f32>,
+  @location(4) @interpolate(flat) partId: i32,
 }
 
 @group(0) @binding(0) var<uniform> u_params: RenderParams;
+@group(0) @binding(1) var tex_0: texture_2d<f32>;
+@group(0) @binding(2) var smp_0: sampler;
 
 fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
   let len: f32 = length(v);
@@ -68,6 +84,11 @@ fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
   } else {
     return v / len;
   }
+}
+
+fn driverHash(x: f32) -> f32 {
+  let p: f32 = fract(x * 0.1031);
+  return fract((p * (p + 33.33)) * (p + 0.1731));
 }
 
 fn trackDeriv2Raw(th: f32) -> vec3<f32> {
@@ -94,78 +115,51 @@ fn trackFrame(sRaw: f32) -> Rec_pos_fwd_right_up_arcLen_curvature {
 }
 
 fn vsScenery(params: RenderParams, iid: i32, v: SceneryVertex) -> SceneryVaryings {
-  let isGantry: bool = iid < 48i;
-  let gIdx: i32 = iid / 3i;
-  let gPart: i32 = iid - (gIdx * 3i);
-  let isStartGantry: bool = gIdx == 0i;
-  var s: f32;
-  if (isGantry) {
-    s = f32(gIdx) / 16.0;
-  } else {
-    s = fract((f32(iid - 48i) / 32.0) + 0.015);
-  }
-  let frame: Rec_pos_fwd_right_up_arcLen_curvature = trackFrame(s);
-  var outSide: f32;
-  if (frame.curvature >= 0.0) {
-    outSide = -1.0;
-  } else {
-    outSide = 1.0;
-  }
-  if (isGantry) {
-    if (gPart == 0i) {
-      var _val0: f32;
-      if (isStartGantry) {
-        _val0 = 8.2 + (v.pos.y * 1.9);
-      } else {
-        _val0 = 8.2 + (v.pos.y * 0.85);
-      }
-      var _val1: f32;
-      if (isStartGantry) {
-        _val1 = v.pos.z * 1.4;
-      } else {
-        _val1 = v.pos.z * 0.75;
-      }
-      let worldPos: vec3<f32> = frame.pos + ((frame.right * (v.pos.x * 32.2)) + ((frame.up * _val0) + (frame.fwd * _val1)));
-      var _val2: i32;
-      if (isStartGantry) {
-        _val2 = 0i;
-      } else {
-        _val2 = 1i;
-      }
-      return SceneryVaryings(params.viewProj * vec4<f32>(worldPos.x, worldPos.y, worldPos.z, 1.0), worldPos, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), _val2, s);
+  if (iid == 0i) {
+    return SceneryVaryings(params.viewProj * vec4<f32>(v.pos.x, v.pos.y, v.pos.z, 1.0), v.pos, v.normal, v.uv, v.tint, v.partId);
+  } else if (iid < 100i) {
+    let ti: f32 = f32(iid - 1i);
+    let yaw: f32 = driverHash((ti * 11.3) + 4.0) * 6.2831853;
+    let sy: f32 = sin(yaw);
+    let sc: f32 = 4.2 + (driverHash((ti * 7.13) + 1.0) * 3.0);
+    let frame: Rec_pos_fwd_right_up_arcLen_curvature = trackFrame((0.04 + ((ti / 96.0) * 0.86)) + (driverHash(ti * 1.91) * 0.005));
+    var placed: Rec_wPos_wNorm;
+    var outSide: f32;
+    if (frame.curvature >= 0.0) {
+      outSide = -1.0;
     } else {
-      var legW: f32;
-      if (isStartGantry) {
-        legW = 0.95;
-      } else {
-        legW = 0.65;
-      }
-      var _val3: f32;
-      if (gPart == 1i) {
-        _val3 = -15.9;
-      } else {
-        _val3 = 15.9;
-      }
-      let worldPos_1: vec3<f32> = frame.pos + ((frame.right * (_val3 + (v.pos.x * legW))) + ((frame.up * (4.2 + (v.pos.y * 8.6))) + (frame.fwd * (v.pos.z * legW))));
-      return SceneryVaryings(params.viewProj * vec4<f32>(worldPos_1.x, worldPos_1.y, worldPos_1.z, 1.0), worldPos_1, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 3i, s);
+      outSide = 1.0;
     }
+    let dist: f32 = 38.0 + (driverHash((ti * 5.43) + 7.0) * 44.0);
+    let cy: f32 = cos(yaw);
+    var _val0: f32;
+    if (v.partId == 9i) {
+      _val0 = sin(((params.time * 1.6) + ti) + v.pos.y) * 0.05;
+    } else {
+      _val0 = 0.0;
+    }
+    placed = Rec_wPos_wNorm(vec3<f32>((frame.pos.x + ((frame.right.x * outSide) * dist)) + ((((v.pos.x * cy) + (v.pos.z * sy)) + _val0) * sc), -2.35 + (v.pos.y * sc), (frame.pos.z + ((frame.right.z * outSide) * dist)) + ((((-v.pos.x) * sy) + (v.pos.z * cy)) * sc)), purwgsl_normalize3(vec3<f32>((v.normal.x * cy) + (v.normal.z * sy), v.normal.y, ((-v.normal.x) * sy) + (v.normal.z * cy))));
+    return SceneryVaryings(params.viewProj * vec4<f32>(placed.wPos.x, placed.wPos.y, placed.wPos.z, 1.0), placed.wPos, placed.wNorm, v.uv, v.tint, v.partId);
+  } else if (iid < 200i) {
+    let frame_1: Rec_pos_fwd_right_up_arcLen_curvature = trackFrame(fract((f32(iid - 100i) + 0.5) / 32.0));
+    var outSide_1: f32;
+    if (frame_1.curvature >= 0.0) {
+      outSide_1 = -1.0;
+    } else {
+      outSide_1 = 1.0;
+    }
+    let tmp: vec3<f32> = frame_1.pos + ((frame_1.right * ((outSide_1 * 16.8) + (v.pos.x * outSide_1))) + ((frame_1.up * v.pos.y) + (frame_1.fwd * v.pos.z)));
+    return SceneryVaryings(params.viewProj * vec4<f32>(tmp.x, tmp.y, tmp.z, 1.0), tmp, purwgsl_normalize3((frame_1.right * (v.normal.x * outSide_1)) + ((frame_1.up * v.normal.y) + (frame_1.fwd * v.normal.z))), v.uv, v.tint, v.partId);
   } else {
-    let worldPos_2: vec3<f32> = frame.pos + ((frame.right * ((outSide * 24.0) + (v.pos.x * 8.0))) + ((frame.up * (3.0 + (v.pos.y * 6.0))) + (frame.fwd * (v.pos.z * 16.0))));
-    return SceneryVaryings(params.viewProj * vec4<f32>(worldPos_2.x, worldPos_2.y, worldPos_2.z, 1.0), worldPos_2, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 2i, s);
-  }
-}
-
-fn sunColorForTime(v: TimeOfDay) -> vec3<f32> {
-  switch (v.tag) {
-    case 0u: {
-      return vec3<f32>(1.45, 1.38, 1.24);
+    let frame_2: Rec_pos_fwd_right_up_arcLen_curvature = trackFrame(fract((f32(iid - 200i) / 44.0) + 0.011));
+    var outSide_2: f32;
+    if (frame_2.curvature >= 0.0) {
+      outSide_2 = -1.0;
+    } else {
+      outSide_2 = 1.0;
     }
-    case 1u: {
-      return vec3<f32>(1.85, 0.92, 0.42);
-    }
-    default: {
-      return vec3<f32>(0.55, 0.72, 1.05);
-    }
+    let tmp_1: vec3<f32> = frame_2.pos + ((frame_2.right * ((outSide_2 * 15.0) + (v.pos.x * outSide_2))) + ((frame_2.up * v.pos.y) + (frame_2.fwd * v.pos.z)));
+    return SceneryVaryings(params.viewProj * vec4<f32>(tmp_1.x, tmp_1.y, tmp_1.z, 1.0), tmp_1, purwgsl_normalize3((frame_2.right * (v.normal.x * outSide_2)) + ((frame_2.up * v.normal.y) + (frame_2.fwd * v.normal.z))), v.uv, v.tint, v.partId);
   }
 }
 
@@ -179,6 +173,20 @@ fn sunDirForTime(v: TimeOfDay) -> vec3<f32> {
     }
     default: {
       return purwgsl_normalize3(vec3<f32>(-0.22, 0.48, -0.85));
+    }
+  }
+}
+
+fn sunColorForTime(v: TimeOfDay) -> vec3<f32> {
+  switch (v.tag) {
+    case 0u: {
+      return vec3<f32>(1.45, 1.38, 1.24);
+    }
+    case 1u: {
+      return vec3<f32>(1.85, 0.92, 0.42);
+    }
+    default: {
+      return vec3<f32>(0.55, 0.72, 1.05);
     }
   }
 }
@@ -229,60 +237,95 @@ fn applyFog(params: RenderParams, worldPos: vec3<f32>, lit: vec3<f32>) -> vec3<f
 }
 
 fn fsScenery(params: RenderParams, v: SceneryVaryings) -> vec4<f32> {
+  let viewDir: vec3<f32> = purwgsl_normalize3(params.cameraPos - v.worldPos);
+  let texS: vec4<f32> = textureSampleLevel(tex_0, smp_0, v.uv, 0.0);
+  let texLin: vec3<f32> = pow(clamp(vec3<f32>(texS.x, texS.y, texS.z), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(2.2, 2.2, 2.2));
+  let sDir: vec3<f32> = sunDirForTime(params.timeOfDay);
   let sCol: vec3<f32> = sunColorForTime(params.timeOfDay);
-  let ndotl: f32 = max(dot(purwgsl_normalize3(v.normal), sunDirForTime(params.timeOfDay)), 0.0);
+  let rawN: vec3<f32> = purwgsl_normalize3(v.normal);
+  var n: vec3<f32>;
+  if ((v.partId == 9i) && (dot(rawN, viewDir) < 0.0)) {
+    n = rawN * -1.0;
+  } else {
+    n = rawN;
+  }
+  let ndotl: f32 = max(dot(n, sDir), 0.0);
   var isNight: f32;
   if (params.timeOfDay.tag == 2u) {
     isNight = 1.0;
   } else {
     isNight = 0.0;
   }
+  let fresnel: f32 = pow(1.0 - max(dot(n, viewDir), 0.0), 3.5);
   let ambCol: vec3<f32> = ambientForTime(params.timeOfDay);
-  var _val4: vec3<f32>;
-  if (v.style == 0i) {
-    let band: f32 = fract((v.worldPos.x + v.worldPos.z) * 0.22);
-    var _val5: vec3<f32>;
-    if ((band > 0.35) && (band < 0.65)) {
-      _val5 = vec3<f32>(0.05, 0.95, 0.42) * (1.1 + (isNight * 1.4));
+  var _val1: vec3<f32>;
+  if (v.partId == 5i) {
+    _val1 = v.tint * (1.25 + (isNight * 2.2));
+  } else if (v.partId == 6i) {
+    _val1 = (((v.tint * 0.25) * ((sCol * ndotl) + ambCol)) + (skyColorForDir(params.timeOfDay, params.time, reflect(viewDir * -1.0, n)) * (0.35 + (0.6 * fresnel)))) + (vec3<f32>(1.0, 0.85, 0.58) * (isNight * 0.55));
+  } else if (v.partId == 4i) {
+    let seatHash: f32 = fract(sin(((floor(v.worldPos.x * 1.45) * 12.989) + (floor(v.worldPos.z * 1.45) * 78.233)) + (floor(v.worldPos.y * 1.2) * 37.719)) * 43758.54);
+    var _val2: vec3<f32>;
+    if (seatHash < 0.2) {
+      _val2 = vec3<f32>(0.82, 0.08, 0.1);
+    } else if (seatHash < 0.38) {
+      _val2 = vec3<f32>(0.96, 0.4, 0.04);
+    } else if (seatHash < 0.56) {
+      _val2 = vec3<f32>(0.1, 0.38, 0.84);
+    } else if (seatHash < 0.72) {
+      _val2 = vec3<f32>(0.92, 0.86, 0.18);
+    } else if (seatHash < 0.86) {
+      _val2 = vec3<f32>(0.86, 0.88, 0.92);
     } else {
-      _val5 = vec3<f32>(0.04, 0.06, 0.1);
+      _val2 = vec3<f32>(0.14, 0.16, 0.2);
     }
-    _val4 = (vec3<f32>(0.06, 0.08, 0.12) * ((sCol * ndotl) + ambCol)) + _val5;
-  } else if (v.style == 1i) {
-    _val4 = (vec3<f32>(0.1, 0.14, 0.22) * ((sCol * ndotl) + ambCol)) + (vec3<f32>(0.9, 0.96, 1.0) * (0.18 + (isNight * 1.85)));
-  } else if (v.style == 3i) {
-    _val4 = vec3<f32>(0.2, 0.24, 0.3) * ((sCol * ndotl) + ambCol);
+    _val1 = _val2 * ((sCol * ((ndotl * 0.9) + 0.18)) + (ambCol + (vec3<f32>(0.9, 0.94, 1.0) * (isNight * 0.38))));
+  } else if (v.partId == 9i) {
+    _val1 = (texLin * v.tint) * (((sCol * ((smoothstep(-0.28, 0.78, dot(n, sDir)) * 1.25) + 0.18)) + (ambCol * 1.15)) + (sCol * (pow(max(dot(viewDir, sDir * -1.0), 0.0), 2.5) * 0.45)));
+  } else if (v.partId == 10i) {
+    _val1 = ((((texLin * 0.75) + vec3<f32>(0.12, 0.12, 0.13)) * v.tint) * ((sCol * ndotl) + (ambCol + (vec3<f32>(0.9, 0.95, 1.0) * (isNight * 0.32))))) + (sCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 24.0) * 0.25));
   } else {
-    let seat: f32 = fract((v.worldPos.x * 0.85) + (v.worldPos.z * 0.65));
-    var crowd: vec3<f32>;
-    if (seat < 0.25) {
-      crowd = vec3<f32>(0.52, 0.12, 0.14);
-    } else if (seat < 0.5) {
-      crowd = vec3<f32>(0.14, 0.34, 0.56);
-    } else if (seat < 0.75) {
-      crowd = vec3<f32>(0.58, 0.48, 0.16);
+    var _val3: f32;
+    if (v.partId == 7i) {
+      _val3 = 1.0 - (isNight * 0.65);
     } else {
-      crowd = vec3<f32>(0.44, 0.48, 0.54);
+      _val3 = 1.0;
     }
-    var _val6: vec3<f32>;
-    if (fract(v.worldPos.y * 0.85) > 0.42) {
-      _val6 = crowd;
+    var _val4: vec3<f32>;
+    if ((v.partId == 7i) || (v.partId == 8i)) {
+      _val4 = vec3<f32>(0.0, 0.0, 0.0);
     } else {
-      _val6 = vec3<f32>(0.16, 0.18, 0.22);
+      _val4 = vec3<f32>(0.88, 0.93, 1.0) * (isNight * 0.24);
     }
-    _val4 = _val6 * ((sCol * ndotl) + ambCol);
+    var _val5: f32;
+    if (v.partId == 2i) {
+      _val5 = 42.0;
+    } else if (v.partId == 3i) {
+      _val5 = 56.0;
+    } else {
+      _val5 = 18.0;
+    }
+    var _val6: f32;
+    if (v.partId == 2i) {
+      _val6 = 0.55;
+    } else if (v.partId == 3i) {
+      _val6 = 0.45;
+    } else {
+      _val6 = 0.08;
+    }
+    _val1 = (((texLin * v.tint) * _val3) * ((sCol * ndotl) + (ambCol + _val4))) + (sCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), _val5) * _val6));
   }
-  let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, _val4));
+  let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, _val1));
   return vec4<f32>(col.x, col.y, col.z, 1.0);
 }
 
 @vertex
 fn vs_main(vs_in: PurwgslVsIn, @builtin(instance_index) purwgsl_iid: u32) -> PurwgslVsOut {
-  let _v: SceneryVaryings = vsScenery(u_params, i32(purwgsl_iid), SceneryVertex(vs_in.pos, vs_in.normal));
-  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.style, _v.s);
+  let _v: SceneryVaryings = vsScenery(u_params, i32(purwgsl_iid), SceneryVertex(vs_in.pos, vs_in.normal, vs_in.uv, vs_in.tint, vs_in.partId));
+  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.uv, _v.tint, _v.partId);
 }
 
 @fragment
 fn fs_main(vs_in: PurwgslVsOut) -> @location(0) vec4<f32> {
-  return fsScenery(u_params, SceneryVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.style, vs_in.s));
+  return fsScenery(u_params, SceneryVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.uv, vs_in.tint, vs_in.partId));
 }

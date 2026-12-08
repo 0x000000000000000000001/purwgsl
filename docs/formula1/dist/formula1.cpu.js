@@ -61,7 +61,23 @@ var commutativeRingInt = {
   }, "Ring0")
 };
 
+// demo/formula1/output/Data.Eq/foreign.js
+var refEq = /* @__PURE__ */ __name(function(r1) {
+  return function(r2) {
+    return r1 === r2;
+  };
+}, "refEq");
+var eqIntImpl = refEq;
+
+// demo/formula1/output/Data.Eq/index.js
+var eqInt = {
+  eq: eqIntImpl
+};
+
 // demo/formula1/output/Data.EuclideanRing/index.js
+var mod = /* @__PURE__ */ __name(function(dict) {
+  return dict.mod;
+}, "mod");
 var euclideanRingInt = {
   degree: intDegree,
   div: intDiv,
@@ -75,17 +91,159 @@ var div = /* @__PURE__ */ __name(function(dict) {
 }, "div");
 
 // demo/formula1/output/Data.Int/foreign.js
+var fromNumberImpl = /* @__PURE__ */ __name(function(just) {
+  return function(nothing) {
+    return function(n) {
+      return (n | 0) === n ? just(n) : nothing;
+    };
+  };
+}, "fromNumberImpl");
 var toNumber = /* @__PURE__ */ __name(function(n) {
   return n;
 }, "toNumber");
 
+// demo/formula1/output/Control.Semigroupoid/index.js
+var semigroupoidFn = {
+  compose: /* @__PURE__ */ __name(function(f) {
+    return function(g) {
+      return function(x) {
+        return f(g(x));
+      };
+    };
+  }, "compose")
+};
+
+// demo/formula1/output/Control.Category/index.js
+var identity = /* @__PURE__ */ __name(function(dict) {
+  return dict.identity;
+}, "identity");
+var categoryFn = {
+  identity: /* @__PURE__ */ __name(function(x) {
+    return x;
+  }, "identity"),
+  Semigroupoid0: /* @__PURE__ */ __name(function() {
+    return semigroupoidFn;
+  }, "Semigroupoid0")
+};
+
+// demo/formula1/output/Data.Boolean/index.js
+var otherwise = true;
+
 // demo/formula1/output/Data.Bounded/foreign.js
+var topInt = 2147483647;
+var bottomInt = -2147483648;
 var topChar = String.fromCharCode(65535);
 var bottomChar = String.fromCharCode(0);
 var topNumber = Number.POSITIVE_INFINITY;
 var bottomNumber = Number.NEGATIVE_INFINITY;
 
+// demo/formula1/output/Data.Ord/foreign.js
+var unsafeCompareImpl = /* @__PURE__ */ __name(function(lt) {
+  return function(eq2) {
+    return function(gt) {
+      return function(x) {
+        return function(y) {
+          return x < y ? lt : x === y ? eq2 : gt;
+        };
+      };
+    };
+  };
+}, "unsafeCompareImpl");
+var ordIntImpl = unsafeCompareImpl;
+
+// demo/formula1/output/Data.Ordering/index.js
+var LT = /* @__PURE__ */ (function() {
+  function LT2() {
+  }
+  __name(LT2, "LT");
+  ;
+  LT2.value = new LT2();
+  return LT2;
+})();
+var GT = /* @__PURE__ */ (function() {
+  function GT2() {
+  }
+  __name(GT2, "GT");
+  ;
+  GT2.value = new GT2();
+  return GT2;
+})();
+var EQ = /* @__PURE__ */ (function() {
+  function EQ2() {
+  }
+  __name(EQ2, "EQ");
+  ;
+  EQ2.value = new EQ2();
+  return EQ2;
+})();
+
+// demo/formula1/output/Data.Ord/index.js
+var ordInt = /* @__PURE__ */ (function() {
+  return {
+    compare: ordIntImpl(LT.value)(EQ.value)(GT.value),
+    Eq0: /* @__PURE__ */ __name(function() {
+      return eqInt;
+    }, "Eq0")
+  };
+})();
+
+// demo/formula1/output/Data.Bounded/index.js
+var top = /* @__PURE__ */ __name(function(dict) {
+  return dict.top;
+}, "top");
+var boundedInt = {
+  top: topInt,
+  bottom: bottomInt,
+  Ord0: /* @__PURE__ */ __name(function() {
+    return ordInt;
+  }, "Ord0")
+};
+var bottom = /* @__PURE__ */ __name(function(dict) {
+  return dict.bottom;
+}, "bottom");
+
+// demo/formula1/output/Data.Maybe/index.js
+var identity1 = /* @__PURE__ */ identity(categoryFn);
+var Nothing = /* @__PURE__ */ (function() {
+  function Nothing2() {
+  }
+  __name(Nothing2, "Nothing");
+  ;
+  Nothing2.value = new Nothing2();
+  return Nothing2;
+})();
+var Just = /* @__PURE__ */ (function() {
+  function Just2(value0) {
+    this.value0 = value0;
+  }
+  __name(Just2, "Just");
+  ;
+  Just2.create = function(value0) {
+    return new Just2(value0);
+  };
+  return Just2;
+})();
+var maybe = /* @__PURE__ */ __name(function(v) {
+  return function(v1) {
+    return function(v2) {
+      if (v2 instanceof Nothing) {
+        return v;
+      }
+      ;
+      if (v2 instanceof Just) {
+        return v1(v2.value0);
+      }
+      ;
+      throw new Error("Failed pattern match at Data.Maybe (line 237, column 1 - line 237, column 51): " + [v.constructor.name, v1.constructor.name, v2.constructor.name]);
+    };
+  };
+}, "maybe");
+var fromMaybe = /* @__PURE__ */ __name(function(a) {
+  return maybe(a)(identity1);
+}, "fromMaybe");
+
 // demo/formula1/output/Data.Number/foreign.js
+var isFiniteImpl = isFinite;
 var abs = Math.abs;
 var cos = Math.cos;
 var exp = Math.exp;
@@ -97,6 +255,35 @@ var pow = /* @__PURE__ */ __name(function(n) {
 }, "pow");
 var sin = Math.sin;
 var sqrt = Math.sqrt;
+
+// demo/formula1/output/Data.Int/index.js
+var top2 = /* @__PURE__ */ top(boundedInt);
+var bottom2 = /* @__PURE__ */ bottom(boundedInt);
+var fromNumber = /* @__PURE__ */ (function() {
+  return fromNumberImpl(Just.create)(Nothing.value);
+})();
+var unsafeClamp = /* @__PURE__ */ __name(function(x) {
+  if (!isFiniteImpl(x)) {
+    return 0;
+  }
+  ;
+  if (x >= toNumber(top2)) {
+    return top2;
+  }
+  ;
+  if (x <= toNumber(bottom2)) {
+    return bottom2;
+  }
+  ;
+  if (otherwise) {
+    return fromMaybe(0)(fromNumber(x));
+  }
+  ;
+  throw new Error("Failed pattern match at Data.Int (line 72, column 1 - line 72, column 29): " + [x.constructor.name]);
+}, "unsafeClamp");
+var floor2 = /* @__PURE__ */ __name(function($29) {
+  return unsafeClamp(floor($29));
+}, "floor");
 
 // demo/formula1/output/Purwgsl.Buffer/foreign.js
 var length = /* @__PURE__ */ __name((arr) => arr.length, "length");
@@ -188,6 +375,13 @@ var mul3 = /* @__PURE__ */ __name(function(v) {
     return new Vec3(v.value0 * v1.value0, v.value1 * v1.value1, v.value2 * v1.value2);
   };
 }, "mul3");
+var mix4 = /* @__PURE__ */ __name(function(v) {
+  return function(v1) {
+    return function(t) {
+      return new Vec4(v.value0 + (v1.value0 - v.value0) * t, v.value1 + (v1.value1 - v.value1) * t, v.value2 + (v1.value2 - v.value2) * t, v.value3 + (v1.value3 - v.value3) * t);
+    };
+  };
+}, "mix4");
 var mix3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return function(t) {
@@ -389,6 +583,105 @@ var smoothstep = /* @__PURE__ */ __name(function(edge0) {
 }, "smoothstep");
 var abs2 = abs;
 
+// demo/formula1/output/Purwgsl.Texture/index.js
+var Texture2D = /* @__PURE__ */ (function() {
+  function Texture2D2(value0, value1, value2) {
+    this.value0 = value0;
+    this.value1 = value1;
+    this.value2 = value2;
+  }
+  __name(Texture2D2, "Texture2D");
+  ;
+  Texture2D2.create = function(value0) {
+    return function(value1) {
+      return function(value2) {
+        return new Texture2D2(value0, value1, value2);
+      };
+    };
+  };
+  return Texture2D2;
+})();
+var LinearRepeat = /* @__PURE__ */ (function() {
+  function LinearRepeat2() {
+  }
+  __name(LinearRepeat2, "LinearRepeat");
+  ;
+  LinearRepeat2.value = new LinearRepeat2();
+  return LinearRepeat2;
+})();
+var LinearClamp = /* @__PURE__ */ (function() {
+  function LinearClamp2() {
+  }
+  __name(LinearClamp2, "LinearClamp");
+  ;
+  LinearClamp2.value = new LinearClamp2();
+  return LinearClamp2;
+})();
+var wrapIdx = /* @__PURE__ */ __name(function(smp) {
+  return function(dim) {
+    return function(i) {
+      if (smp instanceof LinearRepeat) {
+        var m = mod(euclideanRingInt)(i)(dim);
+        var $7 = m < 0;
+        if ($7) {
+          return m + dim | 0;
+        }
+        ;
+        return m;
+      }
+      ;
+      if (smp instanceof LinearClamp) {
+        var $8 = i < 0;
+        if ($8) {
+          return 0;
+        }
+        ;
+        var $9 = i >= dim;
+        if ($9) {
+          return dim - 1 | 0;
+        }
+        ;
+        return i;
+      }
+      ;
+      throw new Error("Failed pattern match at Purwgsl.Texture (line 43, column 21 - line 48, column 57): " + [smp.constructor.name]);
+    };
+  };
+}, "wrapIdx");
+var unpackRgba8 = /* @__PURE__ */ __name(function(p) {
+  var r = toNumber(p & 255) / 255;
+  var g = toNumber(p >>> 8 & 255) / 255;
+  var b = toNumber(p >>> 16 & 255) / 255;
+  var a = toNumber(p >>> 24 & 255) / 255;
+  return new Vec4(r, g, b, a);
+}, "unpackRgba8");
+var sample2D = /* @__PURE__ */ __name(function(v) {
+  return function(smp) {
+    return function(v1) {
+      var fy = v1.value1 * toNumber(v.value1) - 0.5;
+      var ty = fy - floor(fy);
+      var y0 = floor2(fy);
+      var iy0 = wrapIdx(smp)(v.value1)(y0);
+      var iy1 = wrapIdx(smp)(v.value1)(y0 + 1 | 0);
+      var fx = v1.value0 * toNumber(v.value0) - 0.5;
+      var tx = fx - floor(fx);
+      var x0 = floor2(fx);
+      var ix0 = wrapIdx(smp)(v.value0)(x0);
+      var ix1 = wrapIdx(smp)(v.value0)(x0 + 1 | 0);
+      var at = /* @__PURE__ */ __name(function(x) {
+        return function(y) {
+          return unpackRgba8(index(v.value2)((y * v.value0 | 0) + x | 0));
+        };
+      }, "at");
+      var c00 = at(ix0)(iy0);
+      var c01 = at(ix0)(iy1);
+      var c10 = at(ix1)(iy0);
+      var c11 = at(ix1)(iy1);
+      return mix4(mix4(c00)(c10)(tx))(mix4(c01)(c11)(tx))(ty);
+    };
+  };
+}, "sample2D");
+
 // demo/formula1/output/Formula1/index.js
 var TrackPos = /* @__PURE__ */ __name(function(x) {
   return x;
@@ -536,7 +829,25 @@ var vsCar = /* @__PURE__ */ __name(function(params) {
           ;
           return -1;
         })();
-        var isFrontWheel = v.partId === 2;
+        var isFrontWheel = (function() {
+          if (v.partId === 2) {
+            return true;
+          }
+          ;
+          if (v.partId === 9) {
+            return true;
+          }
+          ;
+          if (v.partId === 11) {
+            return true;
+          }
+          ;
+          if (v.partId === 13) {
+            return true;
+          }
+          ;
+          return false;
+        })();
         var stAng = (function() {
           if (isFrontWheel) {
             return racer.steer;
@@ -625,9 +936,9 @@ var vsCar = /* @__PURE__ */ __name(function(params) {
         var rnz = -nx2 * sh + nz2 * ch;
         var worldN = normalize3(add3(scale3(rnx)(frame.right))(add3(scale3(ny1)(frame.up))(scale3(rnz)(frame.fwd))));
         var braking = (function() {
-          var $60 = racer.speed < 52 && racer.drs < 0.1;
-          if ($60) {
-            return 1;
+          var $61 = racer.speed < 60 && racer.drs < 0.1;
+          if ($61) {
+            return clampF((60 - racer.speed) / 22)(0.25)(1);
           }
           ;
           return 0;
@@ -639,6 +950,7 @@ var vsCar = /* @__PURE__ */ __name(function(params) {
           clipPos,
           worldPos,
           normal: worldN,
+          uv: v.uv,
           team: racer.team,
           partId: v.partId,
           drs: racer.drs,
@@ -648,136 +960,39 @@ var vsCar = /* @__PURE__ */ __name(function(params) {
     };
   };
 }, "vsCar");
-var vsScenery = /* @__PURE__ */ __name(function(params) {
-  return function(iid) {
-    return function(v) {
-      var isGantry = iid < 48;
-      var gIdx = div(euclideanRingInt)(iid)(3);
-      var gPart = iid - (gIdx * 3 | 0) | 0;
-      var isStartGantry = gIdx === 0;
-      var s = (function() {
-        if (isGantry) {
-          return toNumber(gIdx) / 16;
-        }
-        ;
-        return fract(toNumber(iid - 48 | 0) / 32 + 0.015);
-      })();
-      var frame = trackFrame(s);
-      var outSide = (function() {
-        var $98 = frame.curvature >= 0;
-        if ($98) {
-          return -1;
-        }
-        ;
-        return 1;
-      })();
-      var placed = (function() {
-        if (isGantry) {
-          var $100 = gPart === 0;
-          if ($100) {
-            var style = (function() {
-              if (isStartGantry) {
-                return 0;
-              }
-              ;
-              return 1;
-            })();
-            var beamH = (function() {
-              if (isStartGantry) {
-                return 1.9;
-              }
-              ;
-              return 0.85;
-            })();
-            var beamD = (function() {
-              if (isStartGantry) {
-                return 1.4;
-              }
-              ;
-              return 0.75;
-            })();
-            return {
-              px: v.pos.value0 * 32.2,
-              py: 8.2 + v.pos.value1 * beamH,
-              pz: v.pos.value2 * beamD,
-              style
-            };
-          }
-          ;
-          var legW = (function() {
-            if (isStartGantry) {
-              return 0.95;
-            }
-            ;
-            return 0.65;
-          })();
-          var legSide = (function() {
-            var $105 = gPart === 1;
-            if ($105) {
-              return -15.9;
-            }
-            ;
-            return 15.9;
-          })();
-          return {
-            px: legSide + v.pos.value0 * legW,
-            py: 4.2 + v.pos.value1 * 8.6,
-            pz: v.pos.value2 * legW,
-            style: 3
-          };
-        }
-        ;
-        var pz = v.pos.value2 * 16;
-        var py = 3 + v.pos.value1 * 6;
-        var latBase = outSide * 24;
-        var px = latBase + v.pos.value0 * 8;
-        return {
-          px,
-          py,
-          pz,
-          style: 2
-        };
-      })();
-      var worldN = normalize3(add3(scale3(v.normal.value0)(frame.right))(add3(scale3(v.normal.value1)(frame.up))(scale3(v.normal.value2)(frame.fwd))));
-      var worldPos = add3(frame.pos)(add3(scale3(placed.px)(frame.right))(add3(scale3(placed.py)(frame.up))(scale3(placed.pz)(frame.fwd))));
-      var clipPos = mulMat4Vec4(params.viewProj)(vec4(worldPos.value0)(worldPos.value1)(worldPos.value2)(1));
-      return {
-        clipPos,
-        worldPos,
-        normal: worldN,
-        style: placed.style,
-        s
-      };
-    };
-  };
-}, "vsScenery");
 var vsTrack = /* @__PURE__ */ __name(function(params) {
   return function(v) {
     var wallSign = (function() {
-      var $118 = v.lat >= 0;
-      if ($118) {
+      var $74 = v.lat >= 0;
+      if ($74) {
         return -1;
       }
       ;
       return 1;
     })();
     var wallH = (function() {
-      var $119 = v.kind === 2;
-      if ($119) {
-        return 1.35;
+      if (v.kind === 2) {
+        return 1.42;
+      }
+      ;
+      if (v.kind === 5) {
+        var $76 = abs2(v.lat) > 11.15 && abs2(v.lat) < 12.15;
+        if ($76) {
+          return 0.085;
+        }
+        ;
+        return 0.01;
       }
       ;
       return 0;
     })();
     var hillLift = (function() {
-      var $120 = v.kind === 1;
-      if ($120) {
+      if (v.kind === 1) {
         var excess = maxF(0)(abs2(v.lat) - 16);
-        return clampF(excess * 0.06)(0)(0.75) - 0.06;
+        return -0.06 - clampF(excess * 0.22)(0)(2.6);
       }
       ;
-      var $121 = v.kind === 4;
-      if ($121) {
+      if (v.kind === 4) {
         return -4.5;
       }
       ;
@@ -785,22 +1000,35 @@ var vsTrack = /* @__PURE__ */ __name(function(params) {
     })();
     var frame = trackFrame(v.s);
     var normal = (function() {
-      var $122 = v.kind === 2 || v.kind === 3;
-      if ($122) {
+      if (v.kind === 2) {
         return scale3(wallSign)(frame.right);
       }
       ;
-      var $123 = v.kind === 4;
-      if ($123) {
+      if (v.kind === 3) {
+        return scale3(wallSign)(frame.right);
+      }
+      ;
+      if (v.kind === 4) {
         return vec3(0)(1)(0);
+      }
+      ;
+      if (v.kind === 5) {
+        var kerbSlope = (function() {
+          var $79 = abs2(v.lat) < 11.4;
+          if ($79) {
+            return -wallSign * 0.24;
+          }
+          ;
+          return wallSign * 0.14;
+        })();
+        return normalize3(add3(frame.up)(scale3(kerbSlope)(frame.right)));
       }
       ;
       return frame.up;
     })();
     var basePos = (function() {
-      var $124 = v.kind === 4;
-      if ($124) {
-        return vec3(v.s * 760)(-1.8)(v.lat * 760);
+      if (v.kind === 4) {
+        return vec3(v.s * 820)(-1.8)(v.lat * 820);
       }
       ;
       return add3(frame.pos)(add3(scale3(v.lat)(frame.right))(scale3(wallH + hillLift)(frame.up)));
@@ -812,6 +1040,7 @@ var vsTrack = /* @__PURE__ */ __name(function(params) {
       normal,
       s: v.s,
       lat: v.lat,
+      curv: frame.curvature,
       kind: v.kind
     };
   };
@@ -824,8 +1053,8 @@ var toneMap = /* @__PURE__ */ __name(function(x) {
 }, "toneMap");
 var teamPalette = /* @__PURE__ */ __name(function(v) {
   var m = v - (div(euclideanRingInt)(v)(8) * 8 | 0) | 0;
-  var $162 = m === 0;
-  if ($162) {
+  var $118 = m === 0;
+  if ($118) {
     return {
       primary: vec3(0.86)(0.04)(0.05),
       accent: vec3(0.98)(0.82)(0.08),
@@ -833,8 +1062,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $163 = m === 1;
-  if ($163) {
+  var $119 = m === 1;
+  if ($119) {
     return {
       primary: vec3(0.98)(0.34)(0.02),
       accent: vec3(0.06)(0.56)(0.92),
@@ -842,8 +1071,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $164 = m === 2;
-  if ($164) {
+  var $120 = m === 2;
+  if ($120) {
     return {
       primary: vec3(0.62)(0.68)(0.74),
       accent: vec3(0.02)(0.82)(0.72),
@@ -851,8 +1080,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $165 = m === 3;
-  if ($165) {
+  var $121 = m === 3;
+  if ($121) {
     return {
       primary: vec3(0.04)(0.08)(0.28),
       accent: vec3(0.95)(0.1)(0.14),
@@ -860,8 +1089,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $166 = m === 4;
-  if ($166) {
+  var $122 = m === 4;
+  if ($122) {
     return {
       primary: vec3(0.01)(0.28)(0.2),
       accent: vec3(0.72)(0.98)(0.12),
@@ -869,8 +1098,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $167 = m === 5;
-  if ($167) {
+  var $123 = m === 5;
+  if ($123) {
     return {
       primary: vec3(0.05)(0.32)(0.88),
       accent: vec3(0.96)(0.24)(0.64),
@@ -878,8 +1107,8 @@ var teamPalette = /* @__PURE__ */ __name(function(v) {
     };
   }
   ;
-  var $168 = m === 6;
-  if ($168) {
+  var $124 = m === 6;
+  if ($124) {
     return {
       primary: vec3(0.16)(0.88)(0.12),
       accent: vec3(0.04)(0.05)(0.06),
@@ -906,7 +1135,7 @@ var sunDirForTime = /* @__PURE__ */ __name(function(v) {
     return normalize3(vec3(-0.22)(0.48)(-0.85));
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 377, column 17 - line 380, column 54): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 387, column 17 - line 390, column 54): " + [v.constructor.name]);
 }, "sunDirForTime");
 var sunColorForTime = /* @__PURE__ */ __name(function(v) {
   if (v instanceof SunnyGP) {
@@ -921,7 +1150,7 @@ var sunColorForTime = /* @__PURE__ */ __name(function(v) {
     return vec3(0.55)(0.72)(1.05);
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 383, column 19 - line 386, column 35): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 393, column 19 - line 396, column 35): " + [v.constructor.name]);
 }, "sunColorForTime");
 var skyColorForDir = /* @__PURE__ */ __name(function(tod) {
   return function(time) {
@@ -953,7 +1182,7 @@ var skyColorForDir = /* @__PURE__ */ __name(function(tod) {
         return add3(add3(base)(cityGlow))(moon);
       }
       ;
-      throw new Error("Failed pattern match at Formula1 (line 407, column 5 - line 428, column 41): " + [tod.constructor.name]);
+      throw new Error("Failed pattern match at Formula1 (line 417, column 5 - line 438, column 41): " + [tod.constructor.name]);
     };
   };
 }, "skyColorForDir");
@@ -987,8 +1216,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                     var $tco_done = false;
                     var $tco_result;
                     function $tco_loop(i, draft, steerAv, brakeAv, push) {
-                      var $231 = i >= n;
-                      if ($231) {
+                      var $187 = i >= n;
+                      if ($187) {
                         $tco_done = true;
                         return {
                           draft: clampF(draft)(0)(1),
@@ -998,8 +1227,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                         };
                       }
                       ;
-                      var $232 = i === selfIdx;
-                      if ($232) {
+                      var $188 = i === selfIdx;
+                      if ($188) {
                         $tco_var_i = i + 1 | 0;
                         $tco_var_draft = draft;
                         $tco_var_steerAv = steerAv;
@@ -1013,8 +1242,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                       var longMeters = ds * 1520;
                       var dLat = other.lat - myLat;
                       var pushDir = (function() {
-                        var $236 = dLat >= 0;
-                        if ($236) {
+                        var $192 = dLat >= 0;
+                        if ($192) {
                           return -1;
                         }
                         ;
@@ -1022,8 +1251,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                       })();
                       var closeLong = abs2(longMeters) < 4.6;
                       var avoidDir = (function() {
-                        var $237 = dLat >= 0;
-                        if ($237) {
+                        var $193 = dLat >= 0;
+                        if ($193) {
                           return -1;
                         }
                         ;
@@ -1031,8 +1260,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                       })();
                       var absLat = abs2(dLat);
                       var brakeAdd = (function() {
-                        var $238 = longMeters > 2 && (longMeters < 7.5 && (absLat < 1.9 && mySpeed > other.speed));
-                        if ($238) {
+                        var $194 = longMeters > 2 && (longMeters < 7.5 && (absLat < 1.9 && mySpeed > other.speed));
+                        if ($194) {
                           return 0.65;
                         }
                         ;
@@ -1056,8 +1285,8 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                         return 0;
                       })();
                       var pushAdd = (function() {
-                        var $241 = closeLong && closeSide;
-                        if ($241) {
+                        var $197 = closeLong && closeSide;
+                        if ($197) {
                           return pushDir * (2.15 - absLat) * 9;
                         }
                         ;
@@ -1088,6 +1317,28 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
     };
   };
 }, "scanTraffic");
+var sampleAtlasTile = /* @__PURE__ */ __name(function(atlas) {
+  return function(smp) {
+    return function(uRep) {
+      return function(vRep) {
+        return function(u0) {
+          return function(v0) {
+            return function(u1) {
+              return function(v1) {
+                var fv = 1 - abs2(fract(vRep * 0.5) * 2 - 1);
+                var fu = 1 - abs2(fract(uRep * 0.5) * 2 - 1);
+                var av = v0 + 48e-4 + fv * (v1 - v0 - 48e-4 * 2);
+                var au = u0 + 48e-4 + fu * (u1 - u0 - 48e-4 * 2);
+                var s = sample2D(atlas)(smp)(vec2(au)(av));
+                return pow3(clamp3(vec3(s.value0)(s.value1)(s.value2))(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(2.2)(2.2)(2.2));
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+}, "sampleAtlasTile");
 var driverHash = /* @__PURE__ */ __name(function(x) {
   var p = fract(x * 0.1031);
   var q = p * (p + 33.33);
@@ -1121,7 +1372,7 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           };
         }
         ;
-        throw new Error("Failed pattern match at Formula1 (line 304, column 15 - line 307, column 82): " + [params.mode.constructor.name]);
+        throw new Error("Failed pattern match at Formula1 (line 314, column 15 - line 317, column 82): " + [params.mode.constructor.name]);
       })();
       var me = index(racers)(idx);
       var traffic = scanTraffic(racers)(idx)(me.s)(me.lat)(me.speed);
@@ -1143,8 +1394,8 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           })();
           var headingVis = clampF(steerNorm * 0.16)(-0.28)(0.28);
           var drsOpen = (function() {
-            var $251 = params.drsInput > 0.5 && (params.brake < 0.1 && !onGravel);
-            if ($251) {
+            var $222 = params.drsInput > 0.5 && (params.brake < 0.1 && !onGravel);
+            if ($222) {
               return 1;
             }
             ;
@@ -1207,8 +1458,8 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
         var lat1 = clampF(me.lat + latStep * dt)(-13.6)(13.6);
         var steerVis = clampF(latStep * 0.035)(-0.36)(0.36);
         var aiDrs = (function() {
-          var $256 = absCurv < 22e-4 && (traffic.brakeAvoid < 0.1 && modeCfg.limitSpd > 70);
-          if ($256) {
+          var $227 = absCurv < 22e-4 && (traffic.brakeAvoid < 0.1 && modeCfg.limitSpd > 70);
+          if ($227) {
             return 1;
           }
           ;
@@ -1218,8 +1469,8 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
         var desiredSpd = baseTarget * (1 - traffic.brakeAvoid * 0.32);
         var spdErr = desiredSpd - me.speed;
         var accelLim = (function() {
-          var $257 = spdErr >= 0;
-          if ($257) {
+          var $228 = spdErr >= 0;
+          if ($228) {
             return 22;
           }
           ;
@@ -1258,6 +1509,111 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
     };
   };
 }, "stepRacer");
+var vsScenery = /* @__PURE__ */ __name(function(params) {
+  return function(iid) {
+    return function(v) {
+      var placed = (function() {
+        var $254 = iid === 0;
+        if ($254) {
+          return {
+            wPos: v.pos,
+            wNorm: v.normal
+          };
+        }
+        ;
+        var $255 = iid < 100;
+        if ($255) {
+          var ty = -2.35;
+          var ti = toNumber(iid - 1 | 0);
+          var yaw = driverHash(ti * 11.3 + 4) * 6.2831853;
+          var sy = sin2(yaw);
+          var sway = (function() {
+            var $256 = v.partId === 9;
+            if ($256) {
+              return sin2(params.time * 1.6 + ti + v.pos.value1) * 0.05;
+            }
+            ;
+            return 0;
+          })();
+          var sc = 4.2 + driverHash(ti * 7.13 + 1) * 3;
+          var s = 0.04 + ti / 96 * 0.86 + driverHash(ti * 1.91) * 5e-3;
+          var ry = v.pos.value1 * sc;
+          var frame = trackFrame(s);
+          var outSide = (function() {
+            var $257 = frame.curvature >= 0;
+            if ($257) {
+              return -1;
+            }
+            ;
+            return 1;
+          })();
+          var dist = 38 + driverHash(ti * 5.43 + 7) * 44;
+          var tx = frame.pos.value0 + frame.right.value0 * (outSide * dist);
+          var tz = frame.pos.value2 + frame.right.value2 * (outSide * dist);
+          var cy = cos2(yaw);
+          var rnx = v.normal.value0 * cy + v.normal.value2 * sy;
+          var rnz = -v.normal.value0 * sy + v.normal.value2 * cy;
+          var rx = (v.pos.value0 * cy + v.pos.value2 * sy + sway) * sc;
+          var rz = (-v.pos.value0 * sy + v.pos.value2 * cy) * sc;
+          return {
+            wPos: vec3(tx + rx)(ty + ry)(tz + rz),
+            wNorm: normalize3(vec3(rnx)(v.normal.value1)(rnz))
+          };
+        }
+        ;
+        var $274 = iid < 200;
+        if ($274) {
+          var li = toNumber(iid - 100 | 0);
+          var s = fract((li + 0.5) / 32);
+          var frame = trackFrame(s);
+          var outSide = (function() {
+            var $275 = frame.curvature >= 0;
+            if ($275) {
+              return -1;
+            }
+            ;
+            return 1;
+          })();
+          var px = outSide * 16.8 + v.pos.value0 * outSide;
+          var wNorm = normalize3(add3(scale3(v.normal.value0 * outSide)(frame.right))(add3(scale3(v.normal.value1)(frame.up))(scale3(v.normal.value2)(frame.fwd))));
+          var wPos = add3(frame.pos)(add3(scale3(px)(frame.right))(add3(scale3(v.pos.value1)(frame.up))(scale3(v.pos.value2)(frame.fwd))));
+          return {
+            wPos,
+            wNorm
+          };
+        }
+        ;
+        var wi = toNumber(iid - 200 | 0);
+        var s = fract(wi / 44 + 0.011);
+        var frame = trackFrame(s);
+        var outSide = (function() {
+          var $276 = frame.curvature >= 0;
+          if ($276) {
+            return -1;
+          }
+          ;
+          return 1;
+        })();
+        var px = outSide * 15 + v.pos.value0 * outSide;
+        var wNorm = normalize3(add3(scale3(v.normal.value0 * outSide)(frame.right))(add3(scale3(v.normal.value1)(frame.up))(scale3(v.normal.value2)(frame.fwd))));
+        var wPos = add3(frame.pos)(add3(scale3(px)(frame.right))(add3(scale3(v.pos.value1)(frame.up))(scale3(v.pos.value2)(frame.fwd))));
+        return {
+          wPos,
+          wNorm
+        };
+      })();
+      var clipPos = mulMat4Vec4(params.viewProj)(vec4(placed.wPos.value0)(placed.wPos.value1)(placed.wPos.value2)(1));
+      return {
+        clipPos,
+        worldPos: placed.wPos,
+        normal: placed.wNorm,
+        uv: v.uv,
+        tint: v.tint,
+        partId: v.partId
+      };
+    };
+  };
+}, "vsScenery");
 var applyFog = /* @__PURE__ */ __name(function(params) {
   return function(worldPos) {
     return function(lit) {
@@ -1284,7 +1640,7 @@ var ambientForTime = /* @__PURE__ */ __name(function(v) {
     return vec3(0.08)(0.12)(0.2);
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 389, column 18 - line 392, column 35): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 399, column 18 - line 402, column 35): " + [v.constructor.name]);
 }, "ambientForTime");
 var fsCar = /* @__PURE__ */ __name(function(params) {
   return function(v) {
@@ -1293,329 +1649,602 @@ var fsCar = /* @__PURE__ */ __name(function(params) {
     var sDir = sunDirForTime(params.timeOfDay);
     var sCol = sunColorForTime(params.timeOfDay);
     var pal = teamPalette(v.team);
+    var nightSpot = (function() {
+      if (params.timeOfDay instanceof NightGP) {
+        return scale3(0.35 + 0.45 * pow4(0.5 + 0.5 * sin2(v.worldPos.value0 * 0.06 + v.worldPos.value2 * 0.05))(4))(vec3(0.88)(0.94)(1));
+      }
+      ;
+      return vec3(0)(0)(0);
+    })();
     var n = normalize3(v.normal);
     var ndotl = maxF(dot3(n)(sDir))(0);
     var ndotv = maxF(dot3(n)(viewDir))(0);
+    var lightCol = add3(sCol)(nightSpot);
+    var incDir = scale3(-1)(viewDir);
+    var reflDir = reflect3(incDir)(n);
+    var skyRefl = skyColorForDir(params.timeOfDay)(params.time)(reflDir);
+    var hemiAo = 0.56 + 0.44 * clampF(n.value1 * 0.5 + 0.5)(0)(1);
+    var halfV = normalize3(add3(sDir)(viewDir));
+    var ndoth = maxF(dot3(n)(halfV))(0);
+    var fresnel = 0.04 + 0.96 * pow4(1 - ndotv)(4.5);
+    var compMod = v.team - (div(euclideanRingInt)(v.team)(3) * 3 | 0) | 0;
+    var pirelliRing = (function() {
+      if (compMod === 0) {
+        return vec3(0.96)(0.08)(0.08);
+      }
+      ;
+      if (compMod === 1) {
+        return vec3(0.98)(0.8)(0.06);
+      }
+      ;
+      return vec3(0.94)(0.96)(0.98);
+    })();
     var mat = (function() {
-      var $275 = v.partId === 1;
-      if ($275) {
+      if (v.partId === 1) {
+        var weave = 0.5 + 0.5 * sin2((v.uv.value0 * 80 + v.uv.value1 * 80) * 6.283) * sin2((v.uv.value0 * 80 - v.uv.value1 * 80) * 6.283);
+        var cBase = mix3(vec3(0.028)(0.032)(0.038))(vec3(0.082)(0.088)(0.098))(weave);
         return {
-          base: vec3(0.055)(0.06)(0.07),
-          specPow: 38,
-          specStr: 0.45,
-          reflStr: 0.25,
+          base: cBase,
+          specPow: 52,
+          specStr: 0.58,
+          coatStr: 0.22,
+          reflStr: 0.2,
           emissive: vec3(0)(0)(0)
         };
       }
       ;
-      var $276 = v.partId === 2 || v.partId === 3;
-      if ($276) {
+      if (v.partId === 13) {
         return {
-          base: vec3(0.032)(0.034)(0.038),
-          specPow: 16,
-          specStr: 0.16,
-          reflStr: 0.08,
+          base: vec3(0.038)(0.042)(0.048),
+          specPow: 48,
+          specStr: 0.52,
+          coatStr: 0.18,
+          reflStr: 0.18,
           emissive: vec3(0)(0)(0)
         };
       }
       ;
-      var $277 = v.partId === 4;
-      if ($277) {
-        var drsGlow = scale3(v.drs * 0.55)(vec3(0.05)(0.95)(0.52));
+      if (v.partId === 2) {
+        var isRing = v.uv.value0 > 0.38 && v.uv.value0 < 0.56;
+        var tCol = (function() {
+          if (isRing) {
+            return pirelliRing;
+          }
+          ;
+          return vec3(0.025)(0.027)(0.031);
+        })();
+        return {
+          base: tCol,
+          specPow: 18,
+          specStr: 0.18,
+          coatStr: 0,
+          reflStr: 0.06,
+          emissive: vec3(0)(0)(0)
+        };
+      }
+      ;
+      if (v.partId === 3) {
+        var isRing = v.uv.value0 > 0.38 && v.uv.value0 < 0.56;
+        var tCol = (function() {
+          if (isRing) {
+            return pirelliRing;
+          }
+          ;
+          return vec3(0.025)(0.027)(0.031);
+        })();
+        return {
+          base: tCol,
+          specPow: 18,
+          specStr: 0.18,
+          coatStr: 0,
+          reflStr: 0.06,
+          emissive: vec3(0)(0)(0)
+        };
+      }
+      ;
+      if (v.partId === 4) {
+        var drsGlow = scale3(v.drs * 0.42)(vec3(0.05)(0.95)(0.52));
         return {
           base: pal.accent,
-          specPow: 96,
-          specStr: 0.95,
-          reflStr: 0.55,
+          specPow: 86,
+          specStr: 0.85,
+          coatStr: 0.55,
+          reflStr: 0.32,
           emissive: drsGlow
         };
       }
       ;
-      var $278 = v.partId === 5;
-      if ($278) {
+      if (v.partId === 5) {
         var pulse = 0.55 + 0.45 * sin2(params.time * 14);
-        var em = scale3(1.6 + v.braking * 2.2 + pulse * 0.8)(vec3(1)(0.06)(0.04));
+        var em = scale3(1.6 + v.braking * 2.4 + pulse * 0.9)(vec3(1)(0.05)(0.03));
         return {
           base: vec3(0.45)(0.02)(0.02),
           specPow: 64,
           specStr: 0.6,
-          reflStr: 0.2,
+          coatStr: 0.3,
+          reflStr: 0.15,
           emissive: em
         };
       }
       ;
-      var $279 = v.partId === 6;
-      if ($279) {
+      if (v.partId === 6) {
+        var helmBand = abs2(v.uv.value1 - 0.5) < 0.08;
+        var hCol = (function() {
+          if (helmBand) {
+            return pal.accent;
+          }
+          ;
+          return pal.stripe;
+        })();
         return {
-          base: pal.stripe,
+          base: hCol,
           specPow: 160,
-          specStr: 1.4,
-          reflStr: 0.72,
+          specStr: 1.2,
+          coatStr: 0.85,
+          reflStr: 0.42,
           emissive: vec3(0)(0)(0)
         };
       }
       ;
-      var $280 = v.partId === 7;
-      if ($280) {
+      if (v.partId === 7) {
         return {
-          base: vec3(0.012)(0.014)(0.018),
+          base: vec3(8e-3)(0.01)(0.013),
           specPow: 4,
           specStr: 0,
+          coatStr: 0,
           reflStr: 0,
           emissive: vec3(0)(0)(0)
         };
       }
       ;
+      if (v.partId === 8) {
+        return {
+          base: vec3(0.02)(0.05)(0.11),
+          specPow: 240,
+          specStr: 1.8,
+          coatStr: 1.1,
+          reflStr: 0.85,
+          emissive: vec3(0)(0)(0)
+        };
+      }
+      ;
+      if (v.partId === 9) {
+        return {
+          base: vec3(0.44)(0.47)(0.52),
+          specPow: 120,
+          specStr: 1.45,
+          coatStr: 0.5,
+          reflStr: 0.48,
+          emissive: vec3(0)(0)(0)
+        };
+      }
+      ;
+      if (v.partId === 10) {
+        return {
+          base: vec3(0.46)(0.49)(0.54),
+          specPow: 120,
+          specStr: 1.45,
+          coatStr: 0.5,
+          reflStr: 0.48,
+          emissive: vec3(0)(0)(0)
+        };
+      }
+      ;
+      if (v.partId === 11) {
+        var heat = scale3(v.braking * 2.4)(vec3(1)(0.24)(0.03));
+        return {
+          base: vec3(0.16)(0.17)(0.19),
+          specPow: 64,
+          specStr: 0.75,
+          coatStr: 0,
+          reflStr: 0.18,
+          emissive: heat
+        };
+      }
+      ;
+      if (v.partId === 12) {
+        var heat = scale3(v.braking * 2)(vec3(1)(0.22)(0.03));
+        return {
+          base: vec3(0.16)(0.17)(0.19),
+          specPow: 64,
+          specStr: 0.75,
+          coatStr: 0,
+          reflStr: 0.18,
+          emissive: heat
+        };
+      }
+      ;
+      var sideAccentL = abs2(v.uv.value1 - 0.26) < 0.042 && (v.uv.value0 > 0.28 && v.uv.value0 < 0.68);
+      var sideAccent = abs2(v.uv.value1 - 0.74) < 0.042 && (v.uv.value0 > 0.28 && v.uv.value0 < 0.68);
+      var centerPin = abs2(v.uv.value1 - 0.5) < 0.025 && (v.uv.value0 > 0.46 && v.uv.value0 < 0.9);
+      var bodyCol = (function() {
+        if (centerPin) {
+          return pal.stripe;
+        }
+        ;
+        var $328 = sideAccent || sideAccentL;
+        if ($328) {
+          return pal.accent;
+        }
+        ;
+        return pal.primary;
+      })();
       return {
-        base: pal.primary,
-        specPow: 140,
-        specStr: 1.35,
-        reflStr: 0.65,
+        base: bodyCol,
+        specPow: 46,
+        specStr: 0.65,
+        coatStr: 1.15,
+        reflStr: 0.3,
         emissive: vec3(0)(0)(0)
       };
     })();
-    var incDir = scale3(-1)(viewDir);
-    var reflDir = reflect3(incDir)(n);
-    var skyRefl = skyColorForDir(params.timeOfDay)(params.time)(reflDir);
-    var hemiAo = 0.62 + 0.38 * clampF(n.value1 * 0.5 + 0.5)(0)(1);
-    var halfV = normalize3(add3(sDir)(viewDir));
-    var ndoth = maxF(dot3(n)(halfV))(0);
-    var spec = scale3(pow4(ndoth)(mat.specPow) * mat.specStr)(sCol);
-    var fresnel = 0.04 + 0.96 * pow4(1 - ndotv)(5);
     var refl = scale3(fresnel * mat.reflStr)(skyRefl);
+    var specBroad = scale3(pow4(ndoth)(mat.specPow) * mat.specStr)(lightCol);
+    var specCoat = scale3(pow4(ndoth)(210) * mat.coatStr)(lightCol);
     var ambCol = ambientForTime(params.timeOfDay);
-    var diff = mul3(mat.base)(add3(scale3(ndotl)(sCol))(scale3(hemiAo)(ambCol)));
-    var lit = add3(add3(add3(diff)(spec))(refl))(mat.emissive);
+    var diff = mul3(mat.base)(add3(scale3(ndotl)(lightCol))(scale3(hemiAo)(add3(ambCol)(scale3(0.45)(nightSpot)))));
+    var lit = add3(add3(add3(add3(diff)(specBroad))(specCoat))(refl))(mat.emissive);
     var col = toneMap(applyFog(params)(v.worldPos)(lit));
     return vec4(col.value0)(col.value1)(col.value2)(1);
   };
 }, "fsCar");
 var fsScenery = /* @__PURE__ */ __name(function(params) {
-  return function(v) {
-    var sDir = sunDirForTime(params.timeOfDay);
-    var sCol = sunColorForTime(params.timeOfDay);
-    var n = normalize3(v.normal);
-    var ndotl = maxF(dot3(n)(sDir))(0);
-    var isNight = (function() {
-      if (params.timeOfDay instanceof NightGP) {
-        return 1;
-      }
-      ;
-      return 0;
-    })();
-    var ambCol = ambientForTime(params.timeOfDay);
-    var lit = (function() {
-      var $307 = v.style === 0;
-      if ($307) {
-        var base = vec3(0.06)(0.08)(0.12);
-        var band = fract((v.worldPos.value0 + v.worldPos.value2) * 0.22);
-        var isPod = band > 0.35 && band < 0.65;
-        var podCol = (function() {
-          if (isPod) {
-            return scale3(1.1 + isNight * 1.4)(vec3(0.05)(0.95)(0.42));
+  return function(atlas) {
+    return function(smp) {
+      return function(v) {
+        var viewDir = normalize3(sub3(params.cameraPos)(v.worldPos));
+        var texS = sample2D(atlas)(smp)(v.uv);
+        var texLin = pow3(clamp3(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(2.2)(2.2)(2.2));
+        var sDir = sunDirForTime(params.timeOfDay);
+        var sCol = sunColorForTime(params.timeOfDay);
+        var rawN = normalize3(v.normal);
+        var n = (function() {
+          if (v.partId === 9) {
+            var $369 = dot3(rawN)(viewDir) < 0;
+            if ($369) {
+              return scale3(-1)(rawN);
+            }
+            ;
+            return rawN;
           }
           ;
-          return vec3(0.04)(0.06)(0.1);
+          return rawN;
         })();
-        return add3(mul3(base)(add3(scale3(ndotl)(sCol))(ambCol)))(podCol);
-      }
-      ;
-      var $309 = v.style === 1;
-      if ($309) {
-        var lampGlow = scale3(0.18 + isNight * 1.85)(vec3(0.9)(0.96)(1));
-        var base = vec3(0.1)(0.14)(0.22);
-        return add3(mul3(base)(add3(scale3(ndotl)(sCol))(ambCol)))(lampGlow);
-      }
-      ;
-      var $310 = v.style === 3;
-      if ($310) {
-        return mul3(vec3(0.2)(0.24)(0.3))(add3(scale3(ndotl)(sCol))(ambCol));
-      }
-      ;
-      var tier = fract(v.worldPos.value1 * 0.85);
-      var seat = fract(v.worldPos.value0 * 0.85 + v.worldPos.value2 * 0.65);
-      var crowd = (function() {
-        var $311 = seat < 0.25;
-        if ($311) {
-          return vec3(0.52)(0.12)(0.14);
-        }
-        ;
-        var $312 = seat < 0.5;
-        if ($312) {
-          return vec3(0.14)(0.34)(0.56);
-        }
-        ;
-        var $313 = seat < 0.75;
-        if ($313) {
-          return vec3(0.58)(0.48)(0.16);
-        }
-        ;
-        return vec3(0.44)(0.48)(0.54);
-      })();
-      var albedo = (function() {
-        var $314 = tier > 0.42;
-        if ($314) {
-          return crowd;
-        }
-        ;
-        return vec3(0.16)(0.18)(0.22);
-      })();
-      return mul3(albedo)(add3(scale3(ndotl)(sCol))(ambCol));
-    })();
-    var col = toneMap(applyFog(params)(v.worldPos)(lit));
-    return vec4(col.value0)(col.value1)(col.value2)(1);
+        var ndotl = maxF(dot3(n)(sDir))(0);
+        var ndotv = maxF(dot3(n)(viewDir))(0);
+        var isNight = (function() {
+          if (params.timeOfDay instanceof NightGP) {
+            return 1;
+          }
+          ;
+          return 0;
+        })();
+        var fresnel = pow4(1 - ndotv)(3.5);
+        var ambCol = ambientForTime(params.timeOfDay);
+        var lit = (function() {
+          if (v.partId === 5) {
+            var boost = 1.25 + isNight * 2.2;
+            return scale3(boost)(v.tint);
+          }
+          ;
+          if (v.partId === 6) {
+            var reflDir = reflect3(scale3(-1)(viewDir))(n);
+            var skyRefl = skyColorForDir(params.timeOfDay)(params.time)(reflDir);
+            var interiorGlow = scale3(isNight * 0.55)(vec3(1)(0.85)(0.58));
+            return add3(add3(mul3(scale3(0.25)(v.tint))(add3(scale3(ndotl)(sCol))(ambCol)))(scale3(0.35 + 0.6 * fresnel)(skyRefl)))(interiorGlow);
+          }
+          ;
+          if (v.partId === 4) {
+            var standLight = add3(scale3(ndotl * 0.9 + 0.18)(sCol))(add3(ambCol)(scale3(isNight * 0.38)(vec3(0.9)(0.94)(1))));
+            var seatHash = fract(sin2(floor3(v.worldPos.value0 * 1.45) * 12.989 + floor3(v.worldPos.value2 * 1.45) * 78.233 + floor3(v.worldPos.value1 * 1.2) * 37.719) * 43758.54);
+            var crowdCol = (function() {
+              var $373 = seatHash < 0.2;
+              if ($373) {
+                return vec3(0.82)(0.08)(0.1);
+              }
+              ;
+              var $374 = seatHash < 0.38;
+              if ($374) {
+                return vec3(0.96)(0.4)(0.04);
+              }
+              ;
+              var $375 = seatHash < 0.56;
+              if ($375) {
+                return vec3(0.1)(0.38)(0.84);
+              }
+              ;
+              var $376 = seatHash < 0.72;
+              if ($376) {
+                return vec3(0.92)(0.86)(0.18);
+              }
+              ;
+              var $377 = seatHash < 0.86;
+              if ($377) {
+                return vec3(0.86)(0.88)(0.92);
+              }
+              ;
+              return vec3(0.14)(0.16)(0.2);
+            })();
+            return mul3(crowdCol)(standLight);
+          }
+          ;
+          if (v.partId === 9) {
+            var sunStep = smoothstep(-0.28)(0.78)(dot3(n)(sDir));
+            var direct = scale3(sunStep * 1.25 + 0.18)(sCol);
+            var backlit = pow4(maxF(dot3(viewDir)(scale3(-1)(sDir)))(0))(2.5);
+            var translucency = scale3(backlit * 0.45)(sCol);
+            var albedo = mul3(texLin)(v.tint);
+            return mul3(albedo)(add3(add3(direct)(scale3(1.15)(ambCol)))(translucency));
+          }
+          ;
+          if (v.partId === 10) {
+            var halfV = normalize3(add3(sDir)(viewDir));
+            var spec = scale3(pow4(maxF(dot3(n)(halfV))(0))(24) * 0.25)(sCol);
+            var albedo = mul3(add3(scale3(0.75)(texLin))(vec3(0.12)(0.12)(0.13)))(v.tint);
+            return add3(mul3(albedo)(add3(scale3(ndotl)(sCol))(add3(ambCol)(scale3(isNight * 0.32)(vec3(0.9)(0.95)(1))))))(spec);
+          }
+          ;
+          var specStr = (function() {
+            if (v.partId === 2) {
+              return 0.55;
+            }
+            ;
+            if (v.partId === 3) {
+              return 0.45;
+            }
+            ;
+            return 0.08;
+          })();
+          var specPow = (function() {
+            if (v.partId === 2) {
+              return 42;
+            }
+            ;
+            if (v.partId === 3) {
+              return 56;
+            }
+            ;
+            return 18;
+          })();
+          var isDistantNature = (function() {
+            if (v.partId === 7) {
+              return true;
+            }
+            ;
+            if (v.partId === 8) {
+              return true;
+            }
+            ;
+            return false;
+          })();
+          var nightFill = (function() {
+            if (isDistantNature) {
+              return vec3(0)(0)(0);
+            }
+            ;
+            return scale3(isNight * 0.24)(vec3(0.88)(0.93)(1));
+          })();
+          var hillDim = (function() {
+            var $382 = v.partId === 7;
+            if ($382) {
+              return 1 - isNight * 0.65;
+            }
+            ;
+            return 1;
+          })();
+          var halfV = normalize3(add3(sDir)(viewDir));
+          var spec = scale3(pow4(maxF(dot3(n)(halfV))(0))(specPow) * specStr)(sCol);
+          var albedo = mul3(texLin)(v.tint);
+          return add3(mul3(scale3(hillDim)(albedo))(add3(scale3(ndotl)(sCol))(add3(ambCol)(nightFill))))(spec);
+        })();
+        var col = toneMap(applyFog(params)(v.worldPos)(lit));
+        return vec4(col.value0)(col.value1)(col.value2)(1);
+      };
+    };
   };
 }, "fsScenery");
 var fsTrack = /* @__PURE__ */ __name(function(params) {
-  return function(v) {
-    var toCam = sub3(params.cameraPos)(v.worldPos);
-    var viewDir = normalize3(toCam);
-    var sStartDist = (function() {
-      var $335 = v.s > 0.5;
-      if ($335) {
-        return (1 - v.s) * 1520;
-      }
-      ;
-      return v.s * 1520;
-    })();
-    var sNearStart = v.s < 45e-4 || v.s > 0.9955;
-    var sDir = sunDirForTime(params.timeOfDay);
-    var sCol = sunColorForTime(params.timeOfDay);
-    var n = normalize3(v.normal);
-    var ndotl = maxF(dot3(n)(sDir))(0);
-    var lampPool = pow4(0.5 + 0.5 * cos2(v.s * 6.2831853 * 32))(6);
-    var nightBoost = (function() {
-      if (params.timeOfDay instanceof NightGP) {
-        return scale3(lampPool * 0.65)(vec3(0.88)(0.94)(1));
-      }
-      ;
-      return vec3(0)(0)(0);
-    })();
-    var kerbStripe = fract(floor3(v.s * 340) * 0.5) > 0.25;
-    var halfV = normalize3(add3(sDir)(viewDir));
-    var ndoth = maxF(dot3(n)(halfV))(0);
-    var g2 = fract(v.worldPos.value0 * 0.739 - v.worldPos.value2 * 0.293);
-    var g1 = fract(v.worldPos.value0 * 0.371 + v.worldPos.value2 * 0.523);
-    var grain = fract((g1 + g2) * (g1 * 17.3 + g2 * 13.7 + 1));
-    var chkV = floor3((v.lat + 12) * 0.95);
-    var chkU = floor3(sStartDist * 0.95);
-    var chkParity = fract((chkU + chkV) * 0.5);
-    var ambCol = ambientForTime(params.timeOfDay);
-    var absLat = abs2(v.lat);
-    var isCenterDash = absLat < 0.14 && fract(v.s * 110) < 0.42;
-    var isCheckered = sNearStart && absLat < 10.6;
-    var isKerb = absLat >= 10.85 && absLat <= 12.35;
-    var isWhiteLine = absLat >= 10.35 && absLat < 10.85;
-    var surf = (function() {
-      var $338 = v.kind === 4;
-      if ($338) {
-        var patch = 0.5 + 0.5 * sin2(v.worldPos.value0 * 0.025) * cos2(v.worldPos.value2 * 0.025);
-        return {
-          albedo: mix3(vec3(0.032)(0.115)(0.032))(vec3(0.055)(0.155)(0.042))(patch),
-          spec: 0.02
-        };
-      }
-      ;
-      var $339 = v.kind === 2 || v.kind === 3;
-      if ($339) {
-        var panel = fract(floor3(v.s * 180) * 0.3333);
-        var pCol = (function() {
-          var $340 = panel < 0.33;
-          if ($340) {
-            return vec3(0.82)(0.08)(0.1);
+  return function(atlas) {
+    return function(smp) {
+      return function(v) {
+        var toCam = sub3(params.cameraPos)(v.worldPos);
+        var viewDir = normalize3(toCam);
+        var slotFrac = fract((0.99 - v.s) * 142);
+        var sStartDist = (function() {
+          var $407 = v.s > 0.5;
+          if ($407) {
+            return (1 - v.s) * 1520;
           }
           ;
-          var $341 = panel < 0.66;
-          if ($341) {
-            return vec3(0.86)(0.88)(0.92);
-          }
-          ;
-          return vec3(0.08)(0.26)(0.62);
+          return v.s * 1520;
         })();
-        return {
-          albedo: pCol,
-          spec: 0.35
-        };
-      }
-      ;
-      var $342 = v.kind === 1;
-      if ($342) {
-        var $343 = absLat < 18.5;
-        if ($343) {
+        var sNearStart = v.s < 38e-4 || v.s > 0.9962;
+        var sMeters = v.s * 1520;
+        var wallTex = sampleAtlasTile(atlas)(smp)(sMeters * 0.2)(v.worldPos.value1 * 0.45)(0.75)(0.5)(1)(0.75);
+        var sDir = sunDirForTime(params.timeOfDay);
+        var sCol = sunColorForTime(params.timeOfDay);
+        var n = normalize3(v.normal);
+        var ndotl = maxF(dot3(n)(sDir))(0);
+        var ndotv = maxF(dot3(n)(viewDir))(0);
+        var lampPool = pow4(0.5 + 0.5 * cos2(v.s * 6.2831853 * 32))(5);
+        var nightBoost = (function() {
+          if (params.timeOfDay instanceof NightGP) {
+            return scale3(lampPool * 0.95 + 0.14)(vec3(0.9)(0.95)(1.02));
+          }
+          ;
+          return vec3(0)(0)(0);
+        })();
+        var lightCol = add3(sCol)(nightBoost);
+        var kerbStripe = fract(floor3(sMeters * 0.28) * 0.5) > 0.25;
+        var halfV = normalize3(add3(sDir)(viewDir));
+        var ndoth = maxF(dot3(n)(halfV))(0);
+        var gridSlot = floor3((0.99 - v.s) * 142);
+        var slotSide = (function() {
+          var $410 = fract(gridSlot * 0.5) > 0.25;
+          if ($410) {
+            return 3.2;
+          }
+          ;
+          return -3.2;
+        })();
+        var gravelTex = sampleAtlasTile(atlas)(smp)(sMeters * 0.25)(v.lat * 0.25)(0.5)(0)(1)(0.5);
+        var grassTex = sampleAtlasTile(atlas)(smp)(v.worldPos.value0 * 0.065)(v.worldPos.value2 * 0.065)(0)(0.5)(0.5)(1);
+        var fresnel = pow4(1 - ndotv)(4);
+        var dBoxX = abs2(v.lat - slotSide);
+        var chkV = floor3((v.lat + 12) * 1.15);
+        var chkU = floor3(sStartDist * 1.15);
+        var chkParity = fract((chkU + chkV) * 0.5);
+        var asphaltTex = sampleAtlasTile(atlas)(smp)(sMeters * 0.22)(v.lat * 0.22)(0)(0)(0.5)(0.5);
+        var ambCol = ambientForTime(params.timeOfDay);
+        var absLat = abs2(v.lat);
+        var inGridZone = v.s > 0.92 && (v.s < 0.99 && absLat < 7.2);
+        var isGridFront = inGridZone && (slotFrac < 0.075 && dBoxX < 1.35);
+        var isGridSide = inGridZone && (slotFrac < 0.42 && abs2(dBoxX - 1.35) < 0.14);
+        var isGridMark = isGridFront || isGridSide;
+        var isCheckered = sNearStart && absLat < 10.45;
+        var isDrsLine = (abs2(v.s - 0.065) < 5e-4 || abs2(v.s - 0.52) < 5e-4) && absLat < 10.35;
+        var isWhiteLine = absLat >= 10.32 && absLat < 10.82;
+        var surf = (function() {
+          if (v.kind === 4) {
+            var patch = 0.85 + 0.25 * sin2(v.worldPos.value0 * 0.018) * cos2(v.worldPos.value2 * 0.018);
+            return {
+              albedo: scale3(patch * 0.85)(grassTex),
+              spec: 0.03,
+              specPow: 12
+            };
+          }
+          ;
+          if (v.kind === 2) {
+            var panel = fract(floor3(sMeters * 0.14) * 0.3333);
+            var pTint = (function() {
+              var $412 = panel < 0.33;
+              if ($412) {
+                return vec3(0.98)(0.12)(0.14);
+              }
+              ;
+              var $413 = panel < 0.66;
+              if ($413) {
+                return vec3(1.05)(1.07)(1.1);
+              }
+              ;
+              return vec3(0.12)(0.34)(0.82);
+            })();
+            return {
+              albedo: mul3(wallTex)(pTint),
+              spec: 0.42,
+              specPow: 36
+            };
+          }
+          ;
+          if (v.kind === 3) {
+            var panel = fract(floor3(sMeters * 0.14) * 0.3333);
+            var pTint = (function() {
+              var $414 = panel < 0.33;
+              if ($414) {
+                return vec3(0.98)(0.12)(0.14);
+              }
+              ;
+              var $415 = panel < 0.66;
+              if ($415) {
+                return vec3(1.05)(1.07)(1.1);
+              }
+              ;
+              return vec3(0.12)(0.34)(0.82);
+            })();
+            return {
+              albedo: mul3(wallTex)(pTint),
+              spec: 0.42,
+              specPow: 36
+            };
+          }
+          ;
+          if (v.kind === 5) {
+            var kGrain = add3(scale3(0.35)(asphaltTex))(vec3(0.72)(0.72)(0.72));
+            var kCol = (function() {
+              if (kerbStripe) {
+                return vec3(0.88)(0.05)(0.06);
+              }
+              ;
+              return vec3(0.95)(0.96)(0.98);
+            })();
+            return {
+              albedo: mul3(kCol)(kGrain),
+              spec: 0.26,
+              specPow: 24
+            };
+          }
+          ;
+          if (v.kind === 1) {
+            var $417 = absLat < 18.6;
+            if ($417) {
+              var rake = 0.9 + 0.12 * sin2(absLat * 6.5);
+              return {
+                albedo: scale3(rake)(gravelTex),
+                spec: 0.06,
+                specPow: 14
+              };
+            }
+            ;
+            var mow = 0.84 + 0.24 * sin2(sMeters * 0.38);
+            return {
+              albedo: scale3(mow)(grassTex),
+              spec: 0.05,
+              specPow: 16
+            };
+          }
+          ;
+          if (isCheckered) {
+            var c = (function() {
+              var $419 = chkParity > 0.25;
+              if ($419) {
+                return vec3(0.95)(0.96)(0.98);
+              }
+              ;
+              return vec3(0.025)(0.028)(0.032);
+            })();
+            return {
+              albedo: c,
+              spec: 0.32,
+              specPow: 32
+            };
+          }
+          ;
+          var $420 = isWhiteLine || (isGridMark || isDrsLine);
+          if ($420) {
+            var paint = add3(scale3(0.3)(asphaltTex))(vec3(0.82)(0.84)(0.86));
+            return {
+              albedo: paint,
+              spec: 0.34,
+              specPow: 34
+            };
+          }
+          ;
+          var apexLat = clampF(v.curv * -1250)(-7.4)(7.4);
+          var dLine = abs2(v.lat - apexLat);
+          var rubber = exp2(-(dLine * dLine * 0.16)) * 0.52;
+          var specAmt = 0.28 + rubber * 0.62 + fresnel * 0.26;
+          var tarmac = scale3(1.68 - rubber)(asphaltTex);
           return {
-            albedo: mix3(vec3(0.44)(0.41)(0.36))(vec3(0.32)(0.3)(0.26))(grain),
-            spec: 0.05
+            albedo: tarmac,
+            spec: specAmt,
+            specPow: 38 + rubber * 40
           };
-        }
-        ;
-        var mow = 0.5 + 0.5 * sin2(v.s * 6.2831853 * 90);
-        return {
-          albedo: mix3(vec3(0.055)(0.165)(0.045))(vec3(0.085)(0.225)(0.062))(mow * 0.6 + grain * 0.4),
-          spec: 0.04
-        };
-      }
-      ;
-      if (isCheckered) {
-        var c = (function() {
-          var $345 = chkParity > 0.25;
-          if ($345) {
-            return vec3(0.94)(0.95)(0.98);
-          }
-          ;
-          return vec3(0.04)(0.04)(0.05);
         })();
-        return {
-          albedo: c,
-          spec: 0.25
-        };
-      }
-      ;
-      if (isKerb) {
-        var c = (function() {
-          if (kerbStripe) {
-            return vec3(0.88)(0.07)(0.07);
-          }
-          ;
-          return vec3(0.94)(0.95)(0.97);
-        })();
-        return {
-          albedo: c,
-          spec: 0.22
-        };
-      }
-      ;
-      if (isWhiteLine) {
-        return {
-          albedo: vec3(0.92)(0.94)(0.96),
-          spec: 0.24
-        };
-      }
-      ;
-      var groove = exp2(-(abs2(absLat - 3.6) * 0.65)) * 0.22;
-      var baseAsphalt = vec3(0.085 - groove * 0.12 + grain * 0.018)(0.09 - groove * 0.12 + grain * 0.018)(0.1 - groove * 0.12 + grain * 0.02);
-      var marked = (function() {
-        if (isCenterDash) {
-          return mix3(baseAsphalt)(vec3(0.45)(0.48)(0.52))(0.45);
-        }
-        ;
-        return baseAsphalt;
-      })();
-      return {
-        albedo: marked,
-        spec: 0.38
+        var diff = mul3(surf.albedo)(add3(scale3(ndotl)(lightCol))(add3(ambCol)(scale3(0.55)(nightBoost))));
+        var spec = scale3(pow4(ndoth)(surf.specPow) * surf.spec)(lightCol);
+        var lit = add3(diff)(spec);
+        var col = toneMap(applyFog(params)(v.worldPos)(lit));
+        return vec4(col.value0)(col.value1)(col.value2)(1);
       };
-    })();
-    var diff = mul3(surf.albedo)(add3(scale3(ndotl)(sCol))(add3(ambCol)(nightBoost)));
-    var spec = scale3(pow4(ndoth)(28) * surf.spec)(add3(sCol)(nightBoost));
-    var lit = add3(diff)(spec);
-    var col = toneMap(applyFog(params)(v.worldPos)(lit));
-    return vec4(col.value0)(col.value1)(col.value2)(1);
+    };
   };
 }, "fsTrack");
 export {
   ChaosSprint,
   GrandPrix,
   LateralOff,
+  LinearClamp,
+  LinearRepeat,
   Mat3,
   Mat4,
   NightGP,
@@ -1624,6 +2253,7 @@ export {
   SunnyGP,
   SunsetGP,
   TeamId,
+  Texture2D,
   TrackPos,
   Vec2,
   Vec3,
@@ -1633,6 +2263,7 @@ export {
   fsTrack,
   mat3,
   mat4,
+  sample2D,
   shadeSky,
   stepRacer,
   trackFrame,

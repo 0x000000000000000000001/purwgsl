@@ -45,29 +45,31 @@ export const LAYOUT = {
     ]
   },
   CarVertex: {
-    size: 32,
+    size: 48,
     align: 16,
-    stride: 32,
+    stride: 48,
     addressSpace: "storage",
     fields: [
       { name: "pos", psName: "pos", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
       { name: "normal", psName: "normal", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
-      { name: "partId", psName: "partId", type: "i32", offset: 28, size: 4, align: 4 }
+      { name: "uv", psName: "uv", type: "vec2<f32>", offset: 32, size: 8, align: 8 },
+      { name: "partId", psName: "partId", type: "i32", offset: 40, size: 4, align: 4 }
     ]
   },
   CarVaryings: {
-    size: 64,
+    size: 80,
     align: 16,
-    stride: 64,
+    stride: 80,
     addressSpace: "storage",
     fields: [
       { name: "clipPos", psName: "clipPos", type: "vec4<f32>", offset: 0, size: 16, align: 16 },
       { name: "worldPos", psName: "worldPos", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
       { name: "normal", psName: "normal", type: "vec3<f32>", offset: 32, size: 12, align: 16 },
-      { name: "team", psName: "team", type: "i32", offset: 44, size: 4, align: 4 },
-      { name: "partId", psName: "partId", type: "i32", offset: 48, size: 4, align: 4 },
-      { name: "drs", psName: "drs", type: "f32", offset: 52, size: 4, align: 4 },
-      { name: "braking", psName: "braking", type: "f32", offset: 56, size: 4, align: 4 }
+      { name: "uv", psName: "uv", type: "vec2<f32>", offset: 48, size: 8, align: 8 },
+      { name: "team", psName: "team", type: "i32", offset: 56, size: 4, align: 4 },
+      { name: "partId", psName: "partId", type: "i32", offset: 60, size: 4, align: 4 },
+      { name: "drs", psName: "drs", type: "f32", offset: 64, size: 4, align: 4 },
+      { name: "braking", psName: "braking", type: "f32", offset: 68, size: 4, align: 4 }
     ]
   },
   Rec_pos_fwd_right_up_arcLen_curvature: {
@@ -95,7 +97,7 @@ export const LAYOUT = {
       { name: "stripe", psName: "stripe", type: "vec3<f32>", offset: 32, size: 12, align: 16 }
     ]
   },
-  Rec_base_specPow_specStr_reflStr_emissive: {
+  Rec_base_specPow_specStr_coatStr_reflStr_emissive: {
     size: 48,
     align: 16,
     stride: 48,
@@ -104,7 +106,8 @@ export const LAYOUT = {
       { name: "base", psName: "base", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
       { name: "specPow", psName: "specPow", type: "f32", offset: 12, size: 4, align: 4 },
       { name: "specStr", psName: "specStr", type: "f32", offset: 16, size: 4, align: 4 },
-      { name: "reflStr", psName: "reflStr", type: "f32", offset: 20, size: 4, align: 4 },
+      { name: "coatStr", psName: "coatStr", type: "f32", offset: 20, size: 4, align: 4 },
+      { name: "reflStr", psName: "reflStr", type: "f32", offset: 24, size: 4, align: 4 },
       { name: "emissive", psName: "emissive", type: "vec3<f32>", offset: 32, size: 12, align: 16 }
     ]
   }
@@ -126,18 +129,20 @@ export const SHADER = {
 };
 
 export const VERTEX_LAYOUT = {
-  arrayStride: 28,
+  arrayStride: 36,
   attributes: [
     { shaderLocation: 0, offset: 0, format: "float32x3", name: "pos" },
     { shaderLocation: 1, offset: 12, format: "float32x3", name: "normal" },
-    { shaderLocation: 2, offset: 24, format: "sint32", name: "partId" }
+    { shaderLocation: 2, offset: 24, format: "float32x2", name: "uv" },
+    { shaderLocation: 3, offset: 32, format: "sint32", name: "partId" }
   ]
 };
 
 export function packVertexInput(val, view, base = 0) {
   { const _v = readVec3(val.pos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 12, _v[0], true); view.setFloat32(base + 12 + 4, _v[1], true); view.setFloat32(base + 12 + 8, _v[2], true); }
-  view.setInt32(base + 24, val.partId, true);
+  { const _v = readVec2(val.uv); view.setFloat32(base + 24, _v[0], true); view.setFloat32(base + 24 + 4, _v[1], true); }
+  view.setInt32(base + 32, val.partId, true);
 }
 
 function readVec2(v) {
@@ -259,13 +264,15 @@ export function unpackRacer(view, base = 0) {
 export function packCarVertex(val, view, base = 0) {
   { const _v = readVec3(val.pos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
-  view.setInt32(base + 28, val.partId, true);
+  { const _v = readVec2(val.uv); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); }
+  view.setInt32(base + 40, val.partId, true);
 }
 export function unpackCarVertex(view, base = 0) {
   return {
     pos: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true) },
     normal: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
-    partId: view.getInt32(base + 28, true)
+    uv: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true) },
+    partId: view.getInt32(base + 40, true)
   };
 }
 
@@ -273,20 +280,22 @@ export function packCarVaryings(val, view, base = 0) {
   { const _v = readVec4(val.clipPos); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); view.setFloat32(base + 0 + 12, _v[3], true); }
   { const _v = readVec3(val.worldPos); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
   { const _v = readVec3(val.normal); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
-  view.setInt32(base + 44, val.team, true);
-  view.setInt32(base + 48, val.partId, true);
-  view.setFloat32(base + 52, val.drs, true);
-  view.setFloat32(base + 56, val.braking, true);
+  { const _v = readVec2(val.uv); view.setFloat32(base + 48, _v[0], true); view.setFloat32(base + 48 + 4, _v[1], true); }
+  view.setInt32(base + 56, val.team, true);
+  view.setInt32(base + 60, val.partId, true);
+  view.setFloat32(base + 64, val.drs, true);
+  view.setFloat32(base + 68, val.braking, true);
 }
 export function unpackCarVaryings(view, base = 0) {
   return {
     clipPos: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true), value3: view.getFloat32(base + 0 + 12, true) },
     worldPos: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
     normal: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) },
-    team: view.getInt32(base + 44, true),
-    partId: view.getInt32(base + 48, true),
-    drs: view.getFloat32(base + 52, true),
-    braking: view.getFloat32(base + 56, true)
+    uv: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true) },
+    team: view.getInt32(base + 56, true),
+    partId: view.getInt32(base + 60, true),
+    drs: view.getFloat32(base + 64, true),
+    braking: view.getFloat32(base + 68, true)
   };
 }
 
@@ -322,19 +331,21 @@ export function unpackRec_primary_accent_stripe(view, base = 0) {
   };
 }
 
-export function packRec_base_specPow_specStr_reflStr_emissive(val, view, base = 0) {
+export function packRec_base_specPow_specStr_coatStr_reflStr_emissive(val, view, base = 0) {
   { const _v = readVec3(val.base); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
   view.setFloat32(base + 12, val.specPow, true);
   view.setFloat32(base + 16, val.specStr, true);
-  view.setFloat32(base + 20, val.reflStr, true);
+  view.setFloat32(base + 20, val.coatStr, true);
+  view.setFloat32(base + 24, val.reflStr, true);
   { const _v = readVec3(val.emissive); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
 }
-export function unpackRec_base_specPow_specStr_reflStr_emissive(view, base = 0) {
+export function unpackRec_base_specPow_specStr_coatStr_reflStr_emissive(view, base = 0) {
   return {
     base: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true) },
     specPow: view.getFloat32(base + 12, true),
     specStr: view.getFloat32(base + 16, true),
-    reflStr: view.getFloat32(base + 20, true),
+    coatStr: view.getFloat32(base + 20, true),
+    reflStr: view.getFloat32(base + 24, true),
     emissive: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) }
   };
 }

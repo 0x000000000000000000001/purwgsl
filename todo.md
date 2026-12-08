@@ -95,7 +95,7 @@
   - **GPU instancing (`@builtin(instance_index)`)** in `@vertex` shaders so hundreds of AI race cars, trackside pylons, and grandstands render in a single draw call.
   - **Zero-copy `@compute` -> `@vertex` interop**: the exact same PureScript `Racer` record updated by the `@compute` AI/physics kernel is read directly by `@vertex` without CPU round-trips.
   - Guaranteed **zero-cost `newtype`** erasure in WGSL.
-- **Demo highlights:** playable 3D F1 car on a closed circuit with red/white kerbs, grandstands, chase camera, keyboard & touch controls (steer, throttle, brake, DRS boost, lap timer), racing alongside hundreds of GPU-simulated AI cars with live CPU vs GPU toggle.
+- **Demo highlights:** playable 6,800-tri sculpted 2026 Formula 1 cars (woven 2x2 twill carbon wings, rounded Pirelli compound tires, 10-spoke alloy rims, glowing hot brake discs, double-wishbone suspension, Titanium Halo, mirror helmet visor & animated DRS) racing on a CC0 Poly Haven PBR textured circuit (`asphalt_track`, `gravel_stones`, `leafy_grass`, `corrugated_iron`, `old_tyre` tire stacks, 96 instanced `island_tree_02` trees, FIA start lights bridge, pit garages, race control tower & 14 covered grandstands), Chase / T-Cam / TV Heli cameras, keyboard & touch controls, and up to 256 GPU-simulated rivals with live CPU vs GPU toggle.
 
 #### [x] #07 · Playable 3D Cloud Flight Simulator (Volumetric Clouds)
 - **Live:** [`docs/cloud-flight/`](https://0x000000000000000000001.github.io/purwgsl/cloud-flight/) (`demo/cloud-flight/`).

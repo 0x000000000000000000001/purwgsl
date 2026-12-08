@@ -31,18 +31,20 @@ struct Racer {
   lap: i32,
 }
 
-// PureScript record { pos, normal, partId }
+// PureScript record { pos, normal, uv, partId }
 struct CarVertex {
   pos: vec3<f32>,
   normal: vec3<f32>,
+  uv: vec2<f32>,
   partId: i32,
 }
 
-// PureScript record { clipPos, worldPos, normal, team, partId, drs, braking }
+// PureScript record { clipPos, worldPos, normal, uv, team, partId, drs, braking }
 struct CarVaryings {
   clipPos: vec4<f32>,
   worldPos: vec3<f32>,
   normal: vec3<f32>,
+  uv: vec2<f32>,
   team: i32,
   partId: i32,
   drs: f32,
@@ -66,11 +68,12 @@ struct Rec_primary_accent_stripe {
   stripe: vec3<f32>,
 }
 
-// PureScript record { base, specPow, specStr, reflStr, emissive }
-struct Rec_base_specPow_specStr_reflStr_emissive {
+// PureScript record { base, specPow, specStr, coatStr, reflStr, emissive }
+struct Rec_base_specPow_specStr_coatStr_reflStr_emissive {
   base: vec3<f32>,
   specPow: f32,
   specStr: f32,
+  coatStr: f32,
   reflStr: f32,
   emissive: vec3<f32>,
 }
@@ -79,7 +82,8 @@ struct Rec_base_specPow_specStr_reflStr_emissive {
 struct PurwgslVsIn {
   @location(0) pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) partId: i32,
+  @location(2) uv: vec2<f32>,
+  @location(3) partId: i32,
 }
 
 // Vertex-to-fragment interpolants derived from CarVaryings
@@ -87,10 +91,11 @@ struct PurwgslVsOut {
   @builtin(position) clipPos: vec4<f32>,
   @location(0) worldPos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) @interpolate(flat) team: i32,
-  @location(3) @interpolate(flat) partId: i32,
-  @location(4) drs: f32,
-  @location(5) braking: f32,
+  @location(2) uv: vec2<f32>,
+  @location(3) @interpolate(flat) team: i32,
+  @location(4) @interpolate(flat) partId: i32,
+  @location(5) drs: f32,
+  @location(6) braking: f32,
 }
 
 @group(0) @binding(0) var<uniform> u_params: RenderParams;
@@ -131,7 +136,7 @@ fn trackFrame(sRaw: f32) -> Rec_pos_fwd_right_up_arcLen_curvature {
 fn vsCar(params: RenderParams, iid: i32, v: CarVertex) -> CarVaryings {
   let racer: Racer = buf_instances[u32(iid)];
   let sh: f32 = sin(racer.heading);
-  let isFrontWheel: bool = v.partId == 2i;
+  let isFrontWheel: bool = (v.partId == 2i) || ((v.partId == 9i) || ((v.partId == 11i) || (v.partId == 13i)));
   var stAng: f32;
   if (isFrontWheel) {
     stAng = racer.steer;
@@ -211,12 +216,12 @@ fn vsCar(params: RenderParams, iid: i32, v: CarVertex) -> CarVaryings {
     _val1 = v.normal.y;
   }
   var _val2: f32;
-  if ((racer.speed < 52.0) && (racer.drs < 0.1)) {
-    _val2 = 1.0;
+  if ((racer.speed < 60.0) && (racer.drs < 0.1)) {
+    _val2 = clamp((60.0 - racer.speed) / 22.0, 0.25, 1.0);
   } else {
     _val2 = 0.0;
   }
-  return CarVaryings(params.viewProj * vec4<f32>(worldPos.x, worldPos.y, worldPos.z, 1.0), worldPos, purwgsl_normalize3((frame.right * ((nx2 * ch) + (nz2 * sh))) + ((frame.up * _val1) + (frame.fwd * (((-nx2) * sh) + (nz2 * ch))))), racer.team, v.partId, racer.drs, _val2);
+  return CarVaryings(params.viewProj * vec4<f32>(worldPos.x, worldPos.y, worldPos.z, 1.0), worldPos, purwgsl_normalize3((frame.right * ((nx2 * ch) + (nz2 * sh))) + ((frame.up * _val1) + (frame.fwd * (((-nx2) * sh) + (nz2 * ch))))), v.uv, racer.team, v.partId, racer.drs, _val2);
 }
 
 fn sunDirForTime(v: TimeOfDay) -> vec3<f32> {
@@ -229,20 +234,6 @@ fn sunDirForTime(v: TimeOfDay) -> vec3<f32> {
     }
     default: {
       return purwgsl_normalize3(vec3<f32>(-0.22, 0.48, -0.85));
-    }
-  }
-}
-
-fn sunColorForTime(v: TimeOfDay) -> vec3<f32> {
-  switch (v.tag) {
-    case 0u: {
-      return vec3<f32>(1.45, 1.38, 1.24);
-    }
-    case 1u: {
-      return vec3<f32>(1.85, 0.92, 0.42);
-    }
-    default: {
-      return vec3<f32>(0.55, 0.72, 1.05);
     }
   }
 }
@@ -265,6 +256,20 @@ fn teamPalette(v: i32) -> Rec_primary_accent_stripe {
     return Rec_primary_accent_stripe(vec3<f32>(0.16, 0.88, 0.12), vec3<f32>(0.04, 0.05, 0.06), vec3<f32>(0.92, 1.0, 0.9));
   } else {
     return Rec_primary_accent_stripe(vec3<f32>(0.88, 0.9, 0.94), vec3<f32>(0.82, 0.05, 0.1), vec3<f32>(0.1, 0.14, 0.22));
+  }
+}
+
+fn sunColorForTime(v: TimeOfDay) -> vec3<f32> {
+  switch (v.tag) {
+    case 0u: {
+      return vec3<f32>(1.45, 1.38, 1.24);
+    }
+    case 1u: {
+      return vec3<f32>(1.85, 0.92, 0.42);
+    }
+    default: {
+      return vec3<f32>(0.55, 0.72, 1.05);
+    }
   }
 }
 
@@ -316,36 +321,94 @@ fn ambientForTime(v: TimeOfDay) -> vec3<f32> {
 fn fsCar(params: RenderParams, v: CarVaryings) -> vec4<f32> {
   let viewDir: vec3<f32> = purwgsl_normalize3(params.cameraPos - v.worldPos);
   let sDir: vec3<f32> = sunDirForTime(params.timeOfDay);
-  let sCol: vec3<f32> = sunColorForTime(params.timeOfDay);
   let pal: Rec_primary_accent_stripe = teamPalette(v.team);
-  let n: vec3<f32> = purwgsl_normalize3(v.normal);
-  var mat: Rec_base_specPow_specStr_reflStr_emissive;
-  if (v.partId == 1i) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(vec3<f32>(0.055, 0.06, 0.07), 38.0, 0.45, 0.25, vec3<f32>(0.0, 0.0, 0.0));
-  } else if ((v.partId == 2i) || (v.partId == 3i)) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(vec3<f32>(0.032, 0.034, 0.038), 16.0, 0.16, 0.08, vec3<f32>(0.0, 0.0, 0.0));
-  } else if (v.partId == 4i) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(pal.accent, 96.0, 0.95, 0.55, vec3<f32>(0.05, 0.95, 0.52) * (v.drs * 0.55));
-  } else if (v.partId == 5i) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(vec3<f32>(0.45, 0.02, 0.02), 64.0, 0.6, 0.2, vec3<f32>(1.0, 0.06, 0.04) * ((1.6 + (v.braking * 2.2)) + ((0.55 + (0.45 * sin(params.time * 14.0))) * 0.8)));
-  } else if (v.partId == 6i) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(pal.stripe, 160.0, 1.4, 0.72, vec3<f32>(0.0, 0.0, 0.0));
-  } else if (v.partId == 7i) {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(vec3<f32>(0.012, 0.014, 0.018), 4.0, 0.0, 0.0, vec3<f32>(0.0, 0.0, 0.0));
+  var nightSpot: vec3<f32>;
+  if (params.timeOfDay.tag == 2u) {
+    nightSpot = vec3<f32>(0.88, 0.94, 1.0) * (0.35 + (0.45 * pow(0.5 + (0.5 * sin((v.worldPos.x * 0.06) + (v.worldPos.z * 0.05))), 4.0)));
   } else {
-    mat = Rec_base_specPow_specStr_reflStr_emissive(pal.primary, 140.0, 1.35, 0.65, vec3<f32>(0.0, 0.0, 0.0));
+    nightSpot = vec3<f32>(0.0, 0.0, 0.0);
   }
-  let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (((mat.base * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) * (0.62 + (0.38 * clamp((n.y * 0.5) + 0.5, 0.0, 1.0)))))) + (sCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), mat.specPow) * mat.specStr))) + (skyColorForDir(params.timeOfDay, params.time, reflect(viewDir * -1.0, n)) * ((0.04 + (0.96 * pow(1.0 - max(dot(n, viewDir), 0.0), 5.0))) * mat.reflStr))) + mat.emissive));
+  let n: vec3<f32> = purwgsl_normalize3(v.normal);
+  let lightCol: vec3<f32> = sunColorForTime(params.timeOfDay) + nightSpot;
+  let ndoth: f32 = max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0);
+  let compMod: i32 = v.team - ((v.team / 3i) * 3i);
+  var pirelliRing: vec3<f32>;
+  if (compMod == 0i) {
+    pirelliRing = vec3<f32>(0.96, 0.08, 0.08);
+  } else if (compMod == 1i) {
+    pirelliRing = vec3<f32>(0.98, 0.8, 0.06);
+  } else {
+    pirelliRing = vec3<f32>(0.94, 0.96, 0.98);
+  }
+  var mat: Rec_base_specPow_specStr_coatStr_reflStr_emissive;
+  if (v.partId == 1i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(mix(vec3<f32>(0.028, 0.032, 0.038), vec3<f32>(0.082, 0.088, 0.098), 0.5 + ((0.5 * sin(((v.uv.x * 80.0) + (v.uv.y * 80.0)) * 6.283)) * sin(((v.uv.x * 80.0) - (v.uv.y * 80.0)) * 6.283))), 52.0, 0.58, 0.22, 0.2, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 13i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.038, 0.042, 0.048), 48.0, 0.52, 0.18, 0.18, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 2i) {
+    var _val3: vec3<f32>;
+    if ((v.uv.x > 0.38) && (v.uv.x < 0.56)) {
+      _val3 = pirelliRing;
+    } else {
+      _val3 = vec3<f32>(0.025, 0.027, 0.031);
+    }
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(_val3, 18.0, 0.18, 0.0, 0.06, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 3i) {
+    var _val4: vec3<f32>;
+    if ((v.uv.x > 0.38) && (v.uv.x < 0.56)) {
+      _val4 = pirelliRing;
+    } else {
+      _val4 = vec3<f32>(0.025, 0.027, 0.031);
+    }
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(_val4, 18.0, 0.18, 0.0, 0.06, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 4i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(pal.accent, 86.0, 0.85, 0.55, 0.32, vec3<f32>(0.05, 0.95, 0.52) * (v.drs * 0.42));
+  } else if (v.partId == 5i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.45, 0.02, 0.02), 64.0, 0.6, 0.3, 0.15, vec3<f32>(1.0, 0.05, 0.03) * ((1.6 + (v.braking * 2.4)) + ((0.55 + (0.45 * sin(params.time * 14.0))) * 0.9)));
+  } else if (v.partId == 6i) {
+    var _val5: vec3<f32>;
+    if (abs(v.uv.y - 0.5) < 0.08) {
+      _val5 = pal.accent;
+    } else {
+      _val5 = pal.stripe;
+    }
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(_val5, 160.0, 1.2, 0.85, 0.42, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 7i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.008, 0.01, 0.013), 4.0, 0.0, 0.0, 0.0, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 8i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.02, 0.05, 0.11), 240.0, 1.8, 1.1, 0.85, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 9i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.44, 0.47, 0.52), 120.0, 1.45, 0.5, 0.48, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 10i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.46, 0.49, 0.54), 120.0, 1.45, 0.5, 0.48, vec3<f32>(0.0, 0.0, 0.0));
+  } else if (v.partId == 11i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.16, 0.17, 0.19), 64.0, 0.75, 0.0, 0.18, vec3<f32>(1.0, 0.24, 0.03) * (v.braking * 2.4));
+  } else if (v.partId == 12i) {
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(vec3<f32>(0.16, 0.17, 0.19), 64.0, 0.75, 0.0, 0.18, vec3<f32>(1.0, 0.22, 0.03) * (v.braking * 2.0));
+  } else {
+    let sideAccentL: bool = (abs(v.uv.y - 0.26) < 0.042) && ((v.uv.x > 0.28) && (v.uv.x < 0.68));
+    let sideAccent: bool = (abs(v.uv.y - 0.74) < 0.042) && ((v.uv.x > 0.28) && (v.uv.x < 0.68));
+    var _val6: vec3<f32>;
+    if ((abs(v.uv.y - 0.5) < 0.025) && ((v.uv.x > 0.46) && (v.uv.x < 0.9))) {
+      _val6 = pal.stripe;
+    } else if (sideAccent || sideAccentL) {
+      _val6 = pal.accent;
+    } else {
+      _val6 = pal.primary;
+    }
+    mat = Rec_base_specPow_specStr_coatStr_reflStr_emissive(_val6, 46.0, 0.65, 1.15, 0.3, vec3<f32>(0.0, 0.0, 0.0));
+  }
+  let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, ((((mat.base * ((lightCol * max(dot(n, sDir), 0.0)) + ((ambientForTime(params.timeOfDay) + (nightSpot * 0.45)) * (0.56 + (0.44 * clamp((n.y * 0.5) + 0.5, 0.0, 1.0)))))) + (lightCol * (pow(ndoth, mat.specPow) * mat.specStr))) + (lightCol * (pow(ndoth, 210.0) * mat.coatStr))) + (skyColorForDir(params.timeOfDay, params.time, reflect(viewDir * -1.0, n)) * ((0.04 + (0.96 * pow(1.0 - max(dot(n, viewDir), 0.0), 4.5))) * mat.reflStr))) + mat.emissive));
   return vec4<f32>(col.x, col.y, col.z, 1.0);
 }
 
 @vertex
 fn vs_main(vs_in: PurwgslVsIn, @builtin(instance_index) purwgsl_iid: u32) -> PurwgslVsOut {
-  let _v: CarVaryings = vsCar(u_params, i32(purwgsl_iid), CarVertex(vs_in.pos, vs_in.normal, vs_in.partId));
-  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.team, _v.partId, _v.drs, _v.braking);
+  let _v: CarVaryings = vsCar(u_params, i32(purwgsl_iid), CarVertex(vs_in.pos, vs_in.normal, vs_in.uv, vs_in.partId));
+  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.uv, _v.team, _v.partId, _v.drs, _v.braking);
 }
 
 @fragment
 fn fs_main(vs_in: PurwgslVsOut) -> @location(0) vec4<f32> {
-  return fsCar(u_params, CarVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.team, vs_in.partId, vs_in.drs, vs_in.braking));
+  return fsCar(u_params, CarVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.uv, vs_in.team, vs_in.partId, vs_in.drs, vs_in.braking));
 }

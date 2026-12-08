@@ -407,7 +407,7 @@
     import * as CarsLayout from './dist/f1-cars.layout.js';
     import * as TrackLayout from './dist/f1-track.layout.js';
     import * as SceneryLayout from './dist/f1-scenery.layout.js';
-    import { buildF1CarMesh, buildTrackMesh, buildSceneryBoxMesh } from './dist/mesh.js';
+    import { buildF1CarMesh, buildTrackMesh, buildSceneryBoxMesh, decodeF1Pack } from './dist/mesh.js';
 
     const canvasGpu = document.getElementById('canvas-gpu');
     const canvasCpu = document.getElementById('canvas-cpu');
@@ -482,9 +482,7 @@
       trackVB: null,
       trackIB: null,
       trackIndexCount: 0,
-      sceneryVB: null,
-      sceneryIB: null,
-      sceneryIndexCount: 0,
+      sceneryDraws: [],
       depthTex: null,
       depthW: 0,
       depthH: 0,
@@ -979,8 +977,8 @@
           <tbody>
             <tr><td>f1-sim.wgsl</td><td>${SimLayout.SHADER.mode}</td><td>No</td><td>buf_in/buf_out: Racer (32B)</td></tr>
             <tr><td>f1-cars.wgsl</td><td>${CarsLayout.SHADER.stage}</td><td>${CarsLayout.SHADER.instanced} (${CarsLayout.SHADER.instanceStruct})</td><td>@binding(${CarsLayout.SHADER.instanceBinding}) buf_instances</td></tr>
-            <tr><td>f1-scenery.wgsl</td><td>${SceneryLayout.SHADER.stage}</td><td>${SceneryLayout.SHADER.instanced} (procedural iid)</td><td>@builtin(instance_index)</td></tr>
-            <tr><td>f1-track.wgsl</td><td>${TrackLayout.SHADER.stage}</td><td>false</td><td>u_params: RenderParams</td></tr>
+            <tr><td>f1-scenery.wgsl</td><td>${SceneryLayout.SHADER.stage}</td><td>${SceneryLayout.SHADER.instanced} (procedural iid)</td><td>@builtin(instance_index) + Texture2D @binding(${SceneryLayout.SHADER.textureBinding})</td></tr>
+            <tr><td>f1-track.wgsl</td><td>${TrackLayout.SHADER.stage}</td><td>false</td><td>u_params + Texture2D @binding(${TrackLayout.SHADER.textureBinding})</td></tr>
           </tbody>
         </table>
       `;
@@ -1112,9 +1110,55 @@
         return { vGpu, iGpu, indexCount: mesh.indices.length };
       };
 
-      const carG = uploadMesh(buildF1CarMesh(), CarsLayout);
-      const trackG = uploadMesh(buildTrackMesh(420), TrackLayout);
-      const sceneryG = uploadMesh(buildSceneryBoxMesh(), SceneryLayout);
+      // Fetch baked 2026 F1 car + CC0 circuit pack & 1024x1024 CC0 PBR texture atlas (with procedural fallback)
+      let pack = null;
+      let atlasTex;
+      try {
+        const [packResp, atlasResp] = await Promise.all([
+          fetch('./dist/f1-pack.bin'),
+          fetch('./dist/f1-atlas.jpg'),
+        ]);
+        if (!packResp.ok || !atlasResp.ok) throw new Error('F1 asset fetch failed');
+        const [packBuf, atlasBlob] = await Promise.all([packResp.arrayBuffer(), atlasResp.blob()]);
+        pack = decodeF1Pack(packBuf);
+        const atlasBitmap = await createImageBitmap(atlasBlob);
+        atlasTex = device.createTexture({
+          size: [atlasBitmap.width, atlasBitmap.height, 1],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        device.queue.copyExternalImageToTexture(
+          { source: atlasBitmap },
+          { texture: atlasTex },
+          [atlasBitmap.width, atlasBitmap.height],
+        );
+        atlasBitmap.close();
+      } catch (assetErr) {
+        console.warn('[formula1] Falling back to procedural mesh:', assetErr);
+        atlasTex = device.createTexture({
+          size: [1, 1, 1],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+        });
+        device.queue.writeTexture({ texture: atlasTex }, new Uint8Array([120, 125, 130, 255]), { bytesPerRow: 4 }, [1, 1, 1]);
+      }
+      const atlasSampler = device.createSampler({
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+        magFilter: 'linear',
+        minFilter: 'linear',
+      });
+
+      const carG = uploadMesh(pack ? pack.car : buildF1CarMesh(), CarsLayout);
+      const trackG = uploadMesh(buildTrackMesh(600), TrackLayout);
+      const sceneryDraws = pack
+        ? [
+            { ...uploadMesh(pack.architecture, SceneryLayout), first: 0, count: 1 },
+            { ...uploadMesh(pack.tree, SceneryLayout), first: 1, count: 96 },
+            { ...uploadMesh(pack.floodlight, SceneryLayout), first: 100, count: 32 },
+            { ...uploadMesh(pack.tireWall, SceneryLayout), first: 200, count: 44 },
+          ]
+        : [{ ...uploadMesh(buildSceneryBoxMesh(), SceneryLayout), first: 0, count: 1 }];
 
       state.hasWebGPU = true;
       state.device = device;
@@ -1128,11 +1172,25 @@
       state.simParamsBuf = simParamsBuf;
       state.renderParamsBuf = renderParamsBuf;
       state.skyBg = device.createBindGroup({ layout: skyPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
-      state.trackBg = device.createBindGroup({ layout: trackPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
-      state.sceneryBg = device.createBindGroup({ layout: sceneryPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
+      state.trackBg = device.createBindGroup({
+        layout: trackPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: renderParamsBuf } },
+          { binding: TrackLayout.SHADER.textureBinding, resource: atlasTex.createView() },
+          { binding: TrackLayout.SHADER.samplerBinding, resource: atlasSampler },
+        ],
+      });
+      state.sceneryBg = device.createBindGroup({
+        layout: sceneryPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: renderParamsBuf } },
+          { binding: SceneryLayout.SHADER.textureBinding, resource: atlasTex.createView() },
+          { binding: SceneryLayout.SHADER.samplerBinding, resource: atlasSampler },
+        ],
+      });
       state.carVB = carG.vGpu; state.carIB = carG.iGpu; state.carIndexCount = carG.indexCount;
       state.trackVB = trackG.vGpu; state.trackIB = trackG.iGpu; state.trackIndexCount = trackG.indexCount;
-      state.sceneryVB = sceneryG.vGpu; state.sceneryIB = sceneryG.iGpu; state.sceneryIndexCount = sceneryG.indexCount;
+      state.sceneryDraws = sceneryDraws;
 
       uploadRacersGrid(state.numCars);
       ensureDepth(canvasGpu.width, canvasGpu.height);
@@ -1348,9 +1406,11 @@
 
             rpass.setPipeline(state.sceneryPipeline);
             rpass.setBindGroup(0, state.sceneryBg);
-            rpass.setVertexBuffer(0, state.sceneryVB);
-            rpass.setIndexBuffer(state.sceneryIB, 'uint32');
-            rpass.drawIndexed(state.sceneryIndexCount, SCENERY_INSTANCES);
+            for (const d of state.sceneryDraws) {
+              rpass.setVertexBuffer(0, d.vGpu);
+              rpass.setIndexBuffer(d.iGpu, 'uint32');
+              rpass.drawIndexed(d.indexCount, d.count, 0, 0, d.first);
+            }
 
             rpass.setPipeline(state.carsPipeline);
             rpass.setBindGroup(0, carsBindGroup);
@@ -1431,7 +1491,9 @@
           rpass.setPipeline(state.trackPipeline); rpass.setBindGroup(0, state.trackBg);
           rpass.setVertexBuffer(0, state.trackVB); rpass.setIndexBuffer(state.trackIB, 'uint32'); rpass.drawIndexed(state.trackIndexCount);
           rpass.setPipeline(state.sceneryPipeline); rpass.setBindGroup(0, state.sceneryBg);
-          rpass.setVertexBuffer(0, state.sceneryVB); rpass.setIndexBuffer(state.sceneryIB, 'uint32'); rpass.drawIndexed(state.sceneryIndexCount, SCENERY_INSTANCES);
+          for (const d of state.sceneryDraws) {
+            rpass.setVertexBuffer(0, d.vGpu); rpass.setIndexBuffer(d.iGpu, 'uint32'); rpass.drawIndexed(d.indexCount, d.count, 0, 0, d.first);
+          }
           rpass.setPipeline(state.carsPipeline); rpass.setBindGroup(0, state.carsBgA);
           rpass.setVertexBuffer(0, state.carVB); rpass.setIndexBuffer(state.carIB, 'uint32'); rpass.drawIndexed(state.carIndexCount, state.numCars);
           rpass.end();

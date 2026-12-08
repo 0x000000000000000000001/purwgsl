@@ -37,9 +37,13 @@ data BuiltinLowering
   | BuiltinFloorToInt
   | BuiltinPack4x8Unorm
   | BuiltinSampleLevel
+  | BuiltinTexLoad2D
   | BuiltinTexDims Int
   | BuiltinArrayLength
   | BuiltinArrayIndex
+  | BuiltinFixedArrayCtor
+  | BuiltinFixedArrayIndex
+  | BuiltinFixedArrayLength
 
 lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
 lookupBuiltin q = Map.lookup q builtinMap
@@ -216,11 +220,18 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Buffer" "length") BuiltinArrayLength
   , Tuple (qIdent "Purwgsl.Buffer" "index") BuiltinArrayIndex
 
-  -- Purwgsl.Texture (2D & 3D hardware-sampled textures)
+  -- Purwgsl.Texture (2D & 3D hardware-sampled textures + storage image compute)
   , Tuple (qIdent "Purwgsl.Texture" "sample2D") BuiltinSampleLevel
   , Tuple (qIdent "Purwgsl.Texture" "sample3D") BuiltinSampleLevel
+  , Tuple (qIdent "Purwgsl.Texture" "load2D") BuiltinTexLoad2D
   , Tuple (qIdent "Purwgsl.Texture" "dimensions2D") (BuiltinTexDims 2)
   , Tuple (qIdent "Purwgsl.Texture" "dimensions3D") (BuiltinTexDims 3)
+
+  -- Purwgsl.FixedArray (compile-time fixed-size WGSL `array<T, N>`)
+  , Tuple (qIdent "Purwgsl.FixedArray" "FixedArray") BuiltinFixedArrayCtor
+  , Tuple (qIdent "Purwgsl.FixedArray" "fromArray") BuiltinFixedArrayCtor
+  , Tuple (qIdent "Purwgsl.FixedArray" "at") BuiltinFixedArrayIndex
+  , Tuple (qIdent "Purwgsl.FixedArray" "length") BuiltinFixedArrayLength
 
   -- Purwgsl.Random (deterministic 32-bit wrapping mul & IEEE-754 bitcasts)
   , Tuple (qIdent "Purwgsl.Random" "imul") (BuiltinBinOp "*")

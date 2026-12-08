@@ -56,6 +56,8 @@ export const SHADER = {
   paramsStruct: "WorldParams",
   textureBinding: null,
   textureDimension: null,
+  textureBindings: [],
+  textureDimensions: [],
   samplerBinding: null
 };
 

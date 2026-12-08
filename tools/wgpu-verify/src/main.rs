@@ -2826,6 +2826,174 @@ fn run_render_shadowed(
     })
 }
 
+fn run_image(
+    wgsl_path: &str,
+    wg_x: u32,
+    wg_y: u32,
+    width: u32,
+    height: u32,
+    params_path: &str,
+    rgba_in_path: &str,
+    rgba_out_path: &str,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    let rgba_in = fs::read(rgba_in_path).map_err(|e| format!("Failed to read {rgba_in_path}: {e}"))?;
+    if rgba_in.len() != (width * height * 4) as usize {
+        return Err(format!("Expected {} bytes in {rgba_in_path}, got {}", width * height * 4, rgba_in.len()));
+    }
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(fs::read(params_path).map_err(|e| format!("Failed to read {params_path}: {e}"))?)
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("purwgsl-image-compute"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let src_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("tex_0"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &src_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &rgba_in,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        let src_view = src_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let dst_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("tex_out"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let dst_view = dst_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let pbuf = params_bytes.as_ref().map(|bytes| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
+
+        let bg = if let Some(ref pb) = pbuf {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("img-bg"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&src_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dst_view) },
+                ],
+            })
+        } else {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("img-bg"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&src_view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dst_view) },
+                ],
+            })
+        };
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = unpadded_row.div_ceil(align) * align;
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("img-readback"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("img-comp") });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups(width.div_ceil(wg_x), height.div_ceil(wg_y), 1);
+        }
+        queue.submit(Some(enc.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("img-copy") });
+        cenc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &dst_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(cenc.finish()));
+
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight).map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -2995,6 +3163,17 @@ fn main() {
                     &args[10], aw, ah, &args[13], &args[14], stride, &args[16], &args[17],
                     &groups,
                 )
+            }
+        }
+        "run-image" => {
+            if args.len() < 10 {
+                Err("Missing arguments for `run-image`".to_string())
+            } else {
+                let wg_x: u32 = args[3].parse().unwrap_or(8);
+                let wg_y: u32 = args[4].parse().unwrap_or(8);
+                let w: u32 = args[5].parse().unwrap_or(0);
+                let h: u32 = args[6].parse().unwrap_or(0);
+                run_image(&args[2], wg_x, wg_y, w, h, &args[7], &args[8], &args[9])
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

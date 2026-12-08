@@ -30,7 +30,7 @@ import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupSize)
-import Purwgsl.Printer (printModule)
+import Purwgsl.Printer (printModule, printType)
 import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
 
@@ -82,6 +82,7 @@ type LocalInfo =
   { name :: String
   , ty :: WgslType
   , isStorageBinding :: Boolean
+  , isVar :: Boolean
   }
 
 type TailLoopTarget =
@@ -246,6 +247,11 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName inItemTy
             pure [ Tuple 1 "buf_in" ]
+          [ paramsTy, texTy, _coordTy, _dimsTy ] | isTextureExprType texTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            pure [ Tuple 1 "tex_0" ]
+          [ texTy, _coordTy, _dimsTy ] | isTextureExprType texTy ->
+            pure [ Tuple 0 "tex_0" ]
           [ arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
             _ <- registerNamedRecordCG cfg.itemName inItemTy
             pure [ Tuple 0 "buf_in" ]
@@ -358,6 +364,11 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
       Just rawSig -> do
         let sig = extractFuncSignature rawSig
         case sig.args of
+          [ paramsTy, t0, t1, smpTy, _uvTy ] | isTextureExprType t0 && isTextureExprType t1 && isSamplerExprType smpTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            pure [ Tuple 1 "tex_0", Tuple 2 "tex_1", Tuple 3 "smp_0" ]
+          [ t0, t1, smpTy, _uvTy ] | isTextureExprType t0 && isTextureExprType t1 && isSamplerExprType smpTy ->
+            pure [ Tuple 0 "tex_0", Tuple 1 "tex_1", Tuple 2 "smp_0" ]
           [ paramsTy, texTy, smpTy, _uvTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             pure [ Tuple 1 "tex_0", Tuple 2 "smp_0" ]
@@ -520,6 +531,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg1D
             , dimensions: 1
             , gridBinding: Nothing
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -555,6 +569,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg1D
             , dimensions: 1
             , gridBinding: Nothing
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -586,6 +603,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg1D
             , dimensions: 1
             , gridBinding: Nothing
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "in-place"
             }
@@ -628,6 +648,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg1D
             , dimensions: 1
             , gridBinding: Nothing
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong" else "map"
             }
@@ -666,6 +689,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg1D
             , dimensions: 1
             , gridBinding: Nothing
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong" else "map"
             }
@@ -705,6 +731,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg2D
             , dimensions: 2
             , gridBinding: Just 3
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong-2d" else "map-2d"
             }
@@ -740,8 +769,101 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg2D
             , dimensions: 2
             , gridBinding: Just 2
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong-2d" else "map-2d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
+      [ paramsTy, TTexture2D, TVec2i, TVec2i ] | sig.ret == TVec4 -> do
+        let
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: TTexture2D }
+            , { group: 0, binding: 2, addrSpace: Handle, name: "tex_out", ty: TStorageTexture2D }
+            ]
+          dimsDecl = SLet "dims" (Just TVec2i) (ECall "vec2<i32>" [ ECall "textureDimensions" [ EVar "tex_0" ] ])
+          imgGuard = SIf
+            (EBinOp "||"
+              (EBinOp ">=" (ECall "i32" [ EField (EVar "gid") "x" ]) (EField (EVar "dims") "x"))
+              (EBinOp ">=" (ECall "i32" [ EField (EVar "gid") "y" ]) (EField (EVar "dims") "y"))
+            )
+            [ SReturn Nothing ]
+            []
+          coordDecl = SLet "coord" (Just TVec2i) coord2DExpr
+          zero4 = ECall "vec4<f32>" [ ELitF32 0.0, ELitF32 0.0, ELitF32 0.0, ELitF32 0.0 ]
+          one4 = ECall "vec4<f32>" [ ELitF32 1.0, ELitF32 1.0, ELitF32 1.0, ELitF32 1.0 ]
+          colorDecl = SLet "color" (Just TVec4)
+            (ECall "clamp" [ ECall sig.wgslName [ EVar "u_params", EVar "coord", EVar "dims" ], zero4, one4 ])
+          storeStmt = SExpr (ECall "textureStore" [ EVar "tex_out", EVar "coord", EVar "color" ])
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body: [ dimsDecl, imgGuard, coordDecl, colorDecl, storeStmt ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: Nothing
+            , itemStruct: Nothing
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Nothing
+            , textureBinding: Just 1
+            , storageTextureBinding: Just 2
+            , storageTextureFormat: Just "rgba8unorm"
+            , pingPong: false
+            , mode: "storage-image-2d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TTexture2D, TVec2i, TVec2i ] | sig.ret == TVec4 -> do
+        let
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: TTexture2D }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_out", ty: TStorageTexture2D }
+            ]
+          dimsDecl = SLet "dims" (Just TVec2i) (ECall "vec2<i32>" [ ECall "textureDimensions" [ EVar "tex_0" ] ])
+          imgGuard = SIf
+            (EBinOp "||"
+              (EBinOp ">=" (ECall "i32" [ EField (EVar "gid") "x" ]) (EField (EVar "dims") "x"))
+              (EBinOp ">=" (ECall "i32" [ EField (EVar "gid") "y" ]) (EField (EVar "dims") "y"))
+            )
+            [ SReturn Nothing ]
+            []
+          coordDecl = SLet "coord" (Just TVec2i) coord2DExpr
+          zero4 = ECall "vec4<f32>" [ ELitF32 0.0, ELitF32 0.0, ELitF32 0.0, ELitF32 0.0 ]
+          one4 = ECall "vec4<f32>" [ ELitF32 1.0, ELitF32 1.0, ELitF32 1.0, ELitF32 1.0 ]
+          colorDecl = SLet "color" (Just TVec4)
+            (ECall "clamp" [ ECall sig.wgslName [ EVar "coord", EVar "dims" ], zero4, one4 ])
+          storeStmt = SExpr (ECall "textureStore" [ EVar "tex_out", EVar "coord", EVar "color" ])
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body: [ dimsDecl, imgGuard, coordDecl, colorDecl, storeStmt ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: Nothing
+            , itemStruct: Nothing
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Nothing
+            , textureBinding: Just 0
+            , storageTextureBinding: Just 1
+            , storageTextureFormat: Just "rgba8unorm"
+            , pingPong: false
+            , mode: "storage-image-2d"
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
 
@@ -777,6 +899,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg2D
             , dimensions: 2
             , gridBinding: Just 2
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "generate-2d"
             }
@@ -810,6 +935,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg2D
             , dimensions: 2
             , gridBinding: Just 1
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "generate-2d"
             }
@@ -849,6 +977,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg3D
             , dimensions: 3
             , gridBinding: Just 3
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong-3d" else "map-3d"
             }
@@ -884,6 +1015,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg3D
             , dimensions: 3
             , gridBinding: Just 2
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong
             , mode: if pingPong then "ping-pong-3d" else "map-3d"
             }
@@ -921,6 +1055,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg3D
             , dimensions: 3
             , gridBinding: Just 2
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "generate-3d"
             }
@@ -954,6 +1091,9 @@ buildComputeEntrypoint cfg sig =
             , workgroup: wg3D
             , dimensions: 3
             , gridBinding: Just 1
+            , textureBinding: Nothing
+            , storageTextureBinding: Nothing
+            , storageTextureFormat: Nothing
             , pingPong: false
             , mode: "generate-3d"
             }
@@ -962,7 +1102,7 @@ buildComputeEntrypoint cfg sig =
       _ ->
         failCG
           ( "Kernel '" <> sig.wgslName
-              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, `Params -> Array In -> Int -> Out`, `Array In -> Vec2i -> Vec2i -> Out`, or `Params -> Array In -> Vec2i -> Vec2i -> Out`."
+              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, `Params -> Array In -> Int -> Out`, `(Params ->) Texture2D -> Vec2i -> Vec2i -> Vec4`, or `(Params ->) (Array In ->) Vec2i/Vec3i -> Vec2i/Vec3i -> Out`."
           )
 
 -- | Emit a fullscreen triangle `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
@@ -1011,11 +1151,60 @@ buildFragmentEntrypoints sig =
       }
   in
     case sig.params, sig.ret of
+      [ paramsTy, t0, t1, TSampler, TVec2 ], TVec4 | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) -> do
+        let
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          d0 = if t0 == TTexture3D then "3d" else "2d"
+          d1 = if t1 == TTexture3D then "3d" else "2d"
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: t0 }
+            , { group: 0, binding: 2, addrSpace: Handle, name: "tex_1", ty: t1 }
+            , { group: 0, binding: 3, addrSpace: Handle, name: "smp_0", ty: TSampler }
+            ]
+          fsFn = mkFsFn (ECall sig.wgslName [ EVar "u_params", EField (EVar "vs_in") "uv" ])
+          shaderMeta = Just $ FragmentShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , vertexEntryPoint: "vs_main"
+            , fragmentEntryPoint: "fs_main"
+            , textureBinding: Just 1
+            , textureDimension: Just d0
+            , textureBindings: [ 1, 2 ]
+            , textureDimensions: [ d0, d1 ]
+            , samplerBinding: Just 3
+            }
+        pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ t0, t1, TSampler, TVec2 ], TVec4 | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) -> do
+        let
+          d0 = if t0 == TTexture3D then "3d" else "2d"
+          d1 = if t1 == TTexture3D then "3d" else "2d"
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: t0 }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_1", ty: t1 }
+            , { group: 0, binding: 2, addrSpace: Handle, name: "smp_0", ty: TSampler }
+            ]
+          fsFn = mkFsFn (ECall sig.wgslName [ EField (EVar "vs_in") "uv" ])
+          shaderMeta = Just $ FragmentShaderMeta
+            { paramsStruct: Nothing
+            , vertexEntryPoint: "vs_main"
+            , fragmentEntryPoint: "fs_main"
+            , textureBinding: Just 0
+            , textureDimension: Just d0
+            , textureBindings: [ 0, 1 ]
+            , textureDimensions: [ d0, d1 ]
+            , samplerBinding: Just 2
+            }
+        pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: Set.empty, shaderMeta }
+
       [ paramsTy, texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
         let
           uniformNames = case paramsTy of
             TStruct n -> Set.singleton n
             _ -> Set.empty
+          d0 = if texTy == TTexture3D then "3d" else "2d"
           bindings =
             [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
             , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: texTy }
@@ -1027,7 +1216,9 @@ buildFragmentEntrypoints sig =
             , vertexEntryPoint: "vs_main"
             , fragmentEntryPoint: "fs_main"
             , textureBinding: Just 1
-            , textureDimension: Just (if texTy == TTexture3D then "3d" else "2d")
+            , textureDimension: Just d0
+            , textureBindings: [ 1 ]
+            , textureDimensions: [ d0 ]
             , samplerBinding: Just 2
             }
         pure
@@ -1040,6 +1231,7 @@ buildFragmentEntrypoints sig =
 
       [ texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
         let
+          d0 = if texTy == TTexture3D then "3d" else "2d"
           bindings =
             [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: texTy }
             , { group: 0, binding: 1, addrSpace: Handle, name: "smp_0", ty: TSampler }
@@ -1050,7 +1242,9 @@ buildFragmentEntrypoints sig =
             , vertexEntryPoint: "vs_main"
             , fragmentEntryPoint: "fs_main"
             , textureBinding: Just 0
-            , textureDimension: Just (if texTy == TTexture3D then "3d" else "2d")
+            , textureDimension: Just d0
+            , textureBindings: [ 0 ]
+            , textureDimensions: [ d0 ]
             , samplerBinding: Just 1
             }
         pure
@@ -1075,6 +1269,8 @@ buildFragmentEntrypoints sig =
             , fragmentEntryPoint: "fs_main"
             , textureBinding: Nothing
             , textureDimension: Nothing
+            , textureBindings: []
+            , textureDimensions: []
             , samplerBinding: Nothing
             }
         pure
@@ -1094,6 +1290,8 @@ buildFragmentEntrypoints sig =
             , fragmentEntryPoint: "fs_main"
             , textureBinding: Nothing
             , textureDimension: Nothing
+            , textureBindings: []
+            , textureDimensions: []
             , samplerBinding: Nothing
             }
         pure
@@ -1457,25 +1655,42 @@ ensureFunctionSpec qIdent storageBindings = do
             Just bindingName ->
               let
                 scope' = acc.scope
-                  { locals = Map.insert lvl { name: bindingName, ty, isStorageBinding: true } acc.scope.locals
+                  { locals = Map.insert lvl { name: bindingName, ty, isStorageBinding: true, isVar: false } acc.scope.locals
                   }
               in
-                pure { scope: scope', params: acc.params }
+                pure { scope: scope', params: acc.params, preStmts: acc.preStmts }
             Nothing -> do
               let
                 rawBase = case mbIdent of
                   Just (Ident n) -> sanitizeIdent n
                   Nothing -> "arg"
               uniqueName <- allocLocalName rawBase
-              let
-                param = { name: uniqueName, ty, builtin: Nothing }
-                scope' = acc.scope
-                  { locals = Map.insert lvl { name: uniqueName, ty, isStorageBinding: false } acc.scope.locals
-                  , usedNames = Set.insert uniqueName acc.scope.usedNames
-                  }
-              pure { scope: scope', params: Array.snoc acc.params param }
+              let param = { name: uniqueName, ty, builtin: Nothing }
+              -- Copy fixed-size array parameters once into a function-scope `var` so dynamic
+              -- runtime indexing `arr[i]` is always valid WGSL 1.0 with zero per-access copies.
+              case ty of
+                TArray _ (Just _) -> do
+                  varCopy <- allocLocalName (rawBase <> "_var")
+                  let
+                    scope' = acc.scope
+                      { locals = Map.insert lvl { name: varCopy, ty, isStorageBinding: false, isVar: true } acc.scope.locals
+                      , usedNames = Set.insert varCopy (Set.insert uniqueName acc.scope.usedNames)
+                      }
+                  pure
+                    { scope: scope'
+                    , params: Array.snoc acc.params param
+                    , preStmts: Array.snoc acc.preStmts (SVar varCopy (Just ty) (Just (EVar uniqueName)))
+                    }
+                _ ->
+                  let
+                    scope' = acc.scope
+                      { locals = Map.insert lvl { name: uniqueName, ty, isStorageBinding: false, isVar: false } acc.scope.locals
+                      , usedNames = Set.insert uniqueName acc.scope.usedNames
+                      }
+                  in
+                    pure { scope: scope', params: Array.snoc acc.params param, preStmts: acc.preStmts }
         )
-        (pure { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [] })
+        (pure { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [], preStmts: [] })
         (Array.mapWithIndex Tuple (Array.zip peeled.params paramWgslTypes))
 
       bodyStmts <- lowerReturn initScopeAndParams.scope (Just retWgslType) peeled.body
@@ -1488,7 +1703,7 @@ ensureFunctionSpec qIdent storageBindings = do
           , params: initScopeAndParams.params
           , ret: retWgslType
           , retAttr: Nothing
-          , body: bodyStmts
+          , body: initScopeAndParams.preStmts <> bodyStmts
           }
       modify_ (\s -> s
         { visiting = Set.delete key s.visiting
@@ -1652,19 +1867,25 @@ lowerLet scope mbIdent lvl valExpr cont =
         assignStmts <- lowerAssign assignScope (Just valTy) varName valExpr
         let
           scope' = assignScope
-            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false } scope.locals
+            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: true } scope.locals
             }
         restStmts <- cont scope'
         pure ([ SVar varName (Just valTy) Nothing ] <> assignStmts <> restStmts)
       else do
         { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
         let
+          isFixedArr = case valTy of
+            TArray _ (Just _) -> true
+            _ -> false
+          declStmt =
+            if isFixedArr then SVar varName (Just valTy) (Just wgslVal)
+            else SLet varName (Just valTy) wgslVal
           scope' = scope
-            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false } scope.locals
+            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: isFixedArr } scope.locals
             , usedNames = Set.insert varName scope.usedNames
             }
         restStmts <- cont scope'
-        pure (preStmts <> [ SLet varName (Just valTy) wgslVal ] <> restStmts)
+        pure (preStmts <> [ declStmt ] <> restStmts)
 
 needsStatements :: NeutralExpr -> Boolean
 needsStatements (NeutralExpr syn) = case syn of
@@ -1785,7 +2006,7 @@ lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
                   vName <- allocLocalName base
                   let
                     scope' = acc.scope
-                      { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false } acc.scope.locals
+                      { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false, isVar: true } acc.scope.locals
                       , usedNames = Set.insert vName acc.scope.usedNames
                       }
                     decl = SVar vName (Just lowered.ty) (Just lowered.expr)
@@ -1953,8 +2174,27 @@ lowerLit scope expectedTy = case _ of
   LitBoolean b -> pure { stmts: [], expr: ELitBool b, ty: TBool }
   LitString s -> failCG ("String literal '" <> s <> "' is not supported in WGSL.")
   LitChar c -> failCG ("Char literal '" <> show c <> "' is not supported in WGSL.")
-  LitArray _ -> failCG "Dynamic array literals are not yet supported in WGSL expressions."
+  LitArray elems -> lowerLitArray scope expectedTy elems
   LitRecord props -> lowerLitRecord scope expectedTy props
+
+lowerLitArray :: Scope -> Maybe WgslType -> Array NeutralExpr -> CG LoweredExpr
+lowerLitArray scope expectedTy elems = do
+  let
+    n = Array.length elems
+    elemExpected = case expectedTy of
+      Just (TArray eTy _) -> Just eTy
+      _ -> Nothing
+  when (n == 0) $
+    failCG "Empty array literals are not supported in WGSL fixed-size arrays."
+  lowered <- traverse (lowerExpr scope elemExpected) elems
+  let
+    preStmts = Array.concatMap _.stmts lowered
+    elemTy = case elemExpected of
+      Just t -> t
+      Nothing -> fromMaybe TF32 (_.ty <$> Array.head lowered)
+    arrTy = TArray elemTy (Just n)
+    ctorName = "array<" <> printType elemTy <> ", " <> show n <> ">"
+  pure { stmts: preStmts, expr: ECall ctorName (map _.expr lowered), ty: arrTy }
 
 lowerLitRecord :: Scope -> Maybe WgslType -> Array (Prop NeutralExpr) -> CG LoweredExpr
 lowerLitRecord scope expectedTy props = do
@@ -2202,11 +2442,54 @@ lowerBuiltinCall scope lowering argExprs = do
       [ tex, smp, coord ] -> pure { stmts: preStmts, expr: ECall "textureSampleLevel" [ tex, smp, coord, ELitF32 0.0 ], ty: TVec4 }
       _ -> failCG "WGSL Purwgsl.Texture.sample2D/3D expected 3 arguments (texture, sampler, coord)."
 
+    BuiltinTexLoad2D -> case es of
+      [ tex, coord ] ->
+        let
+          zero2i = ECall "vec2<i32>" [ ELitI32 0, ELitI32 0 ]
+          one2i = ECall "vec2<i32>" [ ELitI32 1, ELitI32 1 ]
+          maxCoord = EBinOp "-" (ECall "vec2<i32>" [ ECall "textureDimensions" [ tex ] ]) one2i
+          clamped = ECall "clamp" [ coord, zero2i, maxCoord ]
+        in
+          pure { stmts: preStmts, expr: ECall "textureLoad" [ tex, clamped, ELitI32 0 ], ty: TVec4 }
+      _ -> failCG "WGSL Purwgsl.Texture.load2D expected 2 arguments (texture, coord)."
+
     BuiltinTexDims dim -> case es of
       [ tex ] ->
         if dim == 2 then pure { stmts: preStmts, expr: ECall "vec2<i32>" [ ECall "textureDimensions" [ tex ] ], ty: TVec2i }
         else pure { stmts: preStmts, expr: ECall "vec3<i32>" [ ECall "textureDimensions" [ tex ] ], ty: TVec3i }
       _ -> failCG "WGSL Purwgsl.Texture.dimensions expected 1 texture argument."
+
+    BuiltinFixedArrayCtor -> case es, ts of
+      [ arr ], [ arrTy@(TArray _ (Just _)) ] ->
+        pure { stmts: preStmts, expr: arr, ty: arrTy }
+      _, _ ->
+        failCG "WGSL Purwgsl.FixedArray.fromArray expects a fixed-size array literal."
+
+    BuiltinFixedArrayIndex -> case argExprs, es, ts of
+      [ arrArg, _ ], [ arr, idx ], [ arrTy@(TArray elemTy (Just n)), _ ] ->
+        let
+          clampedIdx = ECall "u32" [ ECall "clamp" [ idx, ELitI32 0, ELitI32 (n - 1) ] ]
+          isVarLocal = case stripTypeExpr arrArg of
+            NeutralExpr (Local _ lvl) -> case Map.lookup lvl scope.locals of
+              Just info -> info.isVar
+              Nothing -> false
+            _ -> false
+        in
+          if isVarLocal then
+            pure { stmts: preStmts, expr: EIndex arr clampedIdx, ty: elemTy }
+          else do
+            tmpArr <- freshTemp "fa"
+            pure
+              { stmts: preStmts <> [ SVar tmpArr (Just arrTy) (Just arr) ]
+              , expr: EIndex (EVar tmpArr) clampedIdx
+              , ty: elemTy
+              }
+      _, _, _ -> failCG "WGSL Purwgsl.FixedArray.at expected 2 arguments (FixedArray n a, Int)."
+
+    BuiltinFixedArrayLength -> case ts of
+      [ TArray _ (Just n) ] ->
+        pure { stmts: preStmts, expr: ELitI32 n, ty: TI32 }
+      _ -> failCG "WGSL Purwgsl.FixedArray.length expected 1 FixedArray argument."
 
     BuiltinSafeNormalize n -> case es of
       [ v ] -> do
@@ -2277,6 +2560,9 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
       _ -> failCG "Purwgsl.Vec.Vec3u expected 3 arguments."
     "Purwgsl.Mat.Mat3" -> pure { stmts: preStmts, expr: ECall "mat3x3<f32>" argExprs, ty: TMat3 }
     "Purwgsl.Mat.Mat4" -> pure { stmts: preStmts, expr: ECall "mat4x4<f32>" argExprs, ty: TMat4 }
+    "Purwgsl.FixedArray.FixedArray" -> case lowered of
+      [ single ] -> pure { stmts: preStmts, expr: single.expr, ty: single.ty }
+      _ -> failCG "Purwgsl.FixedArray.FixedArray expected 1 array argument."
     _ -> do
       reg <- gets _.registry
       if Set.member fqn reg.newtypeCtors then

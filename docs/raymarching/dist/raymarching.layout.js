@@ -143,6 +143,8 @@ export const SHADER = {
   paramsStruct: "Params",
   textureBinding: null,
   textureDimension: null,
+  textureBindings: [],
+  textureDimensions: [],
   samplerBinding: null
 };
 

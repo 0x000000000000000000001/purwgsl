@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Live Image &amp; Webcam Filter Lab (StorageTexture2D + FixedArray)</title>
+  <style>
+    :root {
+      --bg: #070b16;
+      --panel: rgba(10, 16, 32, 0.80);
+      --border: rgba(148, 184, 255, 0.24);
+      --text: #f3f7ff;
+      --muted: #9eb4d8;
+      --accent: #38bdf8;
+      --violet: #a78bfa;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #4ade80;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans); -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    .stage-wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #111c36 0%, #070b16 72%);
+      cursor: ew-resize;
+    }
+    canvas.viewport {
+      max-width: 100vw; max-height: 100vh;
+      width: 100vw; height: 100vh;
+      object-fit: contain; display: block;
+    }
+    #canvas-cpu { display: none; }
+
+    /* Split labels */
+    .split-tag {
+      position: fixed; top: 82px; z-index: 10; pointer-events: none;
+      font-family: var(--mono); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
+      padding: 4px 9px; border-radius: 999px;
+      background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(255,255,255,0.2);
+      color: #e2e8f0; backdrop-filter: blur(8px);
+    }
+    #tag-orig { left: 16px; }
+    #tag-filt { right: 16px; border-color: rgba(56, 189, 248, 0.55); color: #bae6fd; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      pointer-events: auto;
+      box-shadow: 0 12px 32px rgba(4, 10, 24, 0.42);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.07);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .brand h1 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--accent); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #c4b5fd; font-size: 10.5px; }
+
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 700;
+      color: var(--text); background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.42); }
+    .btn.active-gpu { background: rgba(56, 189, 248, 0.24); border-color: var(--gpu); color: #e0f2fe; }
+    .btn.active-cpu { background: rgba(251, 191, 36, 0.24); border-color: var(--cpu); color: #fef3c7; }
+    .btn.active-violet { background: rgba(167, 139, 250, 0.24); border-color: var(--violet); color: #ede9fe; }
+    .btn.active-ok { background: rgba(74, 222, 128, 0.22); border-color: var(--ok); color: #dcfce7; }
+
+    /* Bottom Dock */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .pill-group { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+      background: rgba(255,255,255,0.06); border: 1px solid transparent;
+      border-radius: 9px; padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+    }
+    .pill:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .pill.active {
+      color: #fff; background: rgba(56, 189, 248, 0.24); border-color: var(--accent);
+    }
+    .slider-wrap {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 700; color: var(--muted);
+    }
+    .slider-wrap input[type="range"] { width: 84px; accent-color: var(--accent); cursor: pointer; }
+    .slider-val { font-family: var(--mono); color: #e2e8f0; min-width: 34px; }
+    .perf-badge { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--ok); }
+
+    /* Drop overlay */
+    .drop-overlay {
+      position: fixed; inset: 0; z-index: 40; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(7, 11, 22, 0.82); backdrop-filter: blur(10px);
+      border: 3px dashed var(--accent); pointer-events: none;
+    }
+    .drop-overlay.show { display: flex; }
+    .drop-overlay span { font-size: 22px; font-weight: 800; color: #bae6fd; }
+
+    /* Parity toast */
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 25;
+      background: rgba(10, 16, 32, 0.94); border: 1px solid var(--ok);
+      border-radius: 12px; padding: 10px 16px; font-size: 12px;
+      display: none; box-shadow: 0 16px 40px rgba(0,0,0,0.5); text-align: center;
+    }
+    .toast.show { display: block; }
+    .toast.err { border-color: var(--err); }
+    .toast code { font-family: var(--mono); color: #93c5fd; font-size: 11px; }
+
+    /* Code Drawer */
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(660px, 96vw);
+      background: rgba(7, 11, 22, 0.96); backdrop-filter: blur(18px);
+      border-left: 1px solid var(--border); z-index: 30;
+      transform: translateX(100%); transition: transform 0.24s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-head h3 { font-size: 14px; font-weight: 800; color: var(--accent); }
+    .drawer-tabs {
+      display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-x: auto;
+    }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      padding: 5px 9px; border-radius: 8px; cursor: pointer;
+      color: var(--muted); background: rgba(255,255,255,0.05); border: 1px solid transparent;
+    }
+    .drawer-tab.active { color: #fff; background: rgba(56, 189, 248, 0.22); border-color: var(--accent); }
+    .drawer-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+      color: #dbeafe; white-space: pre; tab-size: 2; user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap" id="stage">
+    <canvas id="canvas-gpu" class="viewport"></canvas>
+    <canvas id="canvas-cpu" class="viewport"></canvas>
+  </div>
+
+  <div class="split-tag" id="tag-orig">ORIGINAL</div>
+  <div class="split-tag" id="tag-filt">FILTERED · StorageTexture2D</div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../">← All Demos</a>
+      <div>
+        <h1>Live Image &amp; Webcam <span>Filter Lab</span></h1>
+        <p><code>texture_storage_2d</code> + <code>FixedArray n a</code> (<code>array&lt;T, N&gt;</code>) · Drag split line or drop any image</p>
+      </div>
+    </div>
+
+    <div class="card row">
+      <button class="btn active-violet" id="src-synth">Live Synth</button>
+      <button class="btn" id="src-kingdom">3D Sample</button>
+      <button class="btn" id="src-webcam">Webcam</button>
+      <button class="btn" id="src-upload">Upload Image</button>
+      <input type="file" id="file-input" accept="image/*" style="display:none" />
+    </div>
+
+    <div class="card row">
+      <button class="btn active-gpu" id="btn-gpu">WebGPU</button>
+      <button class="btn" id="btn-cpu">CPU JS</button>
+      <button class="btn" id="btn-verify">Verify CPU ≡ GPU</button>
+      <button class="btn" id="btn-code">{ } PS ↔ WGSL</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div class="drop-overlay" id="drop-overlay"><span>Drop any image to filter in real-time on WebGPU!</span></div>
+
+  <div class="hud-bottom">
+    <div class="card pill-group" id="filter-pills">
+      <button class="pill active" data-mode="0">1 Sobel 3x3</button>
+      <button class="pill" data-mode="1">2 Gaussian 5x5</button>
+      <button class="pill" data-mode="2">3 Chromatic</button>
+      <button class="pill" data-mode="3">4 Bayer Dither</button>
+      <button class="pill" data-mode="4">5 Arcade CRT</button>
+      <button class="pill" data-mode="5">6 3D Emboss</button>
+      <button class="pill" data-mode="6">7 Oil Paint</button>
+    </div>
+
+    <div class="card row" style="gap: 12px;">
+      <label class="slider-wrap">Strength <input type="range" id="sl-strength" min="0" max="1" step="0.01" value="1.0" /><span class="slider-val" id="val-strength">100%</span></label>
+      <label class="slider-wrap">Radius <input type="range" id="sl-radius" min="1" max="4" step="1" value="1" /><span class="slider-val" id="val-radius">1px</span></label>
+      <button class="btn active-ok" id="btn-split">Split: ON</button>
+      <span class="perf-badge" id="hud-perf">-- fps</span>
+    </div>
+  </div>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript TAST -> WGSL Shader Inspector</h3>
+      <button class="btn" id="btn-close-drawer">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs"></div>
+    <pre class="drawer-body" id="drawer-body">Loading...</pre>
+  </aside>
+
+  <script type="module">
+    import * as compLayout from './dist/filter-compute.layout.js';
+    import * as presLayout from './dist/filter-present.layout.js';
+    import * as cpu from './dist/filterlab.cpu.js';
+
+    const MODE_CTORS = [
+      () => cpu.Sobel.create(1.0),
+      () => cpu.GaussianBlur.create(1.0),
+      () => cpu.ChromaticAberration.create(1.0),
+      () => cpu.Dither.create(1.0),
+      () => cpu.CRT.create(1.0),
+      () => cpu.Emboss.create(1.0),
+      () => cpu.OilPaint.create(1.0),
+    ];
+    const MODE_LABELS = ['Sobel 3x3 (FixedArray9)', 'Gaussian 5x5 (FixedArray25)', 'Chromatic Aberration', 'Bayer 4x4 Dither (FixedArray16+8)', 'Arcade Trinitron CRT', '3D Emboss (FixedArray9)', 'Kuwahara Oil Paint'];
+
+    const app = {
+      renderMode: 'gpu',
+      sourceMode: 'synth', // 'synth' | 'kingdom' | 'webcam' | 'upload'
+      filterIdx: 0,
+      strength: 1.0,
+      radius: 1.0,
+      splitOn: true,
+      splitX: 0.45,
+      zoom: 1.0,
+      time: 0,
+      dragging: false,
+      webcamStream: null,
+      videoEl: null,
+      staticImg: null,
+      kingdomImg: null,
+      gpu: null,
+      srcW: 960,
+      srcH: 540,
+    };
+
+    // Offscreen canvas providing the live RGB source frame (animated synth scene, static image, or webcam)
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = app.srcW;
+    srcCanvas.height = app.srcH;
+    const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Rich animated high-contrast studio scene so EVERY filter (Sobel, Blur, Dither, CRT, Emboss, OilPaint) shines!
+    function drawLiveSynthScene(t) {
+      const W = srcCanvas.width, H = srcCanvas.height;
+      const ctx = srcCtx;
+      // Vibrant dusk-to-neon twilight gradient
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0.0, '#0f1738');
+      sky.addColorStop(0.38, '#3b1d68');
+      sky.addColorStop(0.62, '#d9466a');
+      sky.addColorStop(0.76, '#f97316');
+      sky.addColorStop(1.0, '#101b3a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+
+      // Radiant synthwave striped sun
+      const sx = W * 0.5 + Math.sin(t * 0.45) * 40;
+      const sy = H * 0.46;
+      const sunGrad = ctx.createLinearGradient(sx, sy - 115, sx, sy + 115);
+      sunGrad.addColorStop(0, '#fef08a');
+      sunGrad.addColorStop(0.55, '#fb923c');
+      sunGrad.addColorStop(1, '#ec4899');
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 112, 0, Math.PI * 2);
+      ctx.fillStyle = sunGrad;
+      ctx.fill();
+      // Horizontal sunset cutouts
+      ctx.fillStyle = '#d9466a';
+      for (let i = 0; i < 6; i++) {
+        const y = sy + 20 + i * 16;
+        ctx.fillRect(sx - 120, y, 240, 3 + i * 1.4);
+      }
+      ctx.restore();
+
+      // Layered geometric mountain silhouettes (crisp edges for Sobel & Emboss!)
+      const drawRidge = (yBase, amp, freq, phase, col) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 24) {
+          const y = yBase - Math.abs(Math.sin(x * freq + phase)) * amp - Math.cos(x * freq * 2.1 - phase) * (amp * 0.3);
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawRidge(H * 0.72, 95, 0.0065, 0.4 + t * 0.08, '#1e1b4b');
+      drawRidge(H * 0.75, 65, 0.011, 1.8 - t * 0.12, '#0f172a');
+
+      // Shimmering perspective synth ocean grid on bottom quarter
+      const horizon = H * 0.72;
+      ctx.fillStyle = '#090f24';
+      ctx.fillRect(0, horizon, W, H - horizon);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = 2;
+      for (let i = -12; i <= 12; i++) {
+        ctx.beginPath();
+        ctx.moveTo(W * 0.5 + i * 34, horizon);
+        ctx.lineTo(W * 0.5 + i * 150, H);
+        ctx.stroke();
+      }
+      const scroll = (t * 0.9) % 1;
+      for (let r = 0; r < 9; r++) {
+        const p = (r + scroll) / 9;
+        const y = horizon + p * p * (H - horizon);
+        ctx.strokeStyle = `rgba(236, 72, 153, ${0.25 + p * 0.65})`;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+
+      // Orbiting glossy 3D shaded spheres + prism rings (great for OilPaint, Blur, Chromatic, Dither!)
+      const orbs = [
+        { cx: W * 0.22 + Math.cos(t * 0.9) * 38, cy: H * 0.42 + Math.sin(t * 1.1) * 28, r: 58, c0: '#a5f3fc', c1: '#0284c7', c2: '#0c1f4a' },
+        { cx: W * 0.78 + Math.sin(t * 0.8) * 42, cy: H * 0.40 + Math.cos(t * 1.0) * 32, r: 64, c0: '#fde68a', c1: '#f43f5e', c2: '#4c0519' },
+        { cx: W * 0.50 + Math.cos(t * 1.3) * 165, cy: H * 0.64 + Math.sin(t * 1.6) * 18, r: 34, c0: '#bbf7d0', c1: '#10b981', c2: '#064e3b' },
+      ];
+      for (const o of orbs) {
+        const g = ctx.createRadialGradient(o.cx - o.r * 0.35, o.cy - o.r * 0.35, o.r * 0.08, o.cx, o.cy, o.r);
+        g.addColorStop(0, o.c0); g.addColorStop(0.55, o.c1); g.addColorStop(1, o.c2);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(o.cx, o.cy, o.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+
+      // Crisp studio color calibration chart & typography badge
+      const sw = 28, sh = 18;
+      const swatchCols = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ffffff'];
+      swatchCols.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.fillRect(28 + i * (sw + 4), H - 48, sw, sh);
+      });
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.font = '800 32px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText('PURWGSL · STORAGE TEXTURE 2D', 28, 72);
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.font = '600 16px ui-monospace, Menlo, monospace';
+      ctx.fillText('FixedArray "9" | "16" | "25" -> WGSL array<T, N>', 28, 98);
+    }
+
+    function updateSourceCanvas(t) {
+      if (app.sourceMode === 'synth') {
+        drawLiveSynthScene(t);
+      } else if (app.sourceMode === 'kingdom' && app.kingdomImg) {
+        srcCtx.drawImage(app.kingdomImg, 0, 0, srcCanvas.width, srcCanvas.height);
+      } else if (app.sourceMode === 'upload' && app.staticImg) {
+        srcCtx.fillStyle = '#070b16';
+        srcCtx.fillRect(0, 0, srcCanvas.width, srcCanvas.height);
+        const arImg = app.staticImg.width / app.staticImg.height;
+        const arCan = srcCanvas.width / srcCanvas.height;
+        let dw = srcCanvas.width, dh = srcCanvas.height, dx = 0, dy = 0;
+        if (arImg > arCan) { dh = dw / arImg; dy = (srcCanvas.height - dh) * 0.5; }
+        else { dw = dh * arImg; dx = (srcCanvas.width - dw) * 0.5; }
+        srcCtx.drawImage(app.staticImg, dx, dy, dw, dh);
+      } else if (app.sourceMode === 'webcam' && app.videoEl && app.videoEl.readyState >= 2) {
+        srcCtx.save();
+        srcCtx.scale(-1, 1);
+        srcCtx.drawImage(app.videoEl, -srcCanvas.width, 0, srcCanvas.width, srcCanvas.height);
+        srcCtx.restore();
+      }
+    }
+
+    function showToast(html, isErr = false, ms = 4200) {
+      const el = document.getElementById('toast');
+      el.innerHTML = html;
+      el.classList.toggle('err', isErr);
+      el.classList.add('show');
+      clearTimeout(el._tid);
+      el._tid = setTimeout(() => el.classList.remove('show'), ms);
+    }
+
+    // =========================================================================
+    // WEBGPU PIPELINE: @compute StorageTexture2D -> multi-Texture2D @fragment
+    // =========================================================================
+    async function initWebGPU(sources) {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const canvas = document.getElementById('canvas-gpu');
+      const context = canvas.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      const compMod = device.createShaderModule({ label: 'filter-compute', code: sources['filter-compute.wgsl'] });
+      const presMod = device.createShaderModule({ label: 'filter-present', code: sources['filter-present.wgsl'] });
+
+      const compPipe = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: compMod, entryPoint: 'main' },
+      });
+      const presPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: presMod, entryPoint: 'vs_main' },
+        fragment: { module: presMod, entryPoint: 'fs_main', targets: [{ format }] },
+      });
+
+      const srcTex = device.createTexture({
+        size: [app.srcW, app.srcH, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      const dstTex = device.createTexture({
+        size: [app.srcW, app.srcH, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      });
+      const sampler = device.createSampler({
+        addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+        magFilter: 'linear', minFilter: 'linear',
+      });
+
+      const compParamsBuf = device.createBuffer({
+        size: compLayout.LAYOUT.FilterParams.size,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const presParamsBuf = device.createBuffer({
+        size: presLayout.LAYOUT.SplitParams.size,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
+      const compBg = device.createBindGroup({
+        layout: compPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: compParamsBuf } },
+          { binding: compLayout.SHADER.textureBinding, resource: srcTex.createView() },
+          { binding: compLayout.SHADER.storageTextureBinding, resource: dstTex.createView() },
+        ],
+      });
+      const presBg = device.createBindGroup({
+        layout: presPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: presParamsBuf } },
+          { binding: presLayout.SHADER.textureBindings[0], resource: srcTex.createView() },
+          { binding: presLayout.SHADER.textureBindings[1], resource: dstTex.createView() },
+          { binding: presLayout.SHADER.samplerBinding, resource: sampler },
+        ],
+      });
+
+      return {
+        device, context, canvas, compPipe, presPipe,
+        srcTex, dstTex, compParamsBuf, presParamsBuf, compBg, presBg,
+        compStaging: new ArrayBuffer(compLayout.LAYOUT.FilterParams.size),
+        presStaging: new ArrayBuffer(presLayout.LAYOUT.SplitParams.size),
+      };
+    }
+
+    function renderGPUFrame() {
+      const g = app.gpu;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const ch = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (g.canvas.width !== cw || g.canvas.height !== ch) {
+        g.canvas.width = cw; g.canvas.height = ch;
+      }
+
+      // Upload live source image/webcam canvas to GPU `tex_0`
+      g.device.queue.copyExternalImageToTexture({ source: srcCanvas }, { texture: g.srcTex }, [app.srcW, app.srcH]);
+
+      compLayout.packFilterParams({
+        mode: MODE_CTORS[app.filterIdx](),
+        strength: app.strength,
+        time: app.time,
+        radius: app.radius,
+      }, new DataView(g.compStaging), 0);
+      g.device.queue.writeBuffer(g.compParamsBuf, 0, g.compStaging);
+
+      presLayout.packSplitParams({
+        splitX: app.splitOn ? app.splitX : 0.0,
+        zoom: app.zoom,
+        panX: 0.0,
+        panY: 0.0,
+        showDivider: app.splitOn ? 1 : 0,
+      }, new DataView(g.presStaging), 0);
+      g.device.queue.writeBuffer(g.presParamsBuf, 0, g.presStaging);
+
+      const enc = g.device.createCommandEncoder();
+      // Pass 1: @compute @workgroup_size(8, 8) StorageTexture2D Filter
+      {
+        const cp = enc.beginComputePass();
+        cp.setPipeline(g.compPipe);
+        cp.setBindGroup(0, g.compBg);
+        cp.dispatchWorkgroups(Math.ceil(app.srcW / 8), Math.ceil(app.srcH / 8));
+        cp.end();
+      }
+      // Pass 2: Multi-Texture2D Before / After Split Comparator (@fragment)
+      {
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: g.context.getCurrentTexture().createView(),
+            clearValue: { r: 0.03, g: 0.05, b: 0.09, a: 1 },
+            loadOp: 'clear', storeOp: 'store',
+          }],
+        });
+        rp.setPipeline(g.presPipe);
+        rp.setBindGroup(0, g.presBg);
+        rp.draw(3);
+        rp.end();
+      }
+      g.device.queue.submit([enc.finish()]);
+    }
+
+    // =========================================================================
+    // PURESCRIPT CPU JS FALLBACK (Exact same `FilterLab.filterPixel` on ImageData!)
+    // =========================================================================
+    const cpuCanvas = document.getElementById('canvas-cpu');
+    const cpuCtx = cpuCanvas.getContext('2d');
+    const cpuSmall = document.createElement('canvas');
+    cpuSmall.width = 240; cpuSmall.height = 135;
+    const cpuSmallCtx = cpuSmall.getContext('2d', { willReadFrequently: true });
+
+    function renderCPUFrame() {
+      const t0 = performance.now();
+      const cw = window.innerWidth, ch = window.innerHeight;
+      if (cpuCanvas.width !== cw || cpuCanvas.height !== ch) {
+        cpuCanvas.width = cw; cpuCanvas.height = ch;
+      }
+      const sw = cpuSmall.width, sh = cpuSmall.height;
+      cpuSmallCtx.drawImage(srcCanvas, 0, 0, sw, sh);
+      const srcImg = cpuSmallCtx.getImageData(0, 0, sw, sh);
+      const srcU32 = Array.from(new Int32Array(srcImg.data.buffer, srcImg.data.byteOffset, sw * sh));
+      const psTex = new cpu.Texture2D(sw, sh, srcU32);
+      const dims = cpu.vec2i(sw)(sh);
+      const params = {
+        mode: MODE_CTORS[app.filterIdx](),
+        strength: app.strength,
+        time: app.time,
+        radius: app.radius,
+      };
+      const filterFn = cpu.filterPixel(params)(psTex);
+      const outImg = cpuSmallCtx.createImageData(sw, sh);
+      const outData = outImg.data;
+      const splitPx = app.splitOn ? Math.floor(app.splitX * sw) : -1;
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const k = (y * sw + x) * 4;
+          if (x < splitPx) {
+            outData[k] = srcImg.data[k];
+            outData[k + 1] = srcImg.data[k + 1];
+            outData[k + 2] = srcImg.data[k + 2];
+            outData[k + 3] = 255;
+          } else {
+            const c = filterFn(cpu.vec2i(x)(y))(dims);
+            outData[k] = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+            outData[k + 1] = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+            outData[k + 2] = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+            outData[k + 3] = 255;
+          }
+        }
+      }
+      cpuSmallCtx.putImageData(outImg, 0, 0);
+      cpuCtx.imageSmoothingEnabled = false;
+      cpuCtx.drawImage(cpuSmall, 0, 0, cw, ch);
+      if (app.splitOn) {
+        const lx = app.splitX * cw;
+        cpuCtx.fillStyle = '#ffffff';
+        cpuCtx.fillRect(lx - 1.5, 0, 3, ch);
+      }
+      return performance.now() - t0;
+    }
+
+    // =========================================================================
+    // LIVE `Verify CPU ≡ GPU` PIXEL PARITY CHECK ON ACTIVE FILTER & IMAGE!
+    // =========================================================================
+    async function verifyParity() {
+      if (!app.gpu) {
+        showToast('<strong>WebGPU unavailable:</strong> running PureScript CPU fallback.', true);
+        return;
+      }
+      const g = app.gpu;
+      const W = app.srcW, H = app.srcH;
+      // Snapshot current source pixels
+      const srcImg = srcCtx.getImageData(0, 0, W, H);
+      const srcU32 = Array.from(new Int32Array(srcImg.data.buffer, srcImg.data.byteOffset, W * H));
+      const psTex = new cpu.Texture2D(W, H, srcU32);
+      const dims = cpu.vec2i(W)(H);
+      const params = {
+        mode: MODE_CTORS[app.filterIdx](),
+        strength: app.strength,
+        time: app.time,
+        radius: app.radius,
+      };
+
+      // Run GPU @compute StorageTexture2D pass & readback `dstTex`
+      g.device.queue.copyExternalImageToTexture({ source: srcCanvas }, { texture: g.srcTex }, [W, H]);
+      compLayout.packFilterParams(params, new DataView(g.compStaging), 0);
+      g.device.queue.writeBuffer(g.compParamsBuf, 0, g.compStaging);
+
+      const bpr = Math.ceil((W * 4) / 256) * 256;
+      const rb = g.device.createBuffer({ size: bpr * H, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const enc = g.device.createCommandEncoder();
+      const cp = enc.beginComputePass();
+      cp.setPipeline(g.compPipe);
+      cp.setBindGroup(0, g.compBg);
+      cp.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
+      cp.end();
+      enc.copyTextureToBuffer({ texture: g.dstTex }, { buffer: rb, bytesPerRow: bpr, rowsPerImage: H }, [W, H, 1]);
+      g.device.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ);
+      const gpuBytes = new Uint8Array(rb.getMappedRange().slice(0));
+      rb.unmap();
+      rb.destroy();
+
+      // Compare a dense 40x24 grid (960 pixels) between PureScript JS and WebGPU `textureStore`
+      const filterFn = cpu.filterPixel(params)(psTex);
+      let maxDiff = 0;
+      let checked = 0;
+      for (let y = 4; y < H - 4; y += Math.floor(H / 24)) {
+        for (let x = 4; x < W - 4; x += Math.floor(W / 40)) {
+          const c = filterFn(cpu.vec2i(x)(y))(dims);
+          const off = y * bpr + x * 4;
+          const dr = Math.abs(gpuBytes[off] - Math.round(Math.min(1, Math.max(0, c.value0)) * 255));
+          const dg = Math.abs(gpuBytes[off + 1] - Math.round(Math.min(1, Math.max(0, c.value1)) * 255));
+          const db = Math.abs(gpuBytes[off + 2] - Math.round(Math.min(1, Math.max(0, c.value2)) * 255));
+          maxDiff = Math.max(maxDiff, dr, dg, db);
+          checked++;
+        }
+      }
+      const ok = maxDiff <= 2;
+      showToast(
+        ok
+          ? `<strong>CPU ≡ GPU StorageTexture2D Parity Verified!</strong><br/>Filter: <code>${MODE_LABELS[app.filterIdx]}</code> · ${checked} pixels checked · max Δ = <code>${maxDiff}/255</code>`
+          : `<strong>Parity mismatch:</strong> max Δ = <code>${maxDiff}/255</code>`,
+        !ok,
+        5000,
+      );
+    }
+
+    // =========================================================================
+    // UI WIRING: SPLIT DRAG, ZOOM, WEBCAM, IMAGE UPLOAD, FILTERS & INSPECTOR
+    // =========================================================================
+    const stageEl = document.getElementById('stage');
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.card, .drawer')) return;
+      app.dragging = true;
+      app.splitX = Math.max(0.02, Math.min(0.98, e.clientX / window.innerWidth));
+      if (!app.splitOn) { app.splitOn = true; syncSplitBtn(); }
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!app.dragging) return;
+      app.splitX = Math.max(0.02, Math.min(0.98, e.clientX / window.innerWidth));
+    });
+    window.addEventListener('pointerup', () => { app.dragging = false; });
+    stageEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      app.zoom = Math.max(1.0, Math.min(4.0, app.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+    }, { passive: false });
+
+    function syncSourceButtons() {
+      ['synth', 'kingdom', 'webcam', 'upload'].forEach((s) => {
+        document.getElementById('src-' + s).classList.toggle('active-violet', app.sourceMode === s);
+      });
+    }
+    function stopWebcam() {
+      if (app.webcamStream) {
+        app.webcamStream.getTracks().forEach((tr) => tr.stop());
+        app.webcamStream = null;
+      }
+    }
+    document.getElementById('src-synth').addEventListener('click', () => { stopWebcam(); app.sourceMode = 'synth'; syncSourceButtons(); });
+    document.getElementById('src-kingdom').addEventListener('click', () => { stopWebcam(); app.sourceMode = 'kingdom'; syncSourceButtons(); });
+    document.getElementById('src-webcam').addEventListener('click', async () => {
+      try {
+        stopWebcam();
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        app.webcamStream = stream;
+        if (!app.videoEl) {
+          app.videoEl = document.createElement('video');
+          app.videoEl.playsInline = true;
+          app.videoEl.muted = true;
+        }
+        app.videoEl.srcObject = stream;
+        await app.videoEl.play();
+        app.sourceMode = 'webcam';
+        syncSourceButtons();
+        showToast('<strong>Live Webcam Active!</strong> Filtering camera frames via WebGPU <code>StorageTexture2D</code>.', false, 2600);
+      } catch (err) {
+        showToast('<strong>Webcam permission denied or unavailable.</strong> You can also drag &amp; drop any image!', true, 3600);
+      }
+    });
+
+    function loadUserImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        stopWebcam();
+        app.staticImg = img;
+        app.sourceMode = 'upload';
+        syncSourceButtons();
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    }
+    const fileInput = document.getElementById('file-input');
+    document.getElementById('src-upload').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => loadUserImageFile(e.target.files[0]));
+
+    const dropOv = document.getElementById('drop-overlay');
+    window.addEventListener('dragover', (e) => { e.preventDefault(); dropOv.classList.add('show'); });
+    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) dropOv.classList.remove('show'); });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault(); dropOv.classList.remove('show');
+      loadUserImageFile(e.dataTransfer.files[0]);
+    });
+
+    function selectFilter(idx) {
+      app.filterIdx = idx;
+      document.querySelectorAll('#filter-pills .pill').forEach((el) => {
+        el.classList.toggle('active', Number(el.dataset.mode) === idx);
+      });
+      document.getElementById('tag-filt').textContent = MODE_LABELS[idx].toUpperCase();
+    }
+    document.querySelectorAll('#filter-pills .pill').forEach((el) => {
+      el.addEventListener('click', () => selectFilter(Number(el.dataset.mode)));
+    });
+    window.addEventListener('keydown', (e) => {
+      const d = Number(e.key);
+      if (d >= 1 && d <= 7) selectFilter(d - 1);
+    });
+
+    document.getElementById('sl-strength').addEventListener('input', (e) => {
+      app.strength = Number(e.target.value);
+      document.getElementById('val-strength').textContent = Math.round(app.strength * 100) + '%';
+    });
+    document.getElementById('sl-radius').addEventListener('input', (e) => {
+      app.radius = Number(e.target.value);
+      document.getElementById('val-radius').textContent = app.radius + 'px';
+    });
+
+    function syncSplitBtn() {
+      const b = document.getElementById('btn-split');
+      b.textContent = app.splitOn ? 'Split: ON' : 'Split: OFF';
+      b.classList.toggle('active-ok', app.splitOn);
+      document.getElementById('tag-orig').style.display = app.splitOn ? 'block' : 'none';
+    }
+    document.getElementById('btn-split').addEventListener('click', () => { app.splitOn = !app.splitOn; syncSplitBtn(); });
+
+    function setRenderMode(mode) {
+      if (mode === 'gpu' && !app.gpu) return;
+      app.renderMode = mode;
+      document.getElementById('canvas-gpu').style.display = mode === 'gpu' ? 'block' : 'none';
+      document.getElementById('canvas-cpu').style.display = mode === 'cpu' ? 'block' : 'none';
+      document.getElementById('btn-gpu').classList.toggle('active-gpu', mode === 'gpu');
+      document.getElementById('btn-cpu').classList.toggle('active-cpu', mode === 'cpu');
+    }
+    document.getElementById('btn-gpu').addEventListener('click', () => setRenderMode('gpu'));
+    document.getElementById('btn-cpu').addEventListener('click', () => setRenderMode('cpu'));
+    document.getElementById('btn-verify').addEventListener('click', verifyParity);
+
+    const drawer = document.getElementById('drawer');
+    document.getElementById('btn-code').addEventListener('click', () => drawer.classList.toggle('open'));
+    document.getElementById('btn-close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
+
+    async function boot() {
+      const files = ['FilterLab.purs', 'filter-compute.wgsl', 'filter-present.wgsl'];
+      const texts = await Promise.all(files.map((f) => fetch(`./dist/${f}`).then((r) => r.text())));
+      const sources = {};
+      files.forEach((f, i) => { sources[f] = texts[i]; });
+
+      const tabsEl = document.getElementById('drawer-tabs');
+      const bodyEl = document.getElementById('drawer-body');
+      files.forEach((f, idx) => {
+        const t = document.createElement('button');
+        t.className = 'drawer-tab' + (idx === 0 ? ' active' : '');
+        t.textContent = f;
+        t.addEventListener('click', () => {
+          tabsEl.querySelectorAll('.drawer-tab').forEach((x) => x.classList.remove('active'));
+          t.classList.add('active');
+          bodyEl.textContent = sources[f];
+        });
+        tabsEl.appendChild(t);
+      });
+      bodyEl.textContent = sources[files[0]];
+
+      // Preload 3D Sample image
+      const kImg = new Image();
+      kImg.onload = () => { app.kingdomImg = kImg; };
+      kImg.src = './dist/sample-kingdom.jpg';
+
+      try {
+        app.gpu = await initWebGPU(sources);
+      } catch (err) {
+        console.warn('WebGPU init failed:', err);
+        app.gpu = null;
+      }
+      setRenderMode(app.gpu ? 'gpu' : 'cpu');
+      selectFilter(0);
+
+      let last = performance.now();
+      let fpsN = 0, fpsT = last, cpuMsAcc = 0;
+      function loop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        app.time += dt;
+        updateSourceCanvas(app.time);
+        if (app.renderMode === 'gpu' && app.gpu) {
+          renderGPUFrame();
+        } else {
+          cpuMsAcc += renderCPUFrame();
+        }
+        fpsN++;
+        if (now - fpsT >= 500) {
+          const fps = Math.round((fpsN * 1000) / (now - fpsT));
+          const extra = app.renderMode === 'cpu' ? ` (${(cpuMsAcc / fpsN).toFixed(1)} ms/f 240p)` : ` (${app.srcW}x${app.srcH})`;
+          document.getElementById('hud-perf').textContent = `${fps} fps · ${app.renderMode.toUpperCase()}${extra}`;
+          fpsN = 0; fpsT = now; cpuMsAcc = 0;
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+    boot();
+  </script>
+</body>
+</html>

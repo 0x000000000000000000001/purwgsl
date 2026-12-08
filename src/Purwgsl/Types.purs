@@ -26,6 +26,7 @@ import Prelude
 import Data.Array as Array
 import Data.Either (Either(..))
 import Data.Foldable (foldl)
+import Data.Int as Int
 import Data.Map (Map)
 import Data.Map as Map
 import Data.Maybe (Maybe(..), fromMaybe)
@@ -149,6 +150,7 @@ wgslTypeKey = case _ of
   TMat4 -> "mat4f"
   TTexture2D -> "tex2d"
   TTexture3D -> "tex3d"
+  TStorageTexture2D -> "stex2d"
   TSampler -> "smp"
   TStruct name -> "S_" <> name
   TArray elem Nothing -> "Arr_" <> wgslTypeKey elem
@@ -213,7 +215,16 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Mat.Mat4" _ _ -> Right (Tuple TMat4 reg)
   ADT "Purwgsl.Texture.Texture2D" _ _ -> Right (Tuple TTexture2D reg)
   ADT "Purwgsl.Texture.Texture3D" _ _ -> Right (Tuple TTexture3D reg)
+  ADT "Purwgsl.Texture.StorageTexture2D" _ _ -> Right (Tuple TStorageTexture2D reg)
   ADT "Purwgsl.Texture.Sampler" _ _ -> Right (Tuple TSampler reg)
+  ADT "Purwgsl.FixedArray.FixedArray" _ [ nTy, elemTy ] ->
+    case stripTypeWrappers nTy of
+      TypeLevelString nStr -> case Int.fromString nStr of
+        Just n | n > 0 -> do
+          Tuple elemWgsl reg1 <- resolveExprType elemTy reg
+          Right (Tuple (TArray elemWgsl (Just n)) reg1)
+        _ -> Left ("Purwgsl.FixedArray size must be a positive integer Symbol, got: \"" <> nStr <> "\"")
+      other -> Left ("Purwgsl.FixedArray first type argument must be a type-level Symbol (e.g. \"9\"), got: " <> showTypeBrief other)
   ADT "Prim.Number" _ _ -> Right (Tuple TF32 reg)
   ADT "Prim.Int" _ _ -> Right (Tuple TI32 reg)
   ADT "Prim.Boolean" _ _ -> Right (Tuple TBool reg)

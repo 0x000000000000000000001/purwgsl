@@ -66,6 +66,8 @@ export const SHADER = {
   paramsStruct: "SkyParams",
   textureBinding: 1,
   textureDimension: "3d",
+  textureBindings: [1],
+  textureDimensions: ["3d"],
   samplerBinding: 2
 };
 

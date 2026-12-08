@@ -27,6 +27,9 @@ export const SHADER = {
   workgroup: { x: 4, y: 4, z: 4 },
   dimensions: 3,
   gridBinding: 1,
+  textureBinding: null,
+  storageTextureBinding: null,
+  storageTextureFormat: null,
   pingPong: false
 };
 

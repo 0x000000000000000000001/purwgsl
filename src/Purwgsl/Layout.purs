@@ -67,6 +67,9 @@ data ShaderMeta
       , workgroup :: { x :: Int, y :: Int, z :: Int }
       , dimensions :: Int
       , gridBinding :: Maybe Int
+      , textureBinding :: Maybe Int
+      , storageTextureBinding :: Maybe Int
+      , storageTextureFormat :: Maybe String
       , pingPong :: Boolean
       , mode :: String
       }
@@ -76,6 +79,8 @@ data ShaderMeta
       , fragmentEntryPoint :: String
       , textureBinding :: Maybe Int
       , textureDimension :: Maybe String
+      , textureBindings :: Array Int
+      , textureDimensions :: Array String
       , samplerBinding :: Maybe Int
       }
   | GraphicsShaderMeta
@@ -158,6 +163,7 @@ typeAlignAndSize layouts = case _ of
   TMat4 -> { align: 16, size: 64 }
   TTexture2D -> { align: 4, size: 4 }
   TTexture3D -> { align: 4, size: 4 }
+  TStorageTexture2D -> { align: 4, size: 4 }
   TSampler -> { align: 4, size: 4 }
   TStruct name -> case Map.lookup name layouts of
     Just l -> { align: l.align, size: l.size }
@@ -299,6 +305,13 @@ emitLayoutJs moduleName mbMeta bundle reg =
           , "  workgroup: " <> wgObj <> ","
           , "  dimensions: " <> show k.dimensions <> ","
           , "  gridBinding: " <> gridBindStr <> ","
+          , "  textureBinding: " <> (case k.textureBinding of
+              Just b -> show b
+              Nothing -> "null") <> ","
+          , "  storageTextureBinding: " <> (case k.storageTextureBinding of
+              Just b -> show b
+              Nothing -> "null") <> ","
+          , "  storageTextureFormat: " <> maybeJsonStr k.storageTextureFormat <> ","
           , "  pingPong: " <> (if k.pingPong then "true" else "false")
           , "};"
           , ""
@@ -313,6 +326,8 @@ emitLayoutJs moduleName mbMeta bundle reg =
             Just b -> show b
             Nothing -> "null") <> ","
         , "  textureDimension: " <> maybeJsonStr f.textureDimension <> ","
+        , "  textureBindings: [" <> String.joinWith ", " (map show f.textureBindings) <> "],"
+        , "  textureDimensions: [" <> String.joinWith ", " (map (\d -> "\"" <> d <> "\"") f.textureDimensions) <> "],"
         , "  samplerBinding: " <> (case f.samplerBinding of
             Just b -> show b
             Nothing -> "null")
@@ -455,6 +470,7 @@ showWgslTypeShort = case _ of
   TMat4 -> "mat4x4<f32>"
   TTexture2D -> "texture_2d<f32>"
   TTexture3D -> "texture_3d<f32>"
+  TStorageTexture2D -> "texture_storage_2d<rgba8unorm, write>"
   TSampler -> "sampler"
   TStruct n -> n
   TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
@@ -584,6 +600,7 @@ emitWriteField _ expr f =
       [ "  { const _m = readMat4(" <> expr <> "); for (let _c = 0; _c < 4; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }" ]
     TTexture2D -> []
     TTexture3D -> []
+    TStorageTexture2D -> []
     TSampler -> []
     TStruct childName ->
       [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
@@ -611,6 +628,7 @@ emitReadField f =
     TMat4 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true), value3: view.getFloat32(" <> off <> " + 28, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true), value3: view.getFloat32(" <> off <> " + 44, true) }, value3: { value0: view.getFloat32(" <> off <> " + 48, true), value1: view.getFloat32(" <> off <> " + 52, true), value2: view.getFloat32(" <> off <> " + 56, true), value3: view.getFloat32(" <> off <> " + 60, true) } }"
     TTexture2D -> "null"
     TTexture3D -> "null"
+    TStorageTexture2D -> "null"
     TSampler -> "null"
     TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
     TArray _ _ -> "[]"

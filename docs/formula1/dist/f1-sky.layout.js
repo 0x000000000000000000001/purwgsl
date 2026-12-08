@@ -37,6 +37,8 @@ export const SHADER = {
   paramsStruct: "RenderParams",
   textureBinding: null,
   textureDimension: null,
+  textureBindings: [],
+  textureDimensions: [],
   samplerBinding: null
 };
 

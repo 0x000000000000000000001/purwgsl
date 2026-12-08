@@ -704,8 +704,8 @@ var wrapIdx = /* @__PURE__ */ __name(function(smp) {
     return function(i) {
       if (smp instanceof LinearRepeat) {
         var m = mod(euclideanRingInt)(i)(dim);
-        var $7 = m < 0;
-        if ($7) {
+        var $9 = m < 0;
+        if ($9) {
           return m + dim | 0;
         }
         ;
@@ -713,20 +713,20 @@ var wrapIdx = /* @__PURE__ */ __name(function(smp) {
       }
       ;
       if (smp instanceof LinearClamp) {
-        var $8 = i < 0;
-        if ($8) {
+        var $10 = i < 0;
+        if ($10) {
           return 0;
         }
         ;
-        var $9 = i >= dim;
-        if ($9) {
+        var $11 = i >= dim;
+        if ($11) {
           return dim - 1 | 0;
         }
         ;
         return i;
       }
       ;
-      throw new Error("Failed pattern match at Purwgsl.Texture (line 43, column 21 - line 48, column 57): " + [smp.constructor.name]);
+      throw new Error("Failed pattern match at Purwgsl.Texture (line 49, column 21 - line 54, column 57): " + [smp.constructor.name]);
     };
   };
 }, "wrapIdx");

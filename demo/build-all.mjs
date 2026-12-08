@@ -75,6 +75,14 @@ const demos = [
       'world-pack.bin', 'world-atlas.jpg', 'CREDITS.txt',
     ],
   },
+  {
+    slug: 'filter-lab',
+    files: [
+      'filter-compute.wgsl', 'filter-compute.layout.js',
+      'filter-present.wgsl', 'filter-present.layout.js',
+      'filterlab.cpu.js', 'FilterLab.purs', 'sample-kingdom.jpg',
+    ],
+  },
 ];
 
 for (const demo of demos) {

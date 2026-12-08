@@ -41,6 +41,7 @@ data WgslType
   | TMat4
   | TTexture2D
   | TTexture3D
+  | TStorageTexture2D
   | TSampler
   | TStruct String
   | TArray WgslType (Maybe Int)
@@ -154,6 +155,7 @@ zeroExprForType = case _ of
   TMat4 -> ECall "mat4x4<f32>" []
   TTexture2D -> EVar "tex_0"
   TTexture3D -> EVar "tex_0"
+  TStorageTexture2D -> EVar "tex_out"
   TSampler -> EVar "smp_0"
   TStruct name -> ECall name []
   TArray _ _ -> ECall "array" []

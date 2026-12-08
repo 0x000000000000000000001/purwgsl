@@ -1,9 +1,11 @@
 module Purwgsl.Texture
   ( Texture2D(..)
   , Texture3D(..)
+  , StorageTexture2D(..)
   , Sampler(..)
   , sample2D
   , sample3D
+  , load2D
   , dimensions2D
   , dimensions3D
   ) where
@@ -23,6 +25,10 @@ data Texture2D = Texture2D Int Int (Array Int)
 -- | 3D sampled volume texture (`texture_3d<f32>` in WGSL).
 -- | On CPU (JS), stores packed `rgba8unorm` voxels in `(z * height + y) * width + x` order.
 data Texture3D = Texture3D Int Int Int (Array Int)
+
+-- | 2D write-only storage texture (`texture_storage_2d<rgba8unorm, write>` in WGSL).
+-- | Target handle for 2D `@compute` image filters writing pixels via `textureStore`.
+data StorageTexture2D = StorageTexture2D Int Int (Array Int)
 
 -- | Hardware texture sampler (`sampler` in WGSL).
 data Sampler
@@ -101,6 +107,16 @@ sample3D (Texture3D w h d voxels) smp (Vec3 u v wCoord) =
     c1 = mix4 (mix4 c001 c101 tx) (mix4 c011 c111 tx) ty
   in
     mix4 c0 c1 tz
+
+-- | Load an exact integer texel from a 2D texture with clamped coordinates
+-- | (`textureLoad(t, clamp(coord, vec2<i32>(0), dims - vec2<i32>(1)), 0)` in WGSL).
+load2D :: Texture2D -> Vec2i -> Vec4
+load2D (Texture2D w h pixels) (Vec2i x y) =
+  let
+    cx = if x < 0 then 0 else if x >= w then w - 1 else x
+    cy = if y < 0 then 0 else if y >= h then h - 1 else y
+  in
+    unpackRgba8 (Buffer.index pixels (cy * w + cx))
 
 dimensions2D :: Texture2D -> Vec2i
 dimensions2D (Texture2D w h _) = Vec2i w h

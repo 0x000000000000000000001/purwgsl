@@ -529,6 +529,32 @@
           <div class="tile-sig">fsActor :: WorldParams -&gt; Texture2D -&gt; Texture2D -&gt; Sampler -&gt; ActorVaryings -&gt; Vec4</div>
         </div>
       </a>
+
+      <!-- POC #10: Live Image & Webcam Filter Lab -->
+      <a class="tile" href="./filter-lab/">
+        <div class="tile-preview">
+          <canvas id="preview-filterlab" width="480" height="270"></canvas>
+          <span class="tile-index">POC #10</span>
+          <span class="tile-stage">StorageTex2D + FixedArray</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Live Image &amp; Webcam Filter Lab</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Real-time GPU image processing writing directly into <code>texture_storage_2d&lt;rgba8unorm, write&gt;</code> via <code>textureLoad</code> / <code>textureStore</code> and compile-time <strong><code>FixedArray n a</code></strong> (<code>array&lt;f32, 9/16/25&gt;</code> &amp; <code>array&lt;vec3&lt;f32&gt;, 8&gt;</code>): 7 Sum ADT filters (Sobel, Gaussian, Chromatic, Bayer Dither, CRT, Emboss, Oil Paint) on live synth video, 3D renders, webcam, or dropped photos.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">StorageTexture2D</span>
+            <span class="cap-badge">textureLoad / Store</span>
+            <span class="cap-badge">FixedArray n a</span>
+            <span class="cap-badge">7 FilterMode ADTs</span>
+            <span class="cap-badge">Live Webcam</span>
+          </div>
+          <div class="tile-sig">filterPixel :: FilterParams -&gt; Texture2D -&gt; Vec2i -&gt; Vec2i -&gt; Vec4</div>
+        </div>
+      </a>
     </section>
 
     <footer class="footer">
@@ -1351,6 +1377,65 @@
         ctx.fillRect(hx + 3, hy - 43, 12, 3.5);
         ctx.fillStyle = '#ffffff';
         ctx.beginPath(); ctx.arc(hx + 11, hy - 38 - jumpY * 0.12, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateFilterLabPreview() {
+      const canvas = document.getElementById('preview-filterlab');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      function tick(now) {
+        const t = now * 0.001;
+        const splitX = W * (0.5 + Math.sin(t * 0.85) * 0.28);
+
+        // Left side: Original vibrant synthwave scene
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, splitX, H); ctx.clip();
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#141c45');
+        sky.addColorStop(0.55, '#b8326a');
+        sky.addColorStop(1, '#101836');
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+        const sunG = ctx.createLinearGradient(0, 48, 0, 172);
+        sunG.addColorStop(0, '#fef08a'); sunG.addColorStop(1, '#f43f5e');
+        ctx.fillStyle = sunG;
+        ctx.beginPath(); ctx.arc(W * 0.5, H * 0.48, 56, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#1e1b4b';
+        ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(95, 130); ctx.lineTo(195, 178); ctx.lineTo(315, 118); ctx.lineTo(480, 185); ctx.lineTo(480, H); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(110 + Math.cos(t) * 14, 112 + Math.sin(t * 1.2) * 10, 26, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath(); ctx.arc(365 + Math.sin(t) * 14, 108 + Math.cos(t) * 10, 28, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        // Right side: Neon Sobel 3x3 edge-detected StorageTexture2D output
+        ctx.save();
+        ctx.beginPath(); ctx.rect(splitX, 0, W - splitX, H); ctx.clip();
+        ctx.fillStyle = '#060a16'; ctx.fillRect(0, 0, W, H);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(W * 0.5, H * 0.48, 56, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#f472b6';
+        ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(95, 130); ctx.lineTo(195, 178); ctx.lineTo(315, 118); ctx.lineTo(480, 185); ctx.stroke();
+        ctx.strokeStyle = '#4ade80';
+        ctx.beginPath(); ctx.arc(110 + Math.cos(t) * 14, 112 + Math.sin(t * 1.2) * 10, 26, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#facc15';
+        ctx.beginPath(); ctx.arc(365 + Math.sin(t) * 14, 108 + Math.cos(t) * 10, 28, 0, Math.PI * 2); ctx.stroke();
+        // Subtle Bayer / scanline overlay
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        for (let y = 0; y < H; y += 4) ctx.fillRect(splitX, y, W - splitX, 1.5);
+        ctx.restore();
+
+        // Glowing interactive split divider
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.fillRect(splitX - 4, 0, 8, H);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(splitX - 1, 0, 2, H);
 
         requestAnimationFrame(tick);
       }

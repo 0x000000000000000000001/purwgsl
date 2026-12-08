@@ -112,6 +112,7 @@ printType = case _ of
   TMat4 -> "mat4x4<f32>"
   TTexture2D -> "texture_2d<f32>"
   TTexture3D -> "texture_3d<f32>"
+  TStorageTexture2D -> "texture_storage_2d<rgba8unorm, write>"
   TSampler -> "sampler"
   TStruct name -> name
   TArray elem Nothing -> "array<" <> printType elem <> ">"

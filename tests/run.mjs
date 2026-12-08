@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/7] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/8] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/7] Compiling & validating Smoke fixture ===');
+console.log('=== [2/8] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/7] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/8] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/7] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/8] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/7] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/8] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/7] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/8] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/7] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/8] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -754,6 +754,327 @@ if (hasWgpuVerify) {
   );
   console.log(
     `  Reaction-Diffusion Benchmark (${B}x${B} × ${bSteps} substeps = ${((bTotal * bSteps) / 1e3).toFixed(0)}k stencils): CPU ${rdCpuMs.toFixed(1)} ms vs GPU ${rdGpuJson.gpuMs.toFixed(2)} ms (${(rdCpuMs / rdGpuJson.gpuMs).toFixed(1)}x faster)`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
+// ---------------------------------------------------------------------------
+console.log('=== [8/8] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
+const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
+assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
+assert.ok(fs.existsSync(oceanSkyWgsl), 'demo/ocean/dist/ocean-sky.wgsl missing (run npm run demo:build)');
+const oceanWgslText = fs.readFileSync(oceanWgsl, 'utf8');
+const oceanSkyWgslText = fs.readFileSync(oceanSkyWgsl, 'utf8');
+assert.ok(oceanWgslText.includes('@vertex') && oceanWgslText.includes('@fragment'), 'Expected dual-stage @vertex + @fragment');
+assert.ok(oceanWgslText.includes('mat4x4<f32>'), 'Expected native mat4x4<f32> matrix uniform');
+assert.ok(oceanWgslText.includes('struct PurwgslVsIn') && oceanWgslText.includes('struct PurwgslVsOut'), 'Expected TAST-derived vertex IO structs');
+assert.ok(oceanWgslText.includes('@builtin(position)'), 'Expected @builtin(position) on Varyings.clipPos');
+assert.ok(oceanSkyWgslText.includes('mat4x4<f32>') && oceanSkyWgslText.includes('@fragment'), 'Expected sky @fragment shader with mat4x4<f32>');
+
+const OceanPS = await import(pathToFileURL(path.join(repoRoot, 'demo/ocean/dist/ocean.cpu.js')).href);
+const OceanLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/ocean/dist/ocean.layout.js')).href);
+assert.equal(OceanLayout.SHADER.stage, 'graphics');
+assert.equal(OceanLayout.SHADER.vertexEntryPoint, 'vs_main');
+assert.equal(OceanLayout.SHADER.fragmentEntryPoint, 'fs_main');
+assert.equal(OceanLayout.VERTEX_LAYOUT.arrayStride, 16);
+assert.equal(OceanLayout.VERTEX_LAYOUT.attributes.length, 2);
+assert.equal(OceanLayout.LAYOUT.Params.size, 208);
+
+// Verify Mat4 + Weather ADT pack/unpack round-trip
+{
+  const testM = new OceanPS.Mat4(
+    new OceanPS.Vec4(1, 2, 3, 4),
+    new OceanPS.Vec4(5, 6, 7, 8),
+    new OceanPS.Vec4(9, 10, 11, 12),
+    new OceanPS.Vec4(13, 14, 15, 16),
+  );
+  const pBuf = new ArrayBuffer(OceanLayout.LAYOUT.Params.size);
+  const pView = new DataView(pBuf);
+  OceanLayout.packParams(
+    {
+      viewProj: testM,
+      invViewProj: testM,
+      cameraPos: new OceanPS.Vec3(1.5, 5.2, 22.0),
+      weather: OceanPS.StormSwell.create(1.18)(1.35),
+      time: 4.5,
+      waveScale: 1.0,
+      gridExtent: 75.0,
+    },
+    pView,
+    0,
+  );
+  const rt = OceanLayout.unpackParams(pView, 0);
+  assert.equal(rt.viewProj.value0.value0, 1);
+  assert.equal(rt.viewProj.value3.value3, 16);
+  assert.equal(rt.weather.tag, 'StormSwell');
+  assert.ok(Math.abs(rt.weather.value0 - 1.18) < 1e-6);
+  assert.ok(Math.abs(rt.cameraPos.value2 - 22.0) < 1e-6);
+}
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', oceanWgsl]).trim());
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', oceanSkyWgsl]).trim());
+
+  // Extract and validate CPU_PASSTHROUGH_WGSL from demo/ocean/index.html
+  const oceanHtml = fs.readFileSync(path.join(repoRoot, 'demo/ocean/index.html'), 'utf8');
+  const cpuPassMatch = oceanHtml.match(/const CPU_PASSTHROUGH_WGSL = `([\s\S]*?)`;/);
+  assert.ok(cpuPassMatch, 'Could not extract CPU_PASSTHROUGH_WGSL from demo/ocean/index.html');
+  const cpuPassWgslPath = path.join(tmpDir, 'ocean_cpu_passthrough.wgsl');
+  fs.writeFileSync(cpuPassWgslPath, oceanWgslText + cpuPassMatch[1]);
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', cpuPassWgslPath]).trim());
+
+  // Build runnable CPU-passthrough WGSL with vs_main renamed for wgpu-verify render-mesh comparison
+  const cpuMeshWgslPath = path.join(tmpDir, 'ocean_cpu_mesh.wgsl');
+  const cpuMeshWgsl =
+    oceanWgslText.replace('fn vs_main(', 'fn vs_gpu_unused(') +
+    cpuPassMatch[1].replace('fn vs_cpu_passthrough(', 'fn vs_main(');
+  fs.writeFileSync(cpuMeshWgslPath, cpuMeshWgsl);
+
+  // Column-major WebGPU perspective + lookAt + invert helpers
+  const mat4Mul = (a, b) => {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] =
+          a[0 * 4 + r] * b[c * 4 + 0] +
+          a[1 * 4 + r] * b[c * 4 + 1] +
+          a[2 * 4 + r] * b[c * 4 + 2] +
+          a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return out;
+  };
+  const mat4Perspective = (fovY, aspect, near, far) => {
+    const f = 1.0 / Math.tan(fovY * 0.5);
+    const nf = 1.0 / (near - far);
+    const m = new Float32Array(16);
+    m[0] = f / aspect; m[5] = f; m[10] = far * nf; m[11] = -1; m[14] = far * near * nf;
+    return m;
+  };
+  const mat4LookAt = (eye, target, up) => {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+    const xl = Math.hypot(xx, xy, xz); xx /= xl; xy /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1,
+    ]);
+  };
+  const mat4Invert = (m) => {
+    const out = new Float32Array(16);
+    const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+    const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+    const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    const det = 1.0 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+    out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+    out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+    out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+    out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+    out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+    out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+    out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+    out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+    out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return out;
+  };
+  const toPsMat4 = (m) =>
+    new OceanPS.Mat4(
+      new OceanPS.Vec4(m[0], m[1], m[2], m[3]),
+      new OceanPS.Vec4(m[4], m[5], m[6], m[7]),
+      new OceanPS.Vec4(m[8], m[9], m[10], m[11]),
+      new OceanPS.Vec4(m[12], m[13], m[14], m[15]),
+    );
+
+  // Build 48x48 ocean grid for pixel-level CPU vertex vs GPU vertex parity across all 4 Weather ADTs
+  const GN = 48;
+  const vStride = OceanLayout.VERTEX_LAYOUT.arrayStride;
+  const vBuf = new ArrayBuffer(GN * GN * vStride);
+  const vView = new DataView(vBuf);
+  const cpuVerts = new Array(GN * GN);
+  const warp = (t) => Math.sign(t) * (0.42 * Math.abs(t) + 0.58 * t * t);
+  for (let j = 0; j < GN; j++) {
+    const v = j / (GN - 1);
+    const gz = warp(v * 2 - 1);
+    for (let i = 0; i < GN; i++) {
+      const u = i / (GN - 1);
+      const gx = warp(u * 2 - 1);
+      const idx = j * GN + i;
+      const vert = { gridPos: new OceanPS.Vec2(gx, gz), uv: new OceanPS.Vec2(u, v) };
+      cpuVerts[idx] = vert;
+      OceanLayout.packVertexInput(vert, vView, idx * vStride);
+    }
+  }
+  const indices = new Uint32Array((GN - 1) * (GN - 1) * 6);
+  let ip = 0;
+  for (let j = 0; j < GN - 1; j++) {
+    for (let i = 0; i < GN - 1; i++) {
+      const a = j * GN + i, b = a + 1, c = a + GN, d = c + 1;
+      indices[ip++] = a; indices[ip++] = c; indices[ip++] = b;
+      indices[ip++] = b; indices[ip++] = c; indices[ip++] = d;
+    }
+  }
+  const vFile = path.join(tmpDir, 'ocean_v.bin');
+  const iFile = path.join(tmpDir, 'ocean_i.bin');
+  fs.writeFileSync(vFile, Buffer.from(vBuf));
+  fs.writeFileSync(iFile, Buffer.from(indices.buffer));
+
+  const W = 128, H = 64;
+  const eye = [0.0, 5.2, 22.0];
+  const target = [0.0, 1.0, -18.0];
+  const vp = mat4Mul(mat4Perspective(0.88, W / H, 0.2, 240.0), mat4LookAt(eye, target, [0, 1, 0]));
+  const invVp = mat4Invert(vp);
+  const attrSpec = OceanLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(',');
+  const cpuAttrSpec = 'float32x4:0,float32x3:16,float32x3:28,float32:40';
+
+  const weatherCases = [
+    ['CalmBay', OceanPS.CalmBay.create(0.75)(0.95)],
+    ['StormSwell', OceanPS.StormSwell.create(1.18)(1.35)],
+    ['SunsetGlass', OceanPS.SunsetGlass.create(0.58)(0.78)],
+    ['ArcticNight', OceanPS.ArcticNight.create(0.92)(1.05)],
+  ];
+
+  for (const [wName, weatherAdt] of weatherCases) {
+    const params = {
+      viewProj: toPsMat4(vp),
+      invViewProj: toPsMat4(invVp),
+      cameraPos: new OceanPS.Vec3(eye[0], eye[1], eye[2]),
+      weather: weatherAdt,
+      time: 4.2,
+      waveScale: 1.0,
+      gridExtent: 75.0,
+    };
+    const pBuf = new ArrayBuffer(OceanLayout.LAYOUT.Params.size);
+    OceanLayout.packParams(params, new DataView(pBuf), 0);
+    const pFile = path.join(tmpDir, `ocean_p_${wName}.bin`);
+    const gpuRgbaFile = path.join(tmpDir, `ocean_gpu_${wName}.rgba`);
+    const cpuRgbaFile = path.join(tmpDir, `ocean_cpu_${wName}.rgba`);
+    const cpuVFile = path.join(tmpDir, `ocean_cpu_v_${wName}.bin`);
+    fs.writeFileSync(pFile, Buffer.from(pBuf));
+
+    // Render pure GPU @vertex + @fragment + sky
+    runChecked(wgpuVerifyBin, [
+      'render-mesh', oceanWgsl, String(W), String(H), pFile, vFile, iFile, String(vStride), attrSpec, gpuRgbaFile, oceanSkyWgsl,
+    ]);
+
+    // Displace all vertices on CPU (PureScript JS) and render via passthrough into compiled fs_main
+    const cpuVaryF32 = new Float32Array(GN * GN * 11);
+    const displaceFn = OceanPS.displaceVertex(params);
+    for (let k = 0; k < cpuVerts.length; k++) {
+      const out = displaceFn(cpuVerts[k]);
+      const o = k * 11;
+      cpuVaryF32[o + 0] = out.clipPos.value0; cpuVaryF32[o + 1] = out.clipPos.value1;
+      cpuVaryF32[o + 2] = out.clipPos.value2; cpuVaryF32[o + 3] = out.clipPos.value3;
+      cpuVaryF32[o + 4] = out.worldPos.value0; cpuVaryF32[o + 5] = out.worldPos.value1; cpuVaryF32[o + 6] = out.worldPos.value2;
+      cpuVaryF32[o + 7] = out.normal.value0; cpuVaryF32[o + 8] = out.normal.value1; cpuVaryF32[o + 9] = out.normal.value2;
+      cpuVaryF32[o + 10] = out.foam;
+    }
+    fs.writeFileSync(cpuVFile, Buffer.from(cpuVaryF32.buffer));
+    runChecked(wgpuVerifyBin, [
+      'render-mesh', cpuMeshWgslPath, String(W), String(H), pFile, cpuVFile, iFile, '44', cpuAttrSpec, cpuRgbaFile, oceanSkyWgsl,
+    ]);
+
+    const gpuPix = fs.readFileSync(gpuRgbaFile);
+    const cpuPix = fs.readFileSync(cpuRgbaFile);
+    let maxMeshDiff = 0;
+    for (let k = 0; k < gpuPix.length; k++) {
+      const d = Math.abs(gpuPix[k] - cpuPix[k]);
+      if (d > maxMeshDiff) maxMeshDiff = d;
+    }
+    assert.ok(maxMeshDiff <= 2, `Ocean CPU vs GPU vertex render mismatch for ${wName}: maxDiff=${maxMeshDiff}/255`);
+
+    // Verify CPU JS OceanPS.shadeSky directly against GPU rendered sky pixels
+    let maxSkyDiff = 0;
+    const skyFn = OceanPS.shadeSky(params);
+    for (let y = 2; y < 12; y += 3) {
+      for (let x = 4; x < W - 4; x += 8) {
+        const c = skyFn(new OceanPS.Vec2((x + 0.5) / W, (y + 0.5) / H));
+        const off = (y * W + x) * 4;
+        const r = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+        const g = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+        const b = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+        maxSkyDiff = Math.max(maxSkyDiff, Math.abs(r - gpuPix[off]), Math.abs(g - gpuPix[off + 1]), Math.abs(b - gpuPix[off + 2]));
+      }
+    }
+    assert.ok(maxSkyDiff <= 2, `Ocean shadeSky CPU vs GPU mismatch for ${wName}: maxDiff=${maxSkyDiff}/255`);
+    console.log(`  PASS Ocean [${wName}] (${W}x${H}, ${GN}x${GN} mesh) CPU displaceVertex + shadeSky ≡ GPU Metal (max Δ = ${Math.max(maxMeshDiff, maxSkyDiff)}/255)`);
+  }
+
+  // Benchmark: 160x160 mesh (25,600 vertices, 50,562 triangles) CPU JS displaceVertex vs Metal GPU render-mesh
+  const BN = 160;
+  const bVBuf = new ArrayBuffer(BN * BN * vStride);
+  const bVView = new DataView(bVBuf);
+  const bVerts = new Array(BN * BN);
+  for (let j = 0; j < BN; j++) {
+    const v = j / (BN - 1), gz = warp(v * 2 - 1);
+    for (let i = 0; i < BN; i++) {
+      const u = i / (BN - 1), gx = warp(u * 2 - 1);
+      const idx = j * BN + i;
+      const vert = { gridPos: new OceanPS.Vec2(gx, gz), uv: new OceanPS.Vec2(u, v) };
+      bVerts[idx] = vert;
+      OceanLayout.packVertexInput(vert, bVView, idx * vStride);
+    }
+  }
+  const bIdx = new Uint32Array((BN - 1) * (BN - 1) * 6);
+  let bip = 0;
+  for (let j = 0; j < BN - 1; j++) {
+    for (let i = 0; i < BN - 1; i++) {
+      const a = j * BN + i, b = a + 1, c = a + BN, d = c + 1;
+      bIdx[bip++] = a; bIdx[bip++] = c; bIdx[bip++] = b;
+      bIdx[bip++] = b; bIdx[bip++] = c; bIdx[bip++] = d;
+    }
+  }
+  const bVFile = path.join(tmpDir, 'ocean_bench_v.bin');
+  const bIFile = path.join(tmpDir, 'ocean_bench_i.bin');
+  const bPFile = path.join(tmpDir, 'ocean_bench_p.bin');
+  const bOutFile = path.join(tmpDir, 'ocean_bench.rgba');
+  fs.writeFileSync(bVFile, Buffer.from(bVBuf));
+  fs.writeFileSync(bIFile, Buffer.from(bIdx.buffer));
+
+  const benchParams = {
+    viewProj: toPsMat4(mat4Mul(mat4Perspective(0.88, 640 / 360, 0.2, 240.0), mat4LookAt(eye, target, [0, 1, 0]))),
+    invViewProj: toPsMat4(mat4Invert(mat4Mul(mat4Perspective(0.88, 640 / 360, 0.2, 240.0), mat4LookAt(eye, target, [0, 1, 0])))),
+    cameraPos: new OceanPS.Vec3(eye[0], eye[1], eye[2]),
+    weather: OceanPS.StormSwell.create(1.18)(1.35),
+    time: 4.2,
+    waveScale: 1.0,
+    gridExtent: 75.0,
+  };
+  const bPBuf = new ArrayBuffer(OceanLayout.LAYOUT.Params.size);
+  OceanLayout.packParams(benchParams, new DataView(bPBuf), 0);
+  fs.writeFileSync(bPFile, Buffer.from(bPBuf));
+
+  const tOceanCpu0 = performance.now();
+  const benchDisplace = OceanPS.displaceVertex(benchParams);
+  let checksum = 0;
+  for (let k = 0; k < bVerts.length; k++) checksum += benchDisplace(bVerts[k]).clipPos.value1;
+  const oceanCpuMs = performance.now() - tOceanCpu0;
+  assert.ok(Number.isFinite(checksum));
+
+  const oceanGpuJson = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'render-mesh', oceanWgsl, '640', '360', bPFile, bVFile, bIFile, String(vStride), attrSpec, bOutFile, oceanSkyWgsl,
+    ]).trim(),
+  );
+  console.log(
+    `  Ocean Benchmark (${BN}x${BN} mesh = ${bVerts.length} verts / ${(bIdx.length / 3).toFixed(0)} tris): CPU displaceVertex ${oceanCpuMs.toFixed(1)} ms vs GPU full 640x360 render ${oceanGpuJson.gpuMs.toFixed(2)} ms (${(oceanCpuMs / oceanGpuJson.gpuMs).toFixed(1)}x faster)`,
   );
 }
 

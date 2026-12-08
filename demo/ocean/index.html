@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: 3D Ocean Gerstner Waves (@vertex + @fragment PureScript CPU JS vs GPU WGSL)</title>
+  <style>
+    :root {
+      --bg: #040812;
+      --panel: rgba(9, 15, 29, 0.80);
+      --panel-solid: #090f1d;
+      --border: rgba(110, 158, 255, 0.22);
+      --text: #e6f0ff;
+      --muted: #8ea5cc;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      touch-action: none;
+    }
+    canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+      cursor: grab;
+    }
+    canvas:active { cursor: grabbing; }
+    #canvas-cpu { display: none; }
+
+    /* Top HUD bar */
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 9px 14px;
+      pointer-events: auto;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
+    .brand h1 { font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--gpu); }
+    .brand p { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #cbd5ff; font-size: 11px; }
+
+    /* Mode toggle */
+    .mode-switch { display: flex; gap: 6px; padding: 5px; }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 8px 13px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.16s ease; display: flex; align-items: center; gap: 7px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.22));
+      border-color: rgba(34, 211, 238, 0.55);
+      color: #ecfeff;
+      box-shadow: 0 0 20px rgba(34, 211, 238, 0.25);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: rgba(245, 158, 11, 0.6);
+      color: #fef3c7;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.2);
+    }
+
+    /* Stats */
+    .stats { display: flex; align-items: center; gap: 16px; }
+    .stat { text-align: right; }
+    .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 16.5px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; }
+    .ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+    .ctrl-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .pill-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s ease; font-family: var(--mono);
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148, 180, 255, 0.45); }
+    .pill.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .action-btn {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      padding: 6px 11px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .action-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    .action-btn.active {
+      background: rgba(52, 211, 153, 0.16); border-color: rgba(52, 211, 153, 0.55); color: #d1fae5;
+    }
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(167, 139, 250, 0.25));
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    /* Parity banner */
+    #parity-badge {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      padding: 5px 9px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid transparent;
+      display: none;
+    }
+    #parity-badge.pass { display: inline-block; color: var(--ok); border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08); }
+    #parity-badge.fail { display: inline-block; color: var(--err); border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.1); }
+
+    /* Inspector drawer */
+    .inspector {
+      position: fixed; top: 82px; right: 16px; bottom: 88px;
+      width: min(960px, calc(100vw - 32px));
+      background: rgba(8, 12, 24, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: none; flex-direction: column;
+      z-index: 20; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+    }
+    .inspector.open { display: flex; }
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .inspector-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--text);
+    }
+    .inspector-body { flex: 1; overflow: auto; padding: 14px 16px; }
+    .split-code { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 100%; }
+    @media (max-width: 780px) {
+      .split-code { grid-template-columns: 1fr; }
+      .brand p { display: none; }
+      .stats { gap: 10px; }
+      .stat-value { font-size: 14px; }
+    }
+    .code-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.16); border-radius: 10px;
+      overflow: hidden;
+    }
+    .code-pane-title {
+      padding: 8px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--accent);
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(110, 148, 255, 0.14);
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .code-pane pre {
+      flex: 1; overflow: auto; padding: 12px; font-family: var(--mono); font-size: 11.5px;
+      line-height: 1.5; color: #d6e4ff; white-space: pre;
+    }
+    .layout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .layout-card {
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.18); border-radius: 10px;
+      padding: 12px;
+    }
+    .layout-card h3 { font-family: var(--mono); font-size: 13px; color: var(--gpu); margin-bottom: 6px; }
+    .layout-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+    table.layout-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+    table.layout-tbl th, table.layout-tbl td {
+      text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    table.layout-tbl th { color: var(--muted); font-weight: 500; }
+
+    #status-banner {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      z-index: 30; display: none; max-width: 640px; text-align: center;
+      background: rgba(251, 113, 133, 0.14); border: 1px solid rgba(251, 113, 133, 0.5);
+      color: #ffe4e6; padding: 10px 16px; border-radius: 12px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu"></canvas>
+  <canvas id="canvas-cpu"></canvas>
+
+  <div id="status-banner"></div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
+      <div>
+        <h1><span>purwgsl</span>: 3D Ocean (Gerstner Waves) <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:11px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:middle;">GitHub ↗</a></h1>
+        <p>100% PureScript <code>@vertex + @fragment</code> (<code>displaceVertex</code> + <code>shadeOcean</code> + <code>shadeSky</code>) · Native <code>Mat4</code> + Depth Buffer</p>
+      </div>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (purwgsl @vertex+@fragment)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="stat-step-label">GPU Submit</div>
+        <div id="stat-step" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Triangles</div>
+        <div id="stat-tris" class="stat-value">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Vertex Rate</div>
+        <div id="stat-rate" class="stat-value ok-color">-- Mv/s</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Weather ADT (Sum Type)</span>
+        <div class="pill-row" id="weather-pills">
+          <button class="pill active" data-weather="CalmBay">CalmBay</button>
+          <button class="pill" data-weather="StormSwell">StormSwell</button>
+          <button class="pill" data-weather="SunsetGlass">SunsetGlass</button>
+          <button class="pill" data-weather="ArcticNight">ArcticNight</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Mesh Grid</span>
+        <div class="pill-row" id="grid-pills">
+          <button class="pill" data-grid="100">100×100</button>
+          <button class="pill active" data-grid="160">160×160</button>
+          <button class="pill" data-grid="240">240×240</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Swell Scale</span>
+        <div class="pill-row" id="wave-pills">
+          <button class="pill" data-wave="0.65">0.65×</button>
+          <button class="pill active" data-wave="1.0">1.0×</button>
+          <button class="pill" data-wave="1.35">1.35×</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Actions</span>
+        <div class="pill-row">
+          <button id="btn-orbit" class="action-btn active">Auto-Sway</button>
+          <button id="btn-parity" class="action-btn">Verify CPU ≡ GPU</button>
+          <button id="btn-inspector" class="action-btn primary">Inspect PS ↔ WGSL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span id="parity-badge"></span>
+      <span style="font-size:11.5px;color:var(--muted);">Drag to orbit 3D · Scroll to zoom</span>
+    </div>
+  </div>
+
+  <div id="inspector" class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-tabs">
+        <button class="tab-btn active" data-tab="code">PureScript ↔ Generated WGSL</button>
+        <button class="tab-btn" data-tab="layout">TAST Memory &amp; Vertex Layout</button>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="btn-wgsl-ocean" class="pill active">ocean.wgsl (@vertex+@fragment)</button>
+        <button id="btn-wgsl-sky" class="pill">ocean-sky.wgsl (@fragment)</button>
+        <button id="btn-close-inspector" class="action-btn">Close</button>
+      </div>
+    </div>
+    <div class="inspector-body">
+      <div id="tab-code" class="split-code">
+        <div class="code-pane">
+          <div class="code-pane-title"><span>src/Ocean.purs</span><span>Shared CPU + GPU Source</span></div>
+          <pre id="code-ps">Loading...</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-title"><span id="wgsl-pane-name">dist/ocean.wgsl</span><span id="wgsl-pane-tag">Compiled by purwgsl --vertex --fragment</span></div>
+          <pre id="code-wgsl">Loading...</pre>
+        </div>
+      </div>
+      <div id="tab-layout" class="layout-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as OceanPS from './dist/ocean.cpu.js';
+    import { LAYOUT, SHADER, VERTEX_LAYOUT, packParams, packVertexInput } from './dist/ocean.layout.js';
+
+    const canvasGpu = document.getElementById('canvas-gpu');
+    const canvasCpu = document.getElementById('canvas-cpu');
+    const ctxCpu = canvasCpu.getContext('2d', { alpha: false });
+    const statusBanner = document.getElementById('status-banner');
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const btnOrbit = document.getElementById('btn-orbit');
+    const statFps = document.getElementById('stat-fps');
+    const statStep = document.getElementById('stat-step');
+    const statTris = document.getElementById('stat-tris');
+    const statRate = document.getElementById('stat-rate');
+    const parityBadge = document.getElementById('parity-badge');
+    const inspector = document.getElementById('inspector');
+
+    const GRID_EXTENT = 75.0;
+
+    // Minimal passthrough vertex entrypoint appended only in CPU benchmark mode
+    // so CPU-displaced PureScript Varyings stream directly into the compiled ocean fs_main.
+    const CPU_PASSTHROUGH_WGSL = `
+struct PurwgslCpuIn {
+  @location(0) clipPos: vec4<f32>,
+  @location(1) worldPos: vec3<f32>,
+  @location(2) normal: vec3<f32>,
+  @location(3) foam: f32,
+}
+
+@vertex
+fn vs_cpu_passthrough(v: PurwgslCpuIn) -> PurwgslVsOut {
+  return PurwgslVsOut(v.clipPos, v.worldPos, v.normal, v.foam);
+}
+`;
+
+    const state = {
+      mode: 'gpu',
+      weather: 'CalmBay',
+      gridN: 160,
+      waveScale: 1.0,
+      autoOrbit: true,
+      yaw: 0.0,
+      pitch: 0.15,
+      dist: 22.0,
+      dragging: false,
+      lastPointer: { x: 0, y: 0 },
+      time: 3.6,
+      hasWebGPU: false,
+      device: null,
+      context: null,
+      format: null,
+      oceanPipeline: null,
+      skyPipeline: null,
+      cpuPipeline: null,
+      paramsBuffer: null,
+      oceanBindGroup: null,
+      skyBindGroup: null,
+      cpuBindGroup: null,
+      vertexBuffer: null,
+      cpuVertexBuffer: null,
+      indexBuffer: null,
+      depthTexture: null,
+      depthW: 0,
+      depthH: 0,
+      indexCount: 0,
+      vertexCount: 0,
+      cpuVerticesInput: [],
+      cpuVaryingsF32: null,
+      cpuIndices: null,
+      psSource: '',
+      oceanWgsl: '',
+      skyWgsl: '',
+      activeWgslTab: 'ocean',
+    };
+
+    function showError(msg) {
+      statusBanner.textContent = msg;
+      statusBanner.style.display = 'block';
+    }
+
+    // Column-major 4x4 matrix math (WebGPU right-handed [0, 1] clip depth)
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function mat4Perspective(fovY, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovY * 0.5);
+      const nf = 1.0 / (near - far);
+      const m = new Float32Array(16);
+      m[0] = f / aspect;
+      m[5] = f;
+      m[10] = far * nf;
+      m[11] = -1;
+      m[14] = far * near * nf;
+      return m;
+    }
+
+    function mat4LookAt(eye, target, up) {
+      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+      const zl = Math.hypot(zx, zy, zz) || 1;
+      zx /= zl; zy /= zl; zz /= zl;
+      let xx = up[1] * zz - up[2] * zy;
+      let xy = up[2] * zx - up[0] * zz;
+      let xz = up[0] * zy - up[1] * zx;
+      const xl = Math.hypot(xx, xy, xz) || 1;
+      xx /= xl; xy /= xl; xz /= xl;
+      const yx = zy * xz - zz * xy;
+      const yy = zz * xx - zx * xz;
+      const yz = zx * xy - zy * xx;
+      const m = new Float32Array(16);
+      m[0] = xx; m[1] = yx; m[2] = zx; m[3] = 0;
+      m[4] = xy; m[5] = yy; m[6] = zy; m[7] = 0;
+      m[8] = xz; m[9] = yz; m[10] = zz; m[11] = 0;
+      m[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+      m[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+      m[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+      m[15] = 1;
+      return m;
+    }
+
+    function mat4Invert(m) {
+      const out = new Float32Array(16);
+      const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+      const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+      const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+      const a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+      const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+      const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+      const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+      const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+      let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+      det = 1.0 / (det || 1.0);
+      out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+      out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+      out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+      out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+      out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+      out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+      out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+      out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+      out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+      out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+      out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+      out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+      out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+      out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+      out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+      out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+      return out;
+    }
+
+    function floatArrayToPsMat4(m) {
+      return new OceanPS.Mat4(
+        new OceanPS.Vec4(m[0], m[1], m[2], m[3]),
+        new OceanPS.Vec4(m[4], m[5], m[6], m[7]),
+        new OceanPS.Vec4(m[8], m[9], m[10], m[11]),
+        new OceanPS.Vec4(m[12], m[13], m[14], m[15]),
+      );
+    }
+
+    function buildWeatherADT(name) {
+      switch (name) {
+        case 'CalmBay': return OceanPS.CalmBay.create(0.75)(0.95);
+        case 'StormSwell': return OceanPS.StormSwell.create(1.18)(1.35);
+        case 'SunsetGlass': return OceanPS.SunsetGlass.create(0.58)(0.78);
+        case 'ArcticNight': return OceanPS.ArcticNight.create(0.92)(1.05);
+        default: return OceanPS.CalmBay.create(0.75)(0.95);
+      }
+    }
+
+    function currentCamera(aspect) {
+      const yaw = state.autoOrbit ? Math.sin(state.time * 0.13) * 0.34 + state.yaw : state.yaw;
+      const pitch = state.pitch;
+      const dist = state.dist;
+      const eye = [
+        Math.sin(yaw) * dist,
+        Math.max(2.4, 1.8 + Math.sin(pitch) * dist),
+        Math.cos(yaw) * dist,
+      ];
+      const dirX = -Math.sin(yaw);
+      const dirZ = -Math.cos(yaw);
+      const lookDown = Math.max(0.05, pitch * 0.72);
+      const target = [
+        eye[0] + dirX * 40.0 * Math.cos(lookDown),
+        eye[1] - 40.0 * Math.sin(lookDown),
+        eye[2] + dirZ * 40.0 * Math.cos(lookDown),
+      ];
+      const proj = mat4Perspective(0.88, aspect, 0.2, 240.0);
+      const view = mat4LookAt(eye, target, [0, 1, 0]);
+      const viewProj = mat4Mul(proj, view);
+      const invViewProj = mat4Invert(viewProj);
+      return { eye, viewProj, invViewProj };
+    }
+
+    function buildParams(aspect, weatherName = state.weather, time = state.time) {
+      const cam = currentCamera(aspect);
+      return {
+        viewProj: floatArrayToPsMat4(cam.viewProj),
+        invViewProj: floatArrayToPsMat4(cam.invViewProj),
+        cameraPos: new OceanPS.Vec3(cam.eye[0], cam.eye[1], cam.eye[2]),
+        weather: buildWeatherADT(weatherName),
+        time,
+        waveScale: state.waveScale,
+        gridExtent: GRID_EXTENT,
+      };
+    }
+
+    // Build non-linear radial ocean grid (dense near center, stretching smoothly to horizon)
+    function rebuildMesh(N) {
+      state.gridN = N;
+      const vertCount = N * N;
+      const triCount = (N - 1) * (N - 1) * 2;
+      state.vertexCount = vertCount;
+      state.indexCount = triCount * 3;
+
+      const stride = VERTEX_LAYOUT.arrayStride;
+      const vBytes = new ArrayBuffer(vertCount * stride);
+      const vView = new DataView(vBytes);
+      const cpuVerts = new Array(vertCount);
+      const warp = (t) => Math.sign(t) * (0.42 * Math.abs(t) + 0.58 * t * t);
+
+      for (let j = 0; j < N; j++) {
+        const v = j / (N - 1);
+        const gz = warp(v * 2 - 1);
+        for (let i = 0; i < N; i++) {
+          const u = i / (N - 1);
+          const gx = warp(u * 2 - 1);
+          const idx = j * N + i;
+          const vertObj = {
+            gridPos: new OceanPS.Vec2(gx, gz),
+            uv: new OceanPS.Vec2(u, v),
+          };
+          cpuVerts[idx] = vertObj;
+          packVertexInput(vertObj, vView, idx * stride);
+        }
+      }
+
+      const indices = new Uint32Array(state.indexCount);
+      let p = 0;
+      for (let j = 0; j < N - 1; j++) {
+        for (let i = 0; i < N - 1; i++) {
+          const a = j * N + i;
+          const b = a + 1;
+          const c = a + N;
+          const d = c + 1;
+          indices[p++] = a; indices[p++] = c; indices[p++] = b;
+          indices[p++] = b; indices[p++] = c; indices[p++] = d;
+        }
+      }
+
+      state.cpuVerticesInput = cpuVerts;
+      state.cpuVaryingsF32 = new Float32Array(vertCount * 11); // 44 bytes: clipPos(4)+worldPos(3)+normal(3)+foam(1)
+      state.cpuIndices = indices;
+      statTris.textContent = (triCount / 1000).toFixed(1) + 'k';
+
+      if (state.device) {
+        if (state.vertexBuffer) state.vertexBuffer.destroy();
+        if (state.cpuVertexBuffer) state.cpuVertexBuffer.destroy();
+        if (state.indexBuffer) state.indexBuffer.destroy();
+
+        state.vertexBuffer = state.device.createBuffer({
+          label: 'ocean-vertices',
+          size: vBytes.byteLength,
+          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        });
+        state.device.queue.writeBuffer(state.vertexBuffer, 0, vBytes);
+
+        state.cpuVertexBuffer = state.device.createBuffer({
+          label: 'ocean-cpu-varyings',
+          size: state.cpuVaryingsF32.byteLength,
+          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        });
+
+        state.indexBuffer = state.device.createBuffer({
+          label: 'ocean-indices',
+          size: indices.byteLength,
+          usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+        });
+        state.device.queue.writeBuffer(state.indexBuffer, 0, indices);
+      }
+    }
+
+    function ensureDepthTexture(w, h) {
+      if (!state.device) return;
+      if (state.depthTexture && state.depthW === w && state.depthH === h) return;
+      if (state.depthTexture) state.depthTexture.destroy();
+      state.depthTexture = state.device.createTexture({
+        label: 'ocean-depth',
+        size: [w, h],
+        format: 'depth24plus',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      state.depthW = w;
+      state.depthH = h;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const gw = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const gh = Math.max(1, Math.floor(window.innerHeight * dpr));
+      canvasGpu.width = gw;
+      canvasGpu.height = gh;
+      canvasCpu.width = Math.max(1, Math.floor(window.innerWidth));
+      canvasCpu.height = Math.max(1, Math.floor(window.innerHeight));
+      ensureDepthTexture(gw, gh);
+    }
+
+    function applyModeUI() {
+      const isGpu = state.mode === 'gpu';
+      canvasGpu.style.display = state.hasWebGPU ? 'block' : 'none';
+      canvasCpu.style.display = state.hasWebGPU ? 'none' : 'block';
+      btnGpu.classList.toggle('active-gpu', isGpu);
+      btnCpu.classList.toggle('active-cpu', !isGpu);
+      statFps.className = isGpu ? 'stat-value gpu-color' : 'stat-value cpu-color';
+      document.getElementById('stat-step-label').textContent = isGpu ? 'GPU Submit' : 'CPU Vertex';
+    }
+
+    // Run PureScript OceanPS.displaceVertex across every vertex on CPU JS
+    function runCpuVertexDisplace(params) {
+      const displaceFn = OceanPS.displaceVertex(params);
+      const verts = state.cpuVerticesInput;
+      const out = state.cpuVaryingsF32;
+      const n = verts.length;
+      for (let i = 0; i < n; i++) {
+        const v = displaceFn(verts[i]);
+        const o = i * 11;
+        out[o + 0] = v.clipPos.value0;
+        out[o + 1] = v.clipPos.value1;
+        out[o + 2] = v.clipPos.value2;
+        out[o + 3] = v.clipPos.value3;
+        out[o + 4] = v.worldPos.value0;
+        out[o + 5] = v.worldPos.value1;
+        out[o + 6] = v.worldPos.value2;
+        out[o + 7] = v.normal.value0;
+        out[o + 8] = v.normal.value1;
+        out[o + 9] = v.normal.value2;
+        out[o + 10] = v.foam;
+      }
+    }
+
+    // Canvas 2D fallback renderer when WebGPU is unavailable (uses pure OceanPS functions)
+    function renderCanvas2DFallback(params) {
+      const w = canvasCpu.width;
+      const h = canvasCpu.height;
+      const g = ctxCpu.createLinearGradient(0, 0, 0, h * 0.55);
+      const topCol = OceanPS.shadeSky(params)(new OceanPS.Vec2(0.5, 0.08));
+      const horCol = OceanPS.shadeSky(params)(new OceanPS.Vec2(0.5, 0.48));
+      const toRgb = (v) =>
+        `rgb(${Math.round(Math.min(1, Math.max(0, v.value0)) * 255)},${Math.round(Math.min(1, Math.max(0, v.value1)) * 255)},${Math.round(Math.min(1, Math.max(0, v.value2)) * 255)})`;
+      g.addColorStop(0, toRgb(topCol));
+      g.addColorStop(1, toRgb(horCol));
+      ctxCpu.fillStyle = g;
+      ctxCpu.fillRect(0, 0, w, h);
+
+      // Subsample grid for interactive Canvas 2D painter's pass
+      const step = Math.max(1, Math.floor(state.gridN / 36));
+      const N = state.gridN;
+      const out = state.cpuVaryingsF32;
+      const shadeFn = OceanPS.shadeOcean(params);
+      const tris = [];
+
+      for (let j = 0; j < N - step; j += step) {
+        for (let i = 0; i < N - step; i += step) {
+          const i0 = j * N + i;
+          const i1 = j * N + (i + step);
+          const i2 = (j + step) * N + i;
+          const i3 = (j + step) * N + (i + step);
+          const c0w = out[i0 * 11 + 3], c1w = out[i1 * 11 + 3], c2w = out[i2 * 11 + 3], c3w = out[i3 * 11 + 3];
+          if (c0w <= 0.1 || c1w <= 0.1 || c2w <= 0.1 || c3w <= 0.1) continue;
+          const sx = (idx) => (out[idx * 11] / out[idx * 11 + 3] * 0.5 + 0.5) * w;
+          const sy = (idx) => (0.5 - out[idx * 11 + 1] / out[idx * 11 + 3] * 0.5) * h;
+          const depth = (out[i0 * 11 + 2] / c0w + out[i3 * 11 + 2] / c3w) * 0.5;
+          tris.push({
+            depth,
+            pts: [sx(i0), sy(i0), sx(i1), sy(i1), sx(i3), sy(i3), sx(i2), sy(i2)],
+            idx: i0,
+          });
+        }
+      }
+      tris.sort((a, b) => b.depth - a.depth);
+      for (const t of tris) {
+        const o = t.idx * 11;
+        const c = shadeFn({
+          clipPos: new OceanPS.Vec4(out[o], out[o + 1], out[o + 2], out[o + 3]),
+          worldPos: new OceanPS.Vec3(out[o + 4], out[o + 5], out[o + 6]),
+          normal: new OceanPS.Vec3(out[o + 7], out[o + 8], out[o + 9]),
+          foam: out[o + 10],
+        });
+        ctxCpu.fillStyle = toRgb(c);
+        ctxCpu.beginPath();
+        ctxCpu.moveTo(t.pts[0], t.pts[1]);
+        ctxCpu.lineTo(t.pts[2], t.pts[3]);
+        ctxCpu.lineTo(t.pts[4], t.pts[5]);
+        ctxCpu.lineTo(t.pts[6], t.pts[7]);
+        ctxCpu.closePath();
+        ctxCpu.fill();
+      }
+    }
+
+    // Live CPU ≡ GPU parity verification across all 4 Weather ADTs:
+    // Compares GPU @vertex+@fragment rendering against CPU JS OceanPS.displaceVertex + shadeSky!
+    async function verifyCpuGpuParity() {
+      if (!state.hasWebGPU || !state.device) {
+        parityBadge.className = 'fail';
+        parityBadge.textContent = 'WebGPU unavailable for parity test';
+        return { ok: false };
+      }
+
+      const W = 128;
+      const H = 64;
+      const bytesPerRow = 512; // 128 * 4 = 512 (exact 256-byte alignment)
+      const device = state.device;
+
+      const makeTarget = () => device.createTexture({
+        size: [W, H],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      const depthTex = device.createTexture({
+        size: [W, H],
+        format: 'depth24plus',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      const depthView = depthTex.createView();
+
+      const oceanMod = device.createShaderModule({ code: state.oceanWgsl });
+      const skyMod = device.createShaderModule({ code: state.skyWgsl });
+      const cpuMod = device.createShaderModule({ code: state.oceanWgsl + CPU_PASSTHROUGH_WGSL });
+
+      const skyPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: 'vs_main' },
+        fragment: { module: skyMod, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
+      });
+      const gpuPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: oceanMod,
+          entryPoint: SHADER.vertexEntryPoint,
+          buffers: [{ arrayStride: VERTEX_LAYOUT.arrayStride, attributes: VERTEX_LAYOUT.attributes }],
+        },
+        fragment: { module: oceanMod, entryPoint: SHADER.fragmentEntryPoint, targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+      const cpuPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: cpuMod,
+          entryPoint: 'vs_cpu_passthrough',
+          buffers: [{
+            arrayStride: 44,
+            attributes: [
+              { shaderLocation: 0, offset: 0, format: 'float32x4' },
+              { shaderLocation: 1, offset: 16, format: 'float32x3' },
+              { shaderLocation: 2, offset: 28, format: 'float32x3' },
+              { shaderLocation: 3, offset: 40, format: 'float32' },
+            ],
+          }],
+        },
+        fragment: { module: cpuMod, entryPoint: SHADER.fragmentEntryPoint, targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+
+      const pBuf = device.createBuffer({ size: LAYOUT.Params.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const bgSky = device.createBindGroup({ layout: skyPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: pBuf } }] });
+      const bgGpu = device.createBindGroup({ layout: gpuPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: pBuf } }] });
+      const bgCpu = device.createBindGroup({ layout: cpuPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: pBuf } }] });
+
+      const texGpu = makeTarget();
+      const texCpu = makeTarget();
+      const rbGpu = device.createBuffer({ size: bytesPerRow * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const rbCpu = device.createBuffer({ size: bytesPerRow * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+
+      const weathers = ['CalmBay', 'StormSwell', 'SunsetGlass', 'ArcticNight'];
+      let maxMeshErr = 0;
+      let maxSkyErr = 0;
+
+      for (const wName of weathers) {
+        const params = buildParams(W / H, wName, 4.2);
+        const bytes = new ArrayBuffer(LAYOUT.Params.size);
+        packParams(params, new DataView(bytes), 0);
+        device.queue.writeBuffer(pBuf, 0, bytes);
+
+        runCpuVertexDisplace(params);
+        device.queue.writeBuffer(state.cpuVertexBuffer, 0, state.cpuVaryingsF32);
+
+        const enc = device.createCommandEncoder();
+        // Pass 1: Pure GPU @vertex + @fragment
+        {
+          const pass = enc.beginRenderPass({
+            colorAttachments: [{ view: texGpu.createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+            depthStencilAttachment: { view: depthView, depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          });
+          pass.setPipeline(skyPipe); pass.setBindGroup(0, bgSky); pass.draw(3);
+          pass.setPipeline(gpuPipe); pass.setBindGroup(0, bgGpu);
+          pass.setVertexBuffer(0, state.vertexBuffer);
+          pass.setIndexBuffer(state.indexBuffer, 'uint32');
+          pass.drawIndexed(state.indexCount);
+          pass.end();
+        }
+        // Pass 2: CPU JS OceanPS.displaceVertex -> compiled fs_main
+        {
+          const pass = enc.beginRenderPass({
+            colorAttachments: [{ view: texCpu.createView(), clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+            depthStencilAttachment: { view: depthView, depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+          });
+          pass.setPipeline(skyPipe); pass.setBindGroup(0, bgSky); pass.draw(3);
+          pass.setPipeline(cpuPipe); pass.setBindGroup(0, bgCpu);
+          pass.setVertexBuffer(0, state.cpuVertexBuffer);
+          pass.setIndexBuffer(state.indexBuffer, 'uint32');
+          pass.drawIndexed(state.indexCount);
+          pass.end();
+        }
+        enc.copyTextureToBuffer({ texture: texGpu }, { buffer: rbGpu, bytesPerRow }, [W, H]);
+        enc.copyTextureToBuffer({ texture: texCpu }, { buffer: rbCpu, bytesPerRow }, [W, H]);
+        device.queue.submit([enc.finish()]);
+
+        await Promise.all([rbGpu.mapAsync(GPUMapMode.READ), rbCpu.mapAsync(GPUMapMode.READ)]);
+        const pixGpu = new Uint8Array(rbGpu.getMappedRange());
+        const pixCpu = new Uint8Array(rbCpu.getMappedRange());
+
+        for (let i = 0; i < W * H * 4; i++) {
+          const d = Math.abs(pixGpu[i] - pixCpu[i]);
+          if (d > maxMeshErr) maxMeshErr = d;
+        }
+
+        // Also check CPU JS OceanPS.shadeSky against top sky rows of GPU readback
+        const skyFn = OceanPS.shadeSky(params);
+        for (let y = 2; y < 12; y += 3) {
+          for (let x = 4; x < W - 4; x += 8) {
+            const c = skyFn(new OceanPS.Vec2((x + 0.5) / W, (y + 0.5) / H));
+            const off = (y * W + x) * 4;
+            const cr = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+            const cg = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+            const cb = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+            maxSkyErr = Math.max(
+              maxSkyErr,
+              Math.abs(cr - pixGpu[off]),
+              Math.abs(cg - pixGpu[off + 1]),
+              Math.abs(cb - pixGpu[off + 2]),
+            );
+          }
+        }
+
+        rbGpu.unmap();
+        rbCpu.unmap();
+      }
+
+      texGpu.destroy(); texCpu.destroy(); depthTex.destroy();
+      pBuf.destroy(); rbGpu.destroy(); rbCpu.destroy();
+
+      const ok = maxMeshErr <= 2 && maxSkyErr <= 2;
+      parityBadge.className = ok ? 'pass' : 'fail';
+      parityBadge.textContent = ok
+        ? `PASS: 4 Weather ADTs · CPU displaceVertex + shadeSky ≡ GPU (Δ <= ${Math.max(maxMeshErr, maxSkyErr)}/255)`
+        : `DIFF: mesh Δ=${maxMeshErr}/255, sky Δ=${maxSkyErr}/255`;
+      return { ok, maxMeshErr, maxSkyErr };
+    }
+
+    function populateLayoutInspector() {
+      const container = document.getElementById('tab-layout');
+      container.innerHTML = '';
+
+      const metaCard = document.createElement('div');
+      metaCard.className = 'layout-card';
+      metaCard.innerHTML = `
+        <h3>SHADER &amp; VERTEX_LAYOUT (TAST Derived)</h3>
+        <div class="layout-meta">stage: "${SHADER.stage}" · vs: ${SHADER.vertexEntryPoint} · fs: ${SHADER.fragmentEntryPoint} · arrayStride: ${VERTEX_LAYOUT.arrayStride}B</div>
+        <table class="layout-tbl">
+          <thead><tr><th>@location</th><th>Field</th><th>Format</th><th>Offset</th></tr></thead>
+          <tbody>
+            ${VERTEX_LAYOUT.attributes.map((a) => `<tr><td>${a.shaderLocation}</td><td>${a.name}</td><td>${a.format}</td><td>+${a.offset}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      `;
+      container.appendChild(metaCard);
+
+      for (const [name, info] of Object.entries(LAYOUT)) {
+        const card = document.createElement('div');
+        card.className = 'layout-card';
+        card.innerHTML = `
+          <h3>struct ${name}</h3>
+          <div class="layout-meta">size: ${info.size}B · align: ${info.align}B · stride: ${info.stride}B · space: ${info.addressSpace}</div>
+          <table class="layout-tbl">
+            <thead><tr><th>Field</th><th>WGSL Type</th><th>Offset</th><th>Size</th></tr></thead>
+            <tbody>
+              ${info.fields.map((f) => `<tr><td>${f.name}</td><td>${f.type}</td><td>+${f.offset}</td><td>${f.size}B</td></tr>`).join('')}
+            </tbody>
+          </table>
+        `;
+        container.appendChild(card);
+      }
+    }
+
+    function updateWgslInspectorPane() {
+      const isOcean = state.activeWgslTab === 'ocean';
+      document.getElementById('wgsl-pane-name').textContent = isOcean ? 'dist/ocean.wgsl' : 'dist/ocean-sky.wgsl';
+      document.getElementById('wgsl-pane-tag').textContent = isOcean
+        ? 'Compiled by purwgsl --vertex --fragment'
+        : 'Compiled by purwgsl --fragment';
+      document.getElementById('code-wgsl').textContent = isOcean ? state.oceanWgsl : state.skyWgsl;
+      document.getElementById('btn-wgsl-ocean').classList.toggle('active', isOcean);
+      document.getElementById('btn-wgsl-sky').classList.toggle('active', !isOcean);
+    }
+
+    async function initWebGPU() {
+      if (!navigator.gpu) {
+        showError('WebGPU is not enabled in this browser. Running PureScript CPU fallback.');
+        state.mode = 'cpu';
+        applyModeUI();
+        return;
+      }
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) {
+        showError('No WebGPU adapter found. Running PureScript CPU fallback.');
+        state.mode = 'cpu';
+        applyModeUI();
+        return;
+      }
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      const oceanModule = device.createShaderModule({ label: 'ocean.wgsl', code: state.oceanWgsl });
+      const skyModule = device.createShaderModule({ label: 'ocean-sky.wgsl', code: state.skyWgsl });
+      const cpuModule = device.createShaderModule({ label: 'ocean-cpu.wgsl', code: state.oceanWgsl + CPU_PASSTHROUGH_WGSL });
+
+      const skyPipeline = device.createRenderPipeline({
+        label: 'ocean-sky-pipeline',
+        layout: 'auto',
+        vertex: { module: skyModule, entryPoint: 'vs_main' },
+        fragment: { module: skyModule, entryPoint: 'fs_main', targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
+      });
+
+      const oceanPipeline = device.createRenderPipeline({
+        label: 'ocean-mesh-pipeline',
+        layout: 'auto',
+        vertex: {
+          module: oceanModule,
+          entryPoint: SHADER.vertexEntryPoint,
+          buffers: [{ arrayStride: VERTEX_LAYOUT.arrayStride, attributes: VERTEX_LAYOUT.attributes }],
+        },
+        fragment: { module: oceanModule, entryPoint: SHADER.fragmentEntryPoint, targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+
+      const cpuPipeline = device.createRenderPipeline({
+        label: 'ocean-cpu-pipeline',
+        layout: 'auto',
+        vertex: {
+          module: cpuModule,
+          entryPoint: 'vs_cpu_passthrough',
+          buffers: [{
+            arrayStride: 44,
+            attributes: [
+              { shaderLocation: 0, offset: 0, format: 'float32x4' },
+              { shaderLocation: 1, offset: 16, format: 'float32x3' },
+              { shaderLocation: 2, offset: 28, format: 'float32x3' },
+              { shaderLocation: 3, offset: 40, format: 'float32' },
+            ],
+          }],
+        },
+        fragment: { module: cpuModule, entryPoint: SHADER.fragmentEntryPoint, targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+
+      const paramsBuffer = device.createBuffer({
+        label: 'u_params',
+        size: LAYOUT.Params.size,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
+      state.hasWebGPU = true;
+      state.device = device;
+      state.context = context;
+      state.format = format;
+      state.skyPipeline = skyPipeline;
+      state.oceanPipeline = oceanPipeline;
+      state.cpuPipeline = cpuPipeline;
+      state.paramsBuffer = paramsBuffer;
+      state.skyBindGroup = device.createBindGroup({
+        layout: skyPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuffer } }],
+      });
+      state.oceanBindGroup = device.createBindGroup({
+        layout: oceanPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuffer } }],
+      });
+      state.cpuBindGroup = device.createBindGroup({
+        layout: cpuPipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuffer } }],
+      });
+
+      rebuildMesh(state.gridN);
+      ensureDepthTexture(canvasGpu.width, canvasGpu.height);
+      applyModeUI();
+    }
+
+    // Wire interactive UI controls
+    btnGpu.addEventListener('click', () => {
+      if (!state.hasWebGPU) {
+        showError('WebGPU unavailable in this browser.');
+        return;
+      }
+      state.mode = 'gpu';
+      applyModeUI();
+    });
+    btnCpu.addEventListener('click', () => {
+      state.mode = 'cpu';
+      applyModeUI();
+    });
+
+    document.getElementById('weather-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      state.weather = btn.dataset.weather;
+      document.querySelectorAll('#weather-pills .pill').forEach((p) => p.classList.toggle('active', p === btn));
+    });
+
+    document.getElementById('grid-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      const n = Number(btn.dataset.grid);
+      rebuildMesh(n);
+      document.querySelectorAll('#grid-pills .pill').forEach((p) => p.classList.toggle('active', p === btn));
+    });
+
+    document.getElementById('wave-pills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      state.waveScale = Number(btn.dataset.wave);
+      document.querySelectorAll('#wave-pills .pill').forEach((p) => p.classList.toggle('active', p === btn));
+    });
+
+    btnOrbit.addEventListener('click', () => {
+      state.autoOrbit = !state.autoOrbit;
+      btnOrbit.classList.toggle('active', state.autoOrbit);
+    });
+
+    document.getElementById('btn-parity').addEventListener('click', () => {
+      verifyCpuGpuParity();
+    });
+
+    document.getElementById('btn-inspector').addEventListener('click', () => {
+      inspector.classList.toggle('open');
+    });
+    document.getElementById('btn-close-inspector').addEventListener('click', () => {
+      inspector.classList.remove('open');
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.getElementById('tab-code').style.display = tab === 'code' ? 'grid' : 'none';
+        document.getElementById('tab-layout').style.display = tab === 'layout' ? 'grid' : 'none';
+      });
+    });
+    document.getElementById('btn-wgsl-ocean').addEventListener('click', () => {
+      state.activeWgslTab = 'ocean';
+      updateWgslInspectorPane();
+    });
+    document.getElementById('btn-wgsl-sky').addEventListener('click', () => {
+      state.activeWgslTab = 'sky';
+      updateWgslInspectorPane();
+    });
+
+    // Pointer drag orbit + scroll zoom
+    for (const c of [canvasGpu, canvasCpu]) {
+      c.addEventListener('pointerdown', (e) => {
+        state.dragging = true;
+        state.autoOrbit = false;
+        btnOrbit.classList.remove('active');
+        state.lastPointer = { x: e.clientX, y: e.clientY };
+        c.setPointerCapture(e.pointerId);
+      });
+      c.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastPointer.x;
+        const dy = e.clientY - state.lastPointer.y;
+        state.lastPointer = { x: e.clientX, y: e.clientY };
+        state.yaw -= dx * 0.0065;
+        state.pitch = Math.min(0.85, Math.max(0.05, state.pitch + dy * 0.005));
+      });
+      c.addEventListener('pointerup', () => { state.dragging = false; });
+      c.addEventListener('pointercancel', () => { state.dragging = false; });
+      c.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.dist = Math.min(44.0, Math.max(10.0, state.dist * (1 + e.deltaY * 0.001)));
+      }, { passive: false });
+    }
+
+    window.addEventListener('resize', resize);
+
+    // Animation loop
+    let lastTs = performance.now();
+    let fpsEma = 60;
+    let stepEma = 0.5;
+    let lastHudUpdate = 0;
+    const paramsBytes = new ArrayBuffer(LAYOUT.Params.size);
+    const paramsView = new DataView(paramsBytes);
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      state.time += dt;
+
+      const w = state.hasWebGPU ? canvasGpu.width : canvasCpu.width;
+      const h = state.hasWebGPU ? canvasGpu.height : canvasCpu.height;
+      const aspect = w / Math.max(1, h);
+      const params = buildParams(aspect);
+      const t0 = performance.now();
+
+      if (state.hasWebGPU) {
+        packParams(params, paramsView, 0);
+        state.device.queue.writeBuffer(state.paramsBuffer, 0, paramsBytes);
+        ensureDepthTexture(canvasGpu.width, canvasGpu.height);
+
+        const isCpuMode = state.mode === 'cpu';
+        if (isCpuMode) {
+          runCpuVertexDisplace(params);
+          state.device.queue.writeBuffer(state.cpuVertexBuffer, 0, state.cpuVaryingsF32);
+        }
+
+        const encoder = state.device.createCommandEncoder();
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [{
+            view: state.context.getCurrentTexture().createView(),
+            clearValue: { r: 0.02, g: 0.04, b: 0.09, a: 1 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          }],
+          depthStencilAttachment: {
+            view: state.depthTexture.createView(),
+            depthClearValue: 1.0,
+            depthLoadOp: 'clear',
+            depthStoreOp: 'store',
+          },
+        });
+        // Pass 1: PureScript-compiled sky backdrop
+        pass.setPipeline(state.skyPipeline);
+        pass.setBindGroup(0, state.skyBindGroup);
+        pass.draw(3);
+        // Pass 2: PureScript-compiled 3D ocean mesh (GPU or CPU-displaced vertices)
+        if (isCpuMode) {
+          pass.setPipeline(state.cpuPipeline);
+          pass.setBindGroup(0, state.cpuBindGroup);
+          pass.setVertexBuffer(0, state.cpuVertexBuffer);
+        } else {
+          pass.setPipeline(state.oceanPipeline);
+          pass.setBindGroup(0, state.oceanBindGroup);
+          pass.setVertexBuffer(0, state.vertexBuffer);
+        }
+        pass.setIndexBuffer(state.indexBuffer, 'uint32');
+        pass.drawIndexed(state.indexCount);
+        pass.end();
+        state.device.queue.submit([encoder.finish()]);
+      } else {
+        runCpuVertexDisplace(params);
+        renderCanvas2DFallback(params);
+      }
+
+      const stepMs = performance.now() - t0;
+      const instFps = dt > 0 ? 1 / dt : 60;
+      fpsEma = fpsEma * 0.9 + instFps * 0.1;
+      stepEma = stepEma * 0.85 + stepMs * 0.15;
+
+      if (now - lastHudUpdate > 120) {
+        lastHudUpdate = now;
+        statFps.textContent = Math.round(fpsEma).toString();
+        statStep.textContent = stepEma.toFixed(2) + ' ms';
+        const mvps = (state.vertexCount * fpsEma) / 1e6;
+        statRate.textContent = mvps.toFixed(2) + ' Mv/s';
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    async function boot() {
+      resize();
+      rebuildMesh(state.gridN);
+      const [psResp, oceanResp, skyResp] = await Promise.all([
+        fetch('./dist/Ocean.purs'),
+        fetch('./dist/ocean.wgsl'),
+        fetch('./dist/ocean-sky.wgsl'),
+      ]);
+      state.psSource = await psResp.text();
+      state.oceanWgsl = await oceanResp.text();
+      state.skyWgsl = await skyResp.text();
+      document.getElementById('code-ps').textContent = state.psSource;
+      updateWgslInspectorPane();
+      populateLayoutInspector();
+
+      await initWebGPU();
+      requestAnimationFrame(frame);
+    }
+
+    boot().catch((err) => {
+      console.error(err);
+      showError('Failed to initialize 3D Ocean demo: ' + err.message);
+    });
+  </script>
+</body>
+</html>

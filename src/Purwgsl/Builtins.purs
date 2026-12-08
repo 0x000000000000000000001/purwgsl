@@ -18,12 +18,13 @@ import PureScript.Backend.Optimizer.CoreFn (Ident(..), ModuleName(..), Qualified
 import PureScript.Backend.Optimizer.Semantics (EvalRef(..), ExternSpine(..), InlineAccessor(..), InlineDirective(..), InlineDirectiveMap, evalPrimOp)
 import PureScript.Backend.Optimizer.Semantics.Foreign (ForeignEval, coreForeignSemantics)
 import PureScript.Backend.Optimizer.Syntax (BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorOrd(..))
-import Purwgsl.WgslAst (WgslExpr(..))
+import Purwgsl.WgslAst (WgslExpr(..), WgslType(..))
 
 data BuiltinLowering
   = BuiltinFn String Int
   | BuiltinUnary String
   | BuiltinBinOp String
+  | BuiltinMatVecMul WgslType
   | BuiltinScale -- scale s v -> (v * s)
   | BuiltinField String
   | BuiltinIntField String
@@ -171,6 +172,18 @@ builtinMap = Map.fromFoldable
   -- Data.Int interop
   , Tuple (qIdent "Data.Int" "toNumber") (BuiltinCast "f32")
   , Tuple (qIdent "Data.Int" "floor") BuiltinFloorToInt
+
+  -- Purwgsl.Mat (Mat3 & Mat4)
+  , Tuple (qIdent "Purwgsl.Mat" "mat3") (BuiltinFn "mat3x3<f32>" 3)
+  , Tuple (qIdent "Purwgsl.Mat" "Mat3") (BuiltinFn "mat3x3<f32>" 3)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat3Vec3") (BuiltinMatVecMul TVec3)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat3") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Mat" "transpose3") (BuiltinFn "transpose" 1)
+  , Tuple (qIdent "Purwgsl.Mat" "mat4") (BuiltinFn "mat4x4<f32>" 4)
+  , Tuple (qIdent "Purwgsl.Mat" "Mat4") (BuiltinFn "mat4x4<f32>" 4)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat4Vec4") (BuiltinMatVecMul TVec4)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat4") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Mat" "transpose4") (BuiltinFn "transpose" 1)
 
   -- Purwgsl.Buffer (read-only storage buffers)
   , Tuple (qIdent "Purwgsl.Buffer" "length") BuiltinArrayLength

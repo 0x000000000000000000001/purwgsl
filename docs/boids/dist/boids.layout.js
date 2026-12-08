@@ -105,6 +105,20 @@ function readVec4(v) {
   if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2, v.value3];
   return [v.x, v.y, v.z, v.w];
 }
+function readMat3(m) {
+  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {
+    return [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];
+  }
+  if (m && m.value0 !== undefined) return [readVec3(m.value0), readVec3(m.value1), readVec3(m.value2)];
+  return [readVec3(m[0]), readVec3(m[1]), readVec3(m[2])];
+}
+function readMat4(m) {
+  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {
+    return [[m[0], m[1], m[2], m[3]], [m[4], m[5], m[6], m[7]], [m[8], m[9], m[10], m[11]], [m[12], m[13], m[14], m[15]]];
+  }
+  if (m && m.value0 !== undefined) return [readVec4(m.value0), readVec4(m.value1), readVec4(m.value2), readVec4(m.value3)];
+  return [readVec4(m[0]), readVec4(m[1]), readVec4(m[2]), readVec4(m[3])];
+}
 
 export function packCue(val, view, base = 0) {
   new Uint8Array(view.buffer, view.byteOffset + base, 56).fill(0);

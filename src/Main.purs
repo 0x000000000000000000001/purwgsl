@@ -129,11 +129,14 @@ runCompile opts = do
     cfg =
       { mainModule: targetMod
       , kernel: opts.kernel
+      , vertex: opts.vertex
       , fragment: opts.fragment
       , workgroupSize: opts.workgroupSize
       , explicitWorkgroupSize: opts.explicitWorkgroupSize
       , paramsName: opts.paramsName
       , itemName: opts.itemName
+      , vertexName: opts.vertexName
+      , varyingsName: opts.varyingsName
       }
   compiled <- case compileToWgsl cfg rawTypes backendMods of
     Left err -> throwError (error ("WGSL codegen error: " <> err))
@@ -151,10 +154,11 @@ runCompile opts = do
 
   liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
-      <> (case opts.kernel, opts.fragment of
-            Just k, _ -> "." <> k <> " (@compute)"
-            _, Just f -> "." <> f <> " (@fragment)"
-            Nothing, Nothing -> "")
+      <> (case opts.kernel, opts.vertex, opts.fragment of
+            Just k, _, _ -> "." <> k <> " (@compute)"
+            _, Just v, Just f -> "." <> v <> "+" <> f <> " (@vertex + @fragment)"
+            _, Nothing, Just f -> "." <> f <> " (@fragment)"
+            _, _, _ -> "")
       <> " -> " <> wgslPath <> " & " <> layoutPath
 
 shouldUseMu :: CliOptions -> Effect Boolean

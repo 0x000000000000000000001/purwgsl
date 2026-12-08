@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>4 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>5 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -397,6 +397,32 @@
             <span class="cap-badge">Multi-Substeps</span>
           </div>
           <div class="tile-sig">stepCell :: Params -&gt; Array Cell -&gt; Vec2i -&gt; Vec2i -&gt; Cell</div>
+        </div>
+      </a>
+
+      <!-- POC #05: 3D Ocean (Gerstner Waves) -->
+      <a class="tile" href="./ocean/">
+        <div class="tile-preview">
+          <canvas id="preview-ocean" width="480" height="270"></canvas>
+          <span class="tile-index">POC #05</span>
+          <span class="tile-stage">Dual @vertex + @fragment</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>3D Ocean (Gerstner Waves)</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Interactive 3D ocean mesh displaced by <strong>6 analytical Gerstner waves</strong> with Fresnel sky reflections, subsurface scattering, organic seafoam, and 4 <code>Weather</code> ADTs (including Arctic Aurora).
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">Dual @vertex+@fragment</span>
+            <span class="cap-badge">Mat3 / Mat4</span>
+            <span class="cap-badge">VERTEX_LAYOUT</span>
+            <span class="cap-badge">Depth Buffer</span>
+            <span class="cap-badge">Weather ADT</span>
+          </div>
+          <div class="tile-sig">displaceVertex :: Params -&gt; Vertex -&gt; Varyings</div>
         </div>
       </a>
     </section>
@@ -656,6 +682,88 @@
         offCtx.putImageData(img, 0, 0);
         ctx.imageSmoothingEnabled = true;
         ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateOceanPreview() {
+      const canvas = document.getElementById('preview-ocean');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const horizon = H * 0.44;
+
+      function tick(now) {
+        const t = now * 0.0012;
+
+        // Horizon atmospheric sky + glowing sun
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon + 12);
+        sky.addColorStop(0, '#0a224d');
+        sky.addColorStop(0.65, '#1d5b8c');
+        sky.addColorStop(1, '#79b8d9');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, horizon + 12);
+
+        const sunX = W * 0.64 + Math.sin(t * 0.3) * 18;
+        const sunY = horizon - 44;
+        const sunG = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 82);
+        sunG.addColorStop(0, 'rgba(255, 250, 232, 0.96)');
+        sunG.addColorStop(0.28, 'rgba(255, 235, 190, 0.42)');
+        sunG.addColorStop(1, 'rgba(255, 230, 180, 0)');
+        ctx.fillStyle = sunG;
+        ctx.fillRect(0, 0, W, horizon + 16);
+
+        // Deep water backdrop
+        const sea = ctx.createLinearGradient(0, horizon, 0, H);
+        sea.addColorStop(0, '#3a86a8');
+        sea.addColorStop(0.45, '#0d4e73');
+        sea.addColorStop(1, '#041f36');
+        ctx.fillStyle = sea;
+        ctx.fillRect(0, horizon, W, H - horizon);
+
+        // Layered perspective 3D Gerstner swells
+        const layers = 14;
+        for (let l = 0; l < layers; l++) {
+          const f = l / (layers - 1);
+          const depth = Math.pow(f, 1.65);
+          const baseY = horizon + 4 + depth * (H - horizon + 8);
+          const amp = 2.5 + depth * 17;
+          const freq = 0.042 - depth * 0.022;
+          const speed = 1.1 + f * 1.4;
+
+          ctx.beginPath();
+          ctx.moveTo(0, H);
+          for (let x = 0; x <= W; x += 6) {
+            const p1 = x * freq + t * speed + l * 1.7;
+            const p2 = x * (freq * 1.85) - t * (speed * 1.25) + l * 2.9;
+            const y = baseY - (Math.sin(p1) * 0.68 + Math.sin(p2) * 0.32) * amp;
+            ctx.lineTo(x, y);
+          }
+          ctx.lineTo(W, H);
+          ctx.closePath();
+
+          const r = Math.round(8 + (1 - f) * 38);
+          const g = Math.round(52 + f * 58 + (1 - f) * 72);
+          const b = Math.round(86 + f * 48 + (1 - f) * 82);
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+          ctx.fill();
+
+          // Specular crest highlight & whitecaps
+          ctx.strokeStyle = `rgba(195, 244, 255, ${0.14 + depth * 0.34})`;
+          ctx.lineWidth = 1.2 + depth * 1.4;
+          ctx.stroke();
+
+          // Sun glitter streak on wave faces
+          const glitW = 28 + depth * 64;
+          const gx = sunX + Math.sin(t * 1.6 + l * 1.3) * (8 + depth * 16);
+          const glit = ctx.createRadialGradient(gx, baseY - amp * 0.25, 2, gx, baseY - amp * 0.25, glitW);
+          glit.addColorStop(0, `rgba(255, 248, 224, ${0.22 + depth * 0.32})`);
+          glit.addColorStop(1, 'rgba(255, 248, 224, 0)');
+          ctx.fillStyle = glit;
+          ctx.fillRect(gx - glitW, baseY - amp - 12, glitW * 2, amp * 2 + 24);
+        }
+
         requestAnimationFrame(tick);
       }
       requestAnimationFrame(tick);

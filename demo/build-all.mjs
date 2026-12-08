@@ -24,6 +24,10 @@ const demos = [
     slug: 'reaction-diffusion',
     files: ['reactiondiffusion.wgsl', 'reactiondiffusion.layout.js', 'reactiondiffusion.cpu.js', 'ReactionDiffusion.purs'],
   },
+  {
+    slug: 'ocean',
+    files: ['ocean.wgsl', 'ocean.layout.js', 'ocean-sky.wgsl', 'ocean-sky.layout.js', 'ocean.cpu.js', 'Ocean.purs'],
+  },
 ];
 
 for (const demo of demos) {

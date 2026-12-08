@@ -785,6 +785,363 @@ fn run_render(
     })
 }
 
+fn parse_vertex_format(s: &str) -> Result<wgpu::VertexFormat, String> {
+    match s {
+        "float32" => Ok(wgpu::VertexFormat::Float32),
+        "float32x2" => Ok(wgpu::VertexFormat::Float32x2),
+        "float32x3" => Ok(wgpu::VertexFormat::Float32x3),
+        "float32x4" => Ok(wgpu::VertexFormat::Float32x4),
+        "sint32" => Ok(wgpu::VertexFormat::Sint32),
+        "uint32" => Ok(wgpu::VertexFormat::Uint32),
+        "sint32x2" => Ok(wgpu::VertexFormat::Sint32x2),
+        "uint32x2" => Ok(wgpu::VertexFormat::Uint32x2),
+        other => Err(format!("Unsupported vertex format: {other}")),
+    }
+}
+
+fn run_render_mesh(
+    wgsl_path: &str,
+    width: u32,
+    height: u32,
+    params_path: &str,
+    vertices_path: &str,
+    indices_path: &str,
+    vertex_stride: u64,
+    attr_spec: &str,
+    rgba_out_path: &str,
+    sky_wgsl_path: Option<&str>,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    let sky_source = match sky_wgsl_path {
+        Some(p) if p != "-" => Some(validate_wgsl(p)?),
+        _ => None,
+    };
+    if width == 0 || height == 0 {
+        return Err("Render width and height must be > 0".to_string());
+    }
+    let vertices_bytes = fs::read(vertices_path)
+        .map_err(|e| format!("Failed to read vertices {vertices_path}: {e}"))?;
+    let indices_bytes = fs::read(indices_path)
+        .map_err(|e| format!("Failed to read indices {indices_path}: {e}"))?;
+    let index_count = (indices_bytes.len() / 4) as u32;
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(
+            fs::read(params_path)
+                .map_err(|e| format!("Failed to read params {params_path}: {e}"))?,
+        )
+    };
+
+    let mut attrs: Vec<wgpu::VertexAttribute> = Vec::new();
+    for (loc, part) in attr_spec.split(',').enumerate() {
+        let mut pieces = part.trim().split(':');
+        let fmt_str = pieces.next().ok_or("Missing attr format")?;
+        let off_str = pieces.next().ok_or("Missing attr offset")?;
+        let format = parse_vertex_format(fmt_str)?;
+        let offset: u64 = off_str
+            .parse()
+            .map_err(|_| format!("Invalid attr offset: {off_str}"))?;
+        attrs.push(wgpu::VertexAttribute {
+            format,
+            offset,
+            shader_location: loc as u32,
+        });
+    }
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+
+        let color_format = wgpu::TextureFormat::Rgba8Unorm;
+        let depth_format = wgpu::TextureFormat::Depth24Plus;
+        let vb_layout = wgpu::VertexBufferLayout {
+            array_stride: vertex_stride,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &attrs,
+        };
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("purwgsl-mesh"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[vb_layout],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let sky_pipeline = sky_source.as_ref().map(|src| {
+            let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("purwgsl-sky"),
+                source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("purwgsl-sky-pipeline"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &sky_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &sky_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::Always,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        });
+
+        let vbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vbuf"),
+            size: vertices_bytes.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&vbuf, 0, &vertices_bytes);
+
+        let ibuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ibuf"),
+            size: indices_bytes.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&ibuf, 0, &indices_bytes);
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("mesh-color"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: color_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("mesh-depth"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: depth_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let pbuf = params_bytes.as_ref().map(|bytes| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
+
+        let bind_group = pbuf.as_ref().map(|b| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-mesh"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: b.as_entire_binding(),
+                }],
+            })
+        });
+
+        let sky_bind_group = sky_pipeline.as_ref().zip(pbuf.as_ref()).map(|(sp, b)| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-sky"),
+                layout: &sp.get_bind_group_layout(0),
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: b.as_entire_binding(),
+                }],
+            })
+        });
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = ((unpadded_row + align - 1) / align) * align;
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback-mesh"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("mesh-encoder"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mesh-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &tex_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.04, g: 0.08, b: 0.16, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            if let Some(ref sp) = sky_pipeline {
+                pass.set_pipeline(sp);
+                if let Some(ref sbg) = sky_bind_group {
+                    pass.set_bind_group(0, sbg, &[]);
+                }
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_pipeline(&pipeline);
+            if let Some(ref bg) = bind_group {
+                pass.set_bind_group(0, bg, &[]);
+            }
+            pass.set_vertex_buffer(0, vbuf.slice(..));
+            pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..index_count, 0, 0..1);
+        }
+        queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("copy-mesh-enc"),
+        });
+        copy_enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(copy_enc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("map_async recv failed: {e}"))?
+            .map_err(|e| format!("map_async failed: {e:?}"))?;
+
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight)
+            .map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"indices\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name,
+            format!("{:?}", adapter_info.backend),
+            width,
+            height,
+            index_count,
+            gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -836,6 +1193,17 @@ fn main() {
                 let width: u32 = args[3].parse().unwrap_or(0);
                 let height: u32 = args[4].parse().unwrap_or(0);
                 run_render(&args[2], width, height, &args[5], &args[6])
+            }
+        }
+        "render-mesh" => {
+            if args.len() < 11 {
+                Err("Missing arguments for `render-mesh`".to_string())
+            } else {
+                let width: u32 = args[3].parse().unwrap_or(0);
+                let height: u32 = args[4].parse().unwrap_or(0);
+                let stride: u64 = args[8].parse().unwrap_or(0);
+                let sky_path = args.get(11).map(|s| s.as_str());
+                run_render_mesh(&args[2], width, height, &args[5], &args[6], &args[7], stride, &args[9], &args[10], sky_path)
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

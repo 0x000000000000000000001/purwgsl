@@ -36,6 +36,7 @@ type CliOptions =
   , censorCodes :: Array String
   , mainModule :: String
   , kernel :: Maybe String
+  , vertex :: Maybe String
   , fragment :: Maybe String
   , workgroupSize :: WorkgroupSize
   , explicitWorkgroupSize :: Boolean
@@ -44,6 +45,8 @@ type CliOptions =
   , outDir :: String
   , paramsName :: String
   , itemName :: String
+  , vertexName :: String
+  , varyingsName :: String
   , verbose :: Boolean
   , dumpAst :: Boolean
   , showHelp :: Boolean
@@ -66,6 +69,7 @@ defaultOptions =
   , censorCodes: []
   , mainModule: ""
   , kernel: Nothing
+  , vertex: Nothing
   , fragment: Nothing
   , workgroupSize: { x: 64, y: 1, z: 1 }
   , explicitWorkgroupSize: false
@@ -74,6 +78,8 @@ defaultOptions =
   , outDir: "dist"
   , paramsName: "Params"
   , itemName: "Item"
+  , vertexName: "Vertex"
+  , varyingsName: "Varyings"
   , verbose: false
   , dumpAst: false
   , showHelp: false
@@ -89,13 +95,16 @@ Usage:
 Options:
   --main <Module>         Target PureScript module name (required)
   --kernel <name>         Exported pure step function to wrap as @compute entrypoint
-  --fragment <name>       Exported pure pixel function to wrap as @vertex + @fragment shader
+  --vertex <name>         Exported pure vertex function (paired with --fragment)
+  --fragment <name>       Exported pure fragment function (fullscreen or paired with --vertex)
   --workgroup-size <x[,y[,z]]>  Compute workgroup size (default: 64 for 1D, 8,8 for 2D)
   --out-dir <dir>         Output directory for .wgsl and .layout.js (default: dist)
   --out <file.wgsl>       Explicit output path for generated WGSL file
   --layout <file.js>      Explicit output path for generated host JS layout bridge
-  --params-name <Name>    Struct name for kernel uniform params record (default: Params)
-  --item-name <Name>      Struct name for kernel storage item record (default: Item)
+  --params-name <Name>    Struct name for uniform params record (default: Params)
+  --item-name <Name>      Struct name for compute storage item record (default: Item)
+  --vertex-name <Name>    Struct name for vertex input record (default: Vertex)
+  --varyings-name <Name>  Struct name for vertex-to-fragment varyings record (default: Varyings)
   --spago                 Compile Spago project directly from .purs via embedded mu
   --spago-test            Include test/**/*.purs when compiling a Spago project
   --spago-package <name>  Select a workspace package from spago.lock
@@ -141,12 +150,15 @@ parseOptions args =
           go rest' (opts { censorCodes = opts.censorCodes <> codes })
       "--main" -> needArg "--main" rest \val rest' -> go rest' (opts { mainModule = val })
       "--kernel" -> needArg "--kernel" rest \val rest' -> go rest' (opts { kernel = Just val })
+      "--vertex" -> needArg "--vertex" rest \val rest' -> go rest' (opts { vertex = Just val })
       "--fragment" -> needArg "--fragment" rest \val rest' -> go rest' (opts { fragment = Just val })
       "--out-dir" -> needArg "--out-dir" rest \val rest' -> go rest' (opts { outDir = val })
       "--out" -> needArg "--out" rest \val rest' -> go rest' (opts { outWgsl = Just val })
       "--layout" -> needArg "--layout" rest \val rest' -> go rest' (opts { outLayout = Just val })
       "--params-name" -> needArg "--params-name" rest \val rest' -> go rest' (opts { paramsName = val })
       "--item-name" -> needArg "--item-name" rest \val rest' -> go rest' (opts { itemName = val })
+      "--vertex-name" -> needArg "--vertex-name" rest \val rest' -> go rest' (opts { vertexName = val })
+      "--varyings-name" -> needArg "--varyings-name" rest \val rest' -> go rest' (opts { varyingsName = val })
       "--workgroup-size" -> needArg "--workgroup-size" rest \val rest' ->
         case parseWorkgroupSize val of
           Right wg -> go rest' (opts { workgroupSize = wg, explicitWorkgroupSize = true })
@@ -184,4 +196,8 @@ parseOptions args =
     | opts.mainModule == "" = Left ("Missing required option --main <Module>\n\n" <> usageText)
     | Just _ <- opts.kernel, Just _ <- opts.fragment =
         Left "Cannot combine --kernel and --fragment in the same invocation."
+    | Just _ <- opts.kernel, Just _ <- opts.vertex =
+        Left "Cannot combine --kernel and --vertex in the same invocation."
+    | Just _ <- opts.vertex, Nothing <- opts.fragment =
+        Left "--vertex requires --fragment to emit a complete graphics pipeline."
     | otherwise = Right opts

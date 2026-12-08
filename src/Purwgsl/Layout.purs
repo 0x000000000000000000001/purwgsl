@@ -2,6 +2,7 @@ module Purwgsl.Layout
   ( FieldLayout
   , StructLayout
   , LayoutBundle
+  , VertexAttrMeta
   , ShaderMeta(..)
   , computeLayouts
   , emitLayoutJs
@@ -48,6 +49,16 @@ type LayoutBundle =
   , wgslStructs :: Array WgslStruct
   }
 
+type VertexAttrMeta =
+  { name :: String
+  , psName :: String
+  , location :: Int
+  , offset :: Int
+  , size :: Int
+  , format :: String
+  , ty :: WgslType
+  }
+
 data ShaderMeta
   = ComputeShaderMeta
       { paramsStruct :: Maybe String
@@ -63,6 +74,15 @@ data ShaderMeta
       { paramsStruct :: Maybe String
       , vertexEntryPoint :: String
       , fragmentEntryPoint :: String
+      }
+  | GraphicsShaderMeta
+      { paramsStruct :: Maybe String
+      , vertexStruct :: String
+      , varyingsStruct :: String
+      , vertexEntryPoint :: String
+      , fragmentEntryPoint :: String
+      , vertexStride :: Int
+      , vertexAttrs :: Array VertexAttrMeta
       }
 
 roundUp :: Int -> Int -> Int
@@ -121,6 +141,8 @@ typeAlignAndSize layouts = case _ of
   TVec4 -> { align: 16, size: 16 }
   TVec2i -> { align: 8, size: 8 }
   TVec2u -> { align: 8, size: 8 }
+  TMat3 -> { align: 16, size: 48 }
+  TMat4 -> { align: 16, size: 64 }
   TStruct name -> case Map.lookup name layouts of
     Just l -> { align: l.align, size: l.size }
     Nothing -> { align: 4, size: 4 }
@@ -274,6 +296,50 @@ emitLayoutJs moduleName mbMeta bundle reg =
         , "};"
         , ""
         ]
+      Just (GraphicsShaderMeta g) ->
+        let
+          emitAttr a =
+            "    { shaderLocation: " <> show a.location
+              <> ", offset: " <> show a.offset
+              <> ", format: \"" <> a.format <> "\""
+              <> ", name: \"" <> a.psName <> "\" }"
+          packLines = Array.concatMap
+            (\a -> emitWriteField bundle.layouts ("val." <> a.psName)
+              { psName: a.psName
+              , wgslName: a.name
+              , ty: a.ty
+              , isBoolAsU32: false
+              , offset: a.offset
+              , align: 4
+              , size: a.size
+              , explicitAlign: Nothing
+              , explicitSize: Nothing
+              }
+            )
+            g.vertexAttrs
+        in
+          [ "export const SHADER = {"
+          , "  stage: \"graphics\","
+          , "  vertexEntryPoint: \"" <> g.vertexEntryPoint <> "\","
+          , "  fragmentEntryPoint: \"" <> g.fragmentEntryPoint <> "\","
+          , "  paramsStruct: " <> maybeJsonStr g.paramsStruct <> ","
+          , "  vertexStruct: \"" <> g.vertexStruct <> "\","
+          , "  varyingsStruct: \"" <> g.varyingsStruct <> "\""
+          , "};"
+          , ""
+          , "export const VERTEX_LAYOUT = {"
+          , "  arrayStride: " <> show g.vertexStride <> ","
+          , "  attributes: ["
+          , String.joinWith ",\n" (map emitAttr g.vertexAttrs)
+          , "  ]"
+          , "};"
+          , ""
+          , "export function packVertexInput(val, view, base = 0) {"
+          ]
+          <> packLines
+          <> [ "}"
+             , ""
+             ]
     vecHelpers =
       [ "function readVec2(v) {"
       , "  if (Array.isArray(v)) return [v[0], v[1]];"
@@ -289,6 +355,20 @@ emitLayoutJs moduleName mbMeta bundle reg =
       , "  if (Array.isArray(v)) return [v[0], v[1], v[2], v[3]];"
       , "  if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2, v.value3];"
       , "  return [v.x, v.y, v.z, v.w];"
+      , "}"
+      , "function readMat3(m) {"
+      , "  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {"
+      , "    return [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];"
+      , "  }"
+      , "  if (m && m.value0 !== undefined) return [readVec3(m.value0), readVec3(m.value1), readVec3(m.value2)];"
+      , "  return [readVec3(m[0]), readVec3(m[1]), readVec3(m[2])];"
+      , "}"
+      , "function readMat4(m) {"
+      , "  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {"
+      , "    return [[m[0], m[1], m[2], m[3]], [m[4], m[5], m[6], m[7]], [m[8], m[9], m[10], m[11]], [m[12], m[13], m[14], m[15]]];"
+      , "  }"
+      , "  if (m && m.value0 !== undefined) return [readVec4(m.value0), readVec4(m.value1), readVec4(m.value2), readVec4(m.value3)];"
+      , "  return [readVec4(m[0]), readVec4(m[1]), readVec4(m[2]), readVec4(m[3])];"
       , "}"
       , ""
       ]
@@ -332,6 +412,8 @@ showWgslTypeShort = case _ of
   TVec4 -> "vec4<f32>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
+  TMat3 -> "mat3x3<f32>"
+  TMat4 -> "mat4x4<f32>"
   TStruct n -> n
   TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
   TArray t (Just n) -> "array<" <> showWgslTypeShort t <> ", " <> show n <> ">"
@@ -450,6 +532,10 @@ emitWriteField _ expr f =
       [ "  { const _v = readVec2(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); }" ]
     TVec2u ->
       [ "  { const _v = readVec2(" <> expr <> "); view.setUint32(" <> off <> ", _v[0] >>> 0, true); view.setUint32(" <> off <> " + 4, _v[1] >>> 0, true); }" ]
+    TMat3 ->
+      [ "  { const _m = readMat3(" <> expr <> "); for (let _c = 0; _c < 3; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); } }" ]
+    TMat4 ->
+      [ "  { const _m = readMat4(" <> expr <> "); for (let _c = 0; _c < 4; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }" ]
     TStruct childName ->
       [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
     TArray _ _ -> []
@@ -470,5 +556,7 @@ emitReadField f =
     TVec4 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }"
     TVec2i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true) }"
     TVec2u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true) }"
+    TMat3 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true) } }"
+    TMat4 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true), value3: view.getFloat32(" <> off <> " + 28, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true), value3: view.getFloat32(" <> off <> " + 44, true) }, value3: { value0: view.getFloat32(" <> off <> " + 48, true), value1: view.getFloat32(" <> off <> " + 52, true), value2: view.getFloat32(" <> off <> " + 56, true), value3: view.getFloat32(" <> off <> " + 60, true) } }"
     TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
     TArray _ _ -> "[]"

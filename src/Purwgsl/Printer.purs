@@ -101,6 +101,8 @@ printType = case _ of
   TVec4 -> "vec4<f32>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
+  TMat3 -> "mat3x3<f32>"
+  TMat4 -> "mat4x4<f32>"
   TStruct name -> name
   TArray elem Nothing -> "array<" <> printType elem <> ">"
   TArray elem (Just n) -> "array<" <> printType elem <> ", " <> show n <> ">"

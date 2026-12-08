@@ -28,7 +28,7 @@ import PureScript.Backend.Optimizer.Semantics (NeutralExpr(..))
 import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
-import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), computeLayouts, emitLayoutJs)
+import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupSize)
 import Purwgsl.Printer (printModule)
 import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType, stripTypeWrappers)
@@ -37,11 +37,14 @@ import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, Wg
 type CompileConfig =
   { mainModule :: ModuleName
   , kernel :: Maybe String
+  , vertex :: Maybe String
   , fragment :: Maybe String
   , workgroupSize :: WorkgroupSize
   , explicitWorkgroupSize :: Boolean
   , paramsName :: String
   , itemName :: String
+  , vertexName :: String
+  , varyingsName :: String
   }
 
 type CompileOutput =
@@ -225,8 +228,8 @@ type ProgramResult =
   }
 
 compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
-compileProgram cfg modules = case cfg.kernel, cfg.fragment of
-  Just kernelName, _ -> do
+compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
+  Just kernelName, _, _ -> do
     let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
     -- Pre-register nice struct names for kernel Params & Item records from TAST,
     -- and detect read-only storage array parameters (`Array InItem`).
@@ -266,7 +269,45 @@ compileProgram cfg modules = case cfg.kernel, cfg.fragment of
     fnSig <- ensureFunctionSpec qKernel initStorageBindings
     buildComputeEntrypoint cfg fnSig
 
-  Nothing, Just fragName -> do
+  Nothing, Just vsName, Just fsName -> do
+    let
+      qVs = Qualified (Just cfg.mainModule) (Ident vsName)
+      qFs = Qualified (Just cfg.mainModule) (Ident fsName)
+    st0 <- get
+    case Map.lookup qVs st0.globalTypes of
+      Just rawVs -> do
+        let sig = extractFuncSignature rawVs
+        case sig.args of
+          [ paramsTy, vertexTy ] -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.vertexName vertexTy
+            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+            pure unit
+          [ vertexTy ] -> do
+            _ <- registerNamedRecordCG cfg.vertexName vertexTy
+            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+            pure unit
+          _ -> pure unit
+      Nothing -> pure unit
+    case Map.lookup qFs st0.globalTypes of
+      Just rawFs -> do
+        let sig = extractFuncSignature rawFs
+        case sig.args of
+          [ paramsTy, varyingsTy ] -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
+            pure unit
+          [ varyingsTy ] -> do
+            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
+            pure unit
+          _ -> pure unit
+      Nothing -> pure unit
+
+    vsSig <- ensureFunction qVs
+    fsSig <- ensureFunction qFs
+    buildGraphicsEntrypoints vsSig fsSig
+
+  Nothing, Nothing, Just fragName -> do
     let qFrag = Qualified (Just cfg.mainModule) (Ident fragName)
     -- Pre-register nice struct name for fragment Params record from TAST!
     st0 <- get
@@ -283,7 +324,10 @@ compileProgram cfg modules = case cfg.kernel, cfg.fragment of
     fnSig <- ensureFunction qFrag
     buildFragmentEntrypoints fnSig
 
-  Nothing, Nothing -> do
+  Nothing, Just _, Nothing ->
+    failCG "--vertex requires --fragment to emit a complete graphics pipeline."
+
+  Nothing, Nothing, Nothing -> do
     -- Library mode: compile all pure non-constructor bindings in mainModule
     case Array.find (\m -> m.name == cfg.mainModule) modules of
       Nothing -> failCG ("Main module not found: " <> unwrap cfg.mainModule)
@@ -700,6 +744,191 @@ buildFragmentEntrypoints sig =
           ( "Fragment shader '" <> sig.wgslName
               <> "' must have signature `Vec2 -> Vec4` or `Params -> Vec2 -> Vec4`."
           )
+
+-- | Emit a complete dual-stage `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
+-- | graphics pipeline from two PureScript functions sharing `Params` and `Varyings`,
+-- | deriving `@location(0..N)`, `@builtin(position)`, `@interpolate(flat)`, and
+-- | `VERTEX_LAYOUT` (`GPUVertexBufferLayout`) directly from TAST record types.
+buildGraphicsEntrypoints :: FnSig -> FnSig -> CG ProgramResult
+buildGraphicsEntrypoints vsSig fsSig = do
+  { mbVsParams, vertexTy } <- case vsSig.params of
+    [ pTy, vTy ] -> pure { mbVsParams: Just pTy, vertexTy: vTy }
+    [ vTy ] -> pure { mbVsParams: Nothing, vertexTy: vTy }
+    _ -> failCG ("Vertex shader '" <> vsSig.wgslName <> "' must have signature `Vertex -> Varyings` or `Params -> Vertex -> Varyings`.")
+  let varyingsTy = vsSig.ret
+  { mbFsParams, fsInTy } <- case fsSig.params of
+    [ pTy, vTy ] -> pure { mbFsParams: Just pTy, fsInTy: vTy }
+    [ vTy ] -> pure { mbFsParams: Nothing, fsInTy: vTy }
+    _ -> failCG ("Fragment shader '" <> fsSig.wgslName <> "' must have signature `Varyings -> Vec4` or `Params -> Varyings -> Vec4`.")
+  when (fsSig.ret /= TVec4) $
+    failCG ("Fragment shader '" <> fsSig.wgslName <> "' must return `Vec4` (RGBA color).")
+  when (fsInTy /= varyingsTy) $
+    failCG ("Vertex shader return type does not match fragment shader input varyings type.")
+  mbParamsTy <- case mbVsParams, mbFsParams of
+    Just p1, Just p2 | p1 == p2 -> pure (Just p1)
+    Just _, Just _ -> failCG "Vertex and fragment shaders must share the same `Params` type."
+    Just p1, Nothing -> pure (Just p1)
+    Nothing, Just p2 -> pure (Just p2)
+    Nothing, Nothing -> pure Nothing
+
+  reg <- gets _.registry
+  vertexStructName <- case vertexTy of
+    TStruct n -> pure n
+    _ -> failCG "Vertex shader input must be a PureScript record type."
+  varyingsStructName <- case varyingsTy of
+    TStruct n -> pure n
+    _ -> failCG "Vertex shader output (Varyings) must be a PureScript record type."
+
+  vertexFields <- case lookupStruct vertexStructName reg of
+    Just { kind: RecordStruct fs } -> pure fs
+    _ -> failCG ("Vertex input '" <> vertexStructName <> "' must be a record struct.")
+  varyingsFields <- case lookupStruct varyingsStructName reg of
+    Just { kind: RecordStruct fs } -> pure fs
+    _ -> failCG ("Varyings output '" <> varyingsStructName <> "' must be a record struct.")
+
+  -- Build @location(0..k) vertex inputs and tightly packed GPUVertexBufferLayout
+  { attrs: vertexAttrs, stride: vertexStride, wgslFields: vsInWgslFields } <-
+    foldl
+      (\accM (Tuple idx f) -> do
+        acc <- accM
+        { fmt, byteSize } <- vertexAttrFormat f.ty
+        let
+          attr :: VertexAttrMeta
+          attr =
+            { name: f.wgslName
+            , psName: f.psName
+            , location: idx
+            , offset: acc.stride
+            , size: byteSize
+            , format: fmt
+            , ty: f.ty
+            }
+          wf =
+            { name: f.wgslName
+            , ty: f.ty
+            , align: Nothing
+            , size: Nothing
+            , ioAttr: Just ("@location(" <> show idx <> ")")
+            }
+        pure
+          { attrs: Array.snoc acc.attrs attr
+          , stride: acc.stride + byteSize
+          , wgslFields: Array.snoc acc.wgslFields wf
+          }
+      )
+      (pure { attrs: [], stride: 0, wgslFields: [] })
+      (Array.mapWithIndex Tuple vertexFields)
+
+  -- Pick the clip-position Vec4 field in Varyings -> @builtin(position)
+  posFieldName <-
+    case Array.find (\f -> f.ty == TVec4 && (f.psName == "clipPos" || f.psName == "position" || f.psName == "pos")) varyingsFields of
+      Just f -> pure f.wgslName
+      Nothing -> case Array.find (\f -> f.ty == TVec4) varyingsFields of
+        Just f -> pure f.wgslName
+        Nothing -> failCG ("Varyings record '" <> varyingsStructName <> "' must include a `Vec4` clip-position field (e.g. `clipPos :: Vec4`).")
+
+  let
+    vsOutBuild = foldl
+      (\acc f ->
+        if f.wgslName == posFieldName then
+          let wf = { name: f.wgslName, ty: f.ty, align: Nothing, size: Nothing, ioAttr: Just "@builtin(position)" }
+          in { loc: acc.loc, fields: Array.snoc acc.fields wf }
+        else
+          let
+            flatSuffix = if isIntegerWgslType f.ty then " @interpolate(flat)" else ""
+            wf = { name: f.wgslName, ty: f.ty, align: Nothing, size: Nothing, ioAttr: Just ("@location(" <> show acc.loc <> ")" <> flatSuffix) }
+          in { loc: acc.loc + 1, fields: Array.snoc acc.fields wf }
+      )
+      { loc: 0, fields: [] }
+      varyingsFields
+
+    vsInStruct =
+      { name: "PurwgslVsIn"
+      , doc: Just ("Vertex buffer input attributes derived from " <> vertexStructName)
+      , fields: vsInWgslFields
+      }
+    vsOutStruct =
+      { name: "PurwgslVsOut"
+      , doc: Just ("Vertex-to-fragment interpolants derived from " <> varyingsStructName)
+      , fields: vsOutBuild.fields
+      }
+    uniformNames = case mbParamsTy of
+      Just (TStruct n) -> Set.singleton n
+      _ -> Set.empty
+    bindings = case mbParamsTy of
+      Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
+      Nothing -> []
+    vertexValExpr = ECall vertexStructName (map (\f -> EField (EVar "vs_in") f.wgslName) vertexFields)
+    vsCallArgs = case mbVsParams of
+      Just _ -> [ EVar "u_params", vertexValExpr ]
+      Nothing -> [ vertexValExpr ]
+    vsFn =
+      { attrs: [ "@vertex" ]
+      , name: "vs_main"
+      , params: [ { name: "vs_in", ty: TStruct "PurwgslVsIn", builtin: Nothing } ]
+      , ret: TStruct "PurwgslVsOut"
+      , retAttr: Nothing
+      , body:
+          [ SLet "_v" (Just varyingsTy) (ECall vsSig.wgslName vsCallArgs)
+          , SReturn $ Just $ ECall "PurwgslVsOut" (map (\f -> EField (EVar "_v") f.wgslName) varyingsFields)
+          ]
+      }
+    varyingsValExpr = ECall varyingsStructName (map (\f -> EField (EVar "vs_in") f.wgslName) varyingsFields)
+    fsCallArgs = case mbFsParams of
+      Just _ -> [ EVar "u_params", varyingsValExpr ]
+      Nothing -> [ varyingsValExpr ]
+    fsFn =
+      { attrs: [ "@fragment" ]
+      , name: "fs_main"
+      , params: [ { name: "vs_in", ty: TStruct "PurwgslVsOut", builtin: Nothing } ]
+      , ret: TVec4
+      , retAttr: Just "@location(0)"
+      , body: [ SReturn $ Just $ ECall fsSig.wgslName fsCallArgs ]
+      }
+    shaderMeta = Just $ GraphicsShaderMeta
+      { paramsStruct: mbParamsTy >>= structNameOf
+      , vertexStruct: vertexStructName
+      , varyingsStruct: varyingsStructName
+      , vertexEntryPoint: "vs_main"
+      , fragmentEntryPoint: "fs_main"
+      , vertexStride
+      , vertexAttrs
+      }
+  pure
+    { extraStructs: [ vsInStruct, vsOutStruct ]
+    , bindings
+    , entrypoints: [ vsFn, fsFn ]
+    , uniformStructs: uniformNames
+    , shaderMeta
+    }
+
+vertexAttrFormat :: WgslType -> CG { fmt :: String, byteSize :: Int }
+vertexAttrFormat = case _ of
+  TF32 -> pure { fmt: "float32", byteSize: 4 }
+  TVec2 -> pure { fmt: "float32x2", byteSize: 8 }
+  TVec3 -> pure { fmt: "float32x3", byteSize: 12 }
+  TVec4 -> pure { fmt: "float32x4", byteSize: 16 }
+  TI32 -> pure { fmt: "sint32", byteSize: 4 }
+  TU32 -> pure { fmt: "uint32", byteSize: 4 }
+  TVec2i -> pure { fmt: "sint32x2", byteSize: 8 }
+  TVec2u -> pure { fmt: "uint32x2", byteSize: 8 }
+  other -> failCG ("Unsupported vertex input attribute type in WGSL graphics pipeline: " <> showWgslTypeErr other)
+
+isIntegerWgslType :: WgslType -> Boolean
+isIntegerWgslType = case _ of
+  TI32 -> true
+  TU32 -> true
+  TVec2i -> true
+  TVec2u -> true
+  _ -> false
+
+showWgslTypeErr :: WgslType -> String
+showWgslTypeErr = case _ of
+  TMat3 -> "mat3x3<f32>"
+  TMat4 -> "mat4x4<f32>"
+  TStruct n -> n
+  TArray _ _ -> "array"
+  _ -> "scalar/vec"
 
 structNameOf :: WgslType -> Maybe String
 structNameOf = case _ of
@@ -1288,6 +1517,8 @@ wgslToApproxExprType = case _ of
   TVec4 -> ADT "Purwgsl.Vec.Vec4" [ "Purwgsl", "Vec", "Vec4" ] []
   TVec2i -> ADT "Purwgsl.Vec.Vec2i" [ "Purwgsl", "Vec", "Vec2i" ] []
   TVec2u -> ADT "Purwgsl.Vec.Vec2u" [ "Purwgsl", "Vec", "Vec2u" ] []
+  TMat3 -> ADT "Purwgsl.Mat.Mat3" [ "Purwgsl", "Mat", "Mat3" ] []
+  TMat4 -> ADT "Purwgsl.Mat.Mat4" [ "Purwgsl", "Mat", "Mat4" ] []
   _ -> Number
 
 encodeStructField :: StructFieldInfo -> WgslExpr -> WgslExpr
@@ -1418,6 +1649,8 @@ lowerBuiltinCall scope lowering argExprs = do
           "vec4<f32>" -> TVec4
           "vec2<i32>" -> TVec2i
           "vec2<u32>" -> TVec2u
+          "mat3x3<f32>" -> TMat3
+          "mat4x4<f32>" -> TMat4
           "dot" -> TF32
           "length" -> TF32
           "cross" -> TVec3
@@ -1431,6 +1664,10 @@ lowerBuiltinCall scope lowering argExprs = do
     BuiltinBinOp op -> case es, ts of
       [ a, b ], [ t1, _ ] -> pure { stmts: preStmts, expr: EBinOp op a b, ty: t1 }
       _, _ -> failCG ("WGSL binary op '" <> op <> "' expected 2 arguments.")
+
+    BuiltinMatVecMul retTy -> case es of
+      [ m, v ] -> pure { stmts: preStmts, expr: EBinOp "*" m v, ty: retTy }
+      _ -> failCG "WGSL matrix-vector multiply expected 2 arguments."
 
     BuiltinScale -> case es, ts of
       [ s, v ], [ _, vTy ] -> pure { stmts: preStmts, expr: EBinOp "*" v s, ty: vTy }
@@ -1509,6 +1746,8 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
     "Purwgsl.Vec.Vec2u" -> case argExprs of
       [ a, b ] -> pure { stmts: preStmts, expr: ECall "vec2<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ] ], ty: TVec2u }
       _ -> failCG "Purwgsl.Vec.Vec2u expected 2 arguments."
+    "Purwgsl.Mat.Mat3" -> pure { stmts: preStmts, expr: ECall "mat3x3<f32>" argExprs, ty: TMat3 }
+    "Purwgsl.Mat.Mat4" -> pure { stmts: preStmts, expr: ECall "mat4x4<f32>" argExprs, ty: TMat4 }
     _ -> do
       reg <- gets _.registry
       case expectedTy of
@@ -1687,6 +1926,8 @@ lowerPrimOp scope _ = case _ of
         TVec4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec2i -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec2u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TMat3 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TMat4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         _ -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-ADT value.")
 
   Op2 op2 aExpr bExpr -> do

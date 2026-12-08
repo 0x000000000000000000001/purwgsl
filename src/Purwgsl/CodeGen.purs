@@ -31,7 +31,7 @@ import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupSize)
 import Purwgsl.Printer (printModule)
-import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, resolveExprType, stripTypeWrappers)
+import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
 
 type CompileConfig =
@@ -45,6 +45,7 @@ type CompileConfig =
   , itemName :: String
   , vertexName :: String
   , varyingsName :: String
+  , instanceName :: String
   }
 
 type CompileOutput =
@@ -128,11 +129,12 @@ registerNamedRecordCG preferred ty = do
 compileToWgsl
   :: CompileConfig
   -> Map (Qualified Ident) ExprType
+  -> NewtypeInfo
   -> Array BackendModule
   -> Either String CompileOutput
-compileToWgsl cfg rawTypes modules = do
+compileToWgsl cfg rawTypes newtypes modules = do
   let
-    initReg = foldl (\r m -> registerDataDecls m.name m.dataDecls r) emptyRegistry modules
+    initReg = registerNewtypes newtypes (foldl (\r m -> registerDataDecls m.name m.dataDecls r) emptyRegistry modules)
     globalExprs = foldl collectModuleExprs Map.empty modules
     globalTypes = Map.union (foldl collectExprTypes Map.empty modules) rawTypes
     initState :: CGState
@@ -274,21 +276,39 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
       qVs = Qualified (Just cfg.mainModule) (Ident vsName)
       qFs = Qualified (Just cfg.mainModule) (Ident fsName)
     st0 <- get
-    case Map.lookup qVs st0.globalTypes of
+    initVsStorageBindings <- case Map.lookup qVs st0.globalTypes of
       Just rawVs -> do
         let sig = extractFuncSignature rawVs
         case sig.args of
-          [ paramsTy, vertexTy ] -> do
+          [ paramsTy, arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.instanceName instTy
+            _ <- registerNamedRecordCG cfg.vertexName vertexTy
+            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+            pure [ Tuple 1 "buf_instances" ]
+          [ arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
+            _ <- registerNamedRecordCG cfg.instanceName instTy
+            _ <- registerNamedRecordCG cfg.vertexName vertexTy
+            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+            pure [ Tuple 0 "buf_instances" ]
+          [ paramsTy, _iidTy, vertexTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.vertexName vertexTy
             _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure unit
+            pure []
+          [ firstTy, vertexTy ] -> do
+            case stripTypeWrappers firstTy of
+              Int -> pure unit
+              _ -> void (registerNamedRecordCG cfg.paramsName firstTy)
+            _ <- registerNamedRecordCG cfg.vertexName vertexTy
+            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+            pure []
           [ vertexTy ] -> do
             _ <- registerNamedRecordCG cfg.vertexName vertexTy
             _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure unit
-          _ -> pure unit
-      Nothing -> pure unit
+            pure []
+          _ -> pure []
+      Nothing -> pure []
     case Map.lookup qFs st0.globalTypes of
       Just rawFs -> do
         let sig = extractFuncSignature rawFs
@@ -303,7 +323,7 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
           _ -> pure unit
       Nothing -> pure unit
 
-    vsSig <- ensureFunction qVs
+    vsSig <- ensureFunctionSpec qVs initVsStorageBindings
     fsSig <- ensureFunction qFs
     buildGraphicsEntrypoints vsSig fsSig
 
@@ -751,10 +771,21 @@ buildFragmentEntrypoints sig =
 -- | `VERTEX_LAYOUT` (`GPUVertexBufferLayout`) directly from TAST record types.
 buildGraphicsEntrypoints :: FnSig -> FnSig -> CG ProgramResult
 buildGraphicsEntrypoints vsSig fsSig = do
-  { mbVsParams, vertexTy } <- case vsSig.params of
-    [ pTy, vTy ] -> pure { mbVsParams: Just pTy, vertexTy: vTy }
-    [ vTy ] -> pure { mbVsParams: Nothing, vertexTy: vTy }
-    _ -> failCG ("Vertex shader '" <> vsSig.wgslName <> "' must have signature `Vertex -> Varyings` or `Params -> Vertex -> Varyings`.")
+  { mbVsParams, mbInstanceTy, hasInstanceIdx, vertexTy } <- case vsSig.params of
+    [ pTy, TArray instTy Nothing, TI32, vTy ] ->
+      pure { mbVsParams: Just pTy, mbInstanceTy: Just instTy, hasInstanceIdx: true, vertexTy: vTy }
+    [ TArray instTy Nothing, TI32, vTy ] ->
+      pure { mbVsParams: Nothing, mbInstanceTy: Just instTy, hasInstanceIdx: true, vertexTy: vTy }
+    [ pTy, TI32, vTy ] ->
+      pure { mbVsParams: Just pTy, mbInstanceTy: Nothing, hasInstanceIdx: true, vertexTy: vTy }
+    [ TI32, vTy ] ->
+      pure { mbVsParams: Nothing, mbInstanceTy: Nothing, hasInstanceIdx: true, vertexTy: vTy }
+    [ pTy, vTy ] ->
+      pure { mbVsParams: Just pTy, mbInstanceTy: Nothing, hasInstanceIdx: false, vertexTy: vTy }
+    [ vTy ] ->
+      pure { mbVsParams: Nothing, mbInstanceTy: Nothing, hasInstanceIdx: false, vertexTy: vTy }
+    _ ->
+      failCG ("Vertex shader '" <> vsSig.wgslName <> "' must have signature `Vertex -> Varyings`, `Params -> Vertex -> Varyings`, `(Params ->) Int -> Vertex -> Varyings`, or `(Params ->) Array Instance -> Int -> Vertex -> Varyings`.")
   let varyingsTy = vsSig.ret
   { mbFsParams, fsInTy } <- case fsSig.params of
     [ pTy, vTy ] -> pure { mbFsParams: Just pTy, fsInTy: vTy }
@@ -855,17 +886,35 @@ buildGraphicsEntrypoints vsSig fsSig = do
     uniformNames = case mbParamsTy of
       Just (TStruct n) -> Set.singleton n
       _ -> Set.empty
-    bindings = case mbParamsTy of
-      Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
-      Nothing -> []
+    instanceBindSlot = case mbParamsTy, mbInstanceTy of
+      Just _, Just _ -> Just 1
+      Nothing, Just _ -> Just 0
+      _, Nothing -> Nothing
+    bindings =
+      (case mbParamsTy of
+        Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
+        Nothing -> []
+      )
+      <>
+      (case mbInstanceTy, instanceBindSlot of
+        Just instTy, Just slot ->
+          [ { group: 0, binding: slot, addrSpace: StorageRead, name: "buf_instances", ty: TArray instTy Nothing } ]
+        _, _ -> []
+      )
     vertexValExpr = ECall vertexStructName (map (\f -> EField (EVar "vs_in") f.wgslName) vertexFields)
-    vsCallArgs = case mbVsParams of
-      Just _ -> [ EVar "u_params", vertexValExpr ]
-      Nothing -> [ vertexValExpr ]
+    iidExpr = ECall "i32" [ EVar "purwgsl_iid" ]
+    vsCallArgs = case mbVsParams, hasInstanceIdx of
+      Just _, true -> [ EVar "u_params", iidExpr, vertexValExpr ]
+      Nothing, true -> [ iidExpr, vertexValExpr ]
+      Just _, false -> [ EVar "u_params", vertexValExpr ]
+      Nothing, false -> [ vertexValExpr ]
+    vsParams =
+      [ { name: "vs_in", ty: TStruct "PurwgslVsIn", builtin: Nothing } ]
+      <> (if hasInstanceIdx then [ { name: "purwgsl_iid", ty: TU32, builtin: Just "instance_index" } ] else [])
     vsFn =
       { attrs: [ "@vertex" ]
       , name: "vs_main"
-      , params: [ { name: "vs_in", ty: TStruct "PurwgslVsIn", builtin: Nothing } ]
+      , params: vsParams
       , ret: TStruct "PurwgslVsOut"
       , retAttr: Nothing
       , body:
@@ -893,6 +942,9 @@ buildGraphicsEntrypoints vsSig fsSig = do
       , fragmentEntryPoint: "fs_main"
       , vertexStride
       , vertexAttrs
+      , instanced: hasInstanceIdx
+      , instanceStruct: mbInstanceTy >>= structNameOf
+      , instanceBinding: instanceBindSlot
       }
   pure
     { extraStructs: [ vsInStruct, vsOutStruct ]
@@ -1750,7 +1802,11 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
     "Purwgsl.Mat.Mat4" -> pure { stmts: preStmts, expr: ECall "mat4x4<f32>" argExprs, ty: TMat4 }
     _ -> do
       reg <- gets _.registry
-      case expectedTy of
+      if Set.member fqn reg.newtypeCtors then
+        case lowered of
+          [ single ] -> pure { stmts: preStmts, expr: single.expr, ty: single.ty }
+          _ -> failCG ("Newtype constructor '" <> fqn <> "' expected 1 argument.")
+      else case expectedTy of
         Just (TStruct sName) -> case lookupStruct sName reg of
           Just info -> constructAdtFromInfo preStmts info ctorName argExprs
           Nothing -> failCG ("Unknown ADT struct in CtorSaturated: " <> sName)
@@ -1824,8 +1880,12 @@ lowerAccessor scope _ targetExpr acc = do
       in
         pure { stmts: target.stmts, expr: EIndex target.expr (ELitI32 idx), ty: elemTy }
 
-    GetCtorField _ _ _ (Ident ctorName) _ fieldIdx ->
-      case target.ty of
+    GetCtorField qCtor _ _ (Ident ctorName) _ fieldIdx -> do
+      reg0 <- gets _.registry
+      let ctorFqn = qualToFqn qCtor
+      if Set.member ctorFqn reg0.newtypeCtors then
+        pure target
+      else case target.ty of
         TVec2 -> vecField target fieldIdx [ "x", "y" ]
         TVec3 -> vecField target fieldIdx [ "x", "y", "z" ]
         TVec4 -> vecField target fieldIdx [ "x", "y", "z", "w" ]

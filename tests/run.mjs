@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/8] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/9] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/8] Compiling & validating Smoke fixture ===');
+console.log('=== [2/9] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/8] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/9] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/8] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/9] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/8] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/9] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/8] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/9] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/8] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/9] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -757,10 +757,74 @@ if (hasWgpuVerify) {
   );
 }
 
+// Shared column-major WebGPU [0, 1] matrix helpers for 3D graphics tests
+function mat4Mul(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] =
+        a[0 * 4 + r] * b[c * 4 + 0] +
+        a[1 * 4 + r] * b[c * 4 + 1] +
+        a[2 * 4 + r] * b[c * 4 + 2] +
+        a[3 * 4 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+function mat4Perspective(fovY, aspect, near, far) {
+  const f = 1.0 / Math.tan(fovY * 0.5);
+  const nf = 1.0 / (near - far);
+  const m = new Float32Array(16);
+  m[0] = f / aspect; m[5] = f; m[10] = far * nf; m[11] = -1; m[14] = far * near * nf;
+  return m;
+}
+function mat4LookAt(eye, target, up) {
+  let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+  const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  const xl = Math.hypot(xx, xy, xz); xx /= xl; xy /= xl; xz /= xl;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return new Float32Array([
+    xx, yx, zx, 0,
+    xy, yy, zy, 0,
+    xz, yz, zz, 0,
+    -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+    -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+    -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+    1,
+  ]);
+}
+function mat4Invert(m) {
+  const out = new Float32Array(16);
+  const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
+  const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+  const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+  const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+  const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+  const det = 1.0 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+  out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+  out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+  out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+  out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+  out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+  out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+  out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+  out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+  out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+  out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+  out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+  out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+  out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+  out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+  out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+  out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/8] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/9] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -832,69 +896,6 @@ if (hasWgpuVerify) {
     cpuPassMatch[1].replace('fn vs_cpu_passthrough(', 'fn vs_main(');
   fs.writeFileSync(cpuMeshWgslPath, cpuMeshWgsl);
 
-  // Column-major WebGPU perspective + lookAt + invert helpers
-  const mat4Mul = (a, b) => {
-    const out = new Float32Array(16);
-    for (let c = 0; c < 4; c++) {
-      for (let r = 0; r < 4; r++) {
-        out[c * 4 + r] =
-          a[0 * 4 + r] * b[c * 4 + 0] +
-          a[1 * 4 + r] * b[c * 4 + 1] +
-          a[2 * 4 + r] * b[c * 4 + 2] +
-          a[3 * 4 + r] * b[c * 4 + 3];
-      }
-    }
-    return out;
-  };
-  const mat4Perspective = (fovY, aspect, near, far) => {
-    const f = 1.0 / Math.tan(fovY * 0.5);
-    const nf = 1.0 / (near - far);
-    const m = new Float32Array(16);
-    m[0] = f / aspect; m[5] = f; m[10] = far * nf; m[11] = -1; m[14] = far * near * nf;
-    return m;
-  };
-  const mat4LookAt = (eye, target, up) => {
-    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-    const zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
-    const xl = Math.hypot(xx, xy, xz); xx /= xl; xy /= xl; xz /= xl;
-    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-    return new Float32Array([
-      xx, yx, zx, 0,
-      xy, yy, zy, 0,
-      xz, yz, zz, 0,
-      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
-      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
-      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
-      1,
-    ]);
-  };
-  const mat4Invert = (m) => {
-    const out = new Float32Array(16);
-    const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
-    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
-    const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
-    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
-    const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
-    const det = 1.0 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
-    out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
-    out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
-    out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
-    out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
-    out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
-    out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
-    out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
-    out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
-    out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
-    out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
-    out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
-    out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
-    out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
-    out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
-    out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
-    out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
-    return out;
-  };
   const toPsMat4 = (m) =>
     new OceanPS.Mat4(
       new OceanPS.Vec4(m[0], m[1], m[2], m[3]),
@@ -1075,6 +1076,210 @@ if (hasWgpuVerify) {
   );
   console.log(
     `  Ocean Benchmark (${BN}x${BN} mesh = ${bVerts.length} verts / ${(bIdx.length / 3).toFixed(0)} tris): CPU displaceVertex ${oceanCpuMs.toFixed(1)} ms vs GPU full 640x360 render ${oceanGpuJson.gpuMs.toFixed(2)} ms (${(oceanCpuMs / oceanGpuJson.gpuMs).toFixed(1)}x faster)`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
+// ---------------------------------------------------------------------------
+console.log('=== [9/9] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
+const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
+const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
+const f1TrackWgsl = path.join(f1Dist, 'f1-track.wgsl');
+const f1SceneryWgsl = path.join(f1Dist, 'f1-scenery.wgsl');
+const f1SkyWgsl = path.join(f1Dist, 'f1-sky.wgsl');
+for (const p of [f1SimWgsl, f1CarsWgsl, f1TrackWgsl, f1SceneryWgsl, f1SkyWgsl]) {
+  assert.ok(fs.existsSync(p), `Missing compiled Formula 1 shader: ${p} (run npm run demo:build)`);
+}
+
+const f1SimText = fs.readFileSync(f1SimWgsl, 'utf8');
+const f1CarsText = fs.readFileSync(f1CarsWgsl, 'utf8');
+const f1SceneryText = fs.readFileSync(f1SceneryWgsl, 'utf8');
+// Verify guaranteed zero-cost newtype erasure (no wrapper structs for TrackPos/LateralOff/SpeedMs/TeamId)
+for (const nt of ['struct TrackPos', 'struct LateralOff', 'struct SpeedMs', 'struct TeamId']) {
+  assert.ok(!f1SimText.includes(nt), `Newtype wrapper leaked into f1-sim.wgsl: ${nt}`);
+  assert.ok(!f1CarsText.includes(nt), `Newtype wrapper leaked into f1-cars.wgsl: ${nt}`);
+}
+// Verify instanced @vertex + zero-copy storage buffer sharing
+assert.ok(f1CarsText.includes('@builtin(instance_index)'), 'Expected @builtin(instance_index) in f1-cars.wgsl');
+assert.ok(f1CarsText.includes('var<storage, read> buf_instances: array<Racer>'), 'Expected buf_instances storage binding in f1-cars.wgsl');
+assert.ok(f1CarsText.includes('@interpolate(flat) team: i32'), 'Expected automatic @interpolate(flat) on erased newtype i32 varying');
+assert.ok(f1SceneryText.includes('@builtin(instance_index)'), 'Expected procedural @builtin(instance_index) in f1-scenery.wgsl');
+
+const F1PS = await import(pathToFileURL(path.join(f1Dist, 'formula1.cpu.js')).href);
+const F1SimLayout = await import(pathToFileURL(path.join(f1Dist, 'f1-sim.layout.js')).href);
+const F1CarsLayout = await import(pathToFileURL(path.join(f1Dist, 'f1-cars.layout.js')).href);
+const F1TrackLayout = await import(pathToFileURL(path.join(f1Dist, 'f1-track.layout.js')).href);
+const F1SceneryLayout = await import(pathToFileURL(path.join(f1Dist, 'f1-scenery.layout.js')).href);
+const F1Mesh = await import(pathToFileURL(path.join(f1Dist, 'mesh.js')).href);
+
+// Verify zero-copy byte-for-byte Racer layout compatibility between @compute and @vertex
+assert.equal(F1SimLayout.LAYOUT.Racer.stride, 32);
+assert.equal(F1CarsLayout.LAYOUT.Racer.stride, 32);
+assert.deepEqual(
+  F1SimLayout.LAYOUT.Racer.fields.map((f) => `${f.name}:${f.type}@${f.offset}`),
+  F1CarsLayout.LAYOUT.Racer.fields.map((f) => `${f.name}:${f.type}@${f.offset}`),
+);
+assert.equal(F1CarsLayout.SHADER.instanced, true);
+assert.equal(F1CarsLayout.SHADER.instanceStruct, 'Racer');
+assert.equal(F1CarsLayout.SHADER.instanceBinding, 1);
+assert.equal(F1SceneryLayout.SHADER.instanced, true);
+assert.equal(F1SceneryLayout.SHADER.instanceBinding, null);
+
+if (hasWgpuVerify) {
+  for (const p of [f1SimWgsl, f1CarsWgsl, f1TrackWgsl, f1SceneryWgsl, f1SkyWgsl]) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  // Test @compute ping-pong parity across all 3 RaceMode ADTs + zero-copy render-instanced on Metal
+  const numCars = 20;
+  const rStride = F1SimLayout.LAYOUT.Racer.stride;
+  const rInBytes = new Uint8Array(numCars * rStride);
+  const rInView = new DataView(rInBytes.buffer);
+  const initRacers = [];
+  for (let i = 0; i < numCars; i++) {
+    const r = {
+      s: i === 0 ? 0.962 : (0.967 + i * 0.0042) % 1.0,
+      lat: i === 0 ? -1.4 : ((i % 2 === 0 ? 1 : -1) * 3.4),
+      speed: 62.0 + (i % 5) * 2.5,
+      heading: 0.0,
+      steer: 0.0,
+      drs: i % 3 === 0 ? 1.0 : 0.0,
+      team: i === 0 ? 0 : (1 + ((i - 1) % 7)),
+      lap: 0,
+    };
+    initRacers.push(r);
+    F1SimLayout.packRacer(r, rInView, i * rStride);
+  }
+  const f1InFile = path.join(tmpDir, 'f1_in.bin');
+  fs.writeFileSync(f1InFile, rInBytes);
+
+  const raceModes = [
+    ['GrandPrix', new F1PS.GrandPrix(1.0)],
+    ['SafetyCar', new F1PS.SafetyCar(1.0)],
+    ['ChaosSprint', new F1PS.ChaosSprint(1.0)],
+  ];
+  let lastSimOutFile = '';
+  for (const [mName, modeAdt] of raceModes) {
+    const sp = {
+      mode: modeAdt,
+      dt: 0.016,
+      time: 2.0,
+      throttle: 1.0,
+      brake: 0.0,
+      steerInput: 0.2,
+      drsInput: 1.0,
+      autopilot: 0.0,
+    };
+    const spBuf = new ArrayBuffer(F1SimLayout.LAYOUT.SimParams.stride);
+    F1SimLayout.packSimParams(sp, new DataView(spBuf), 0);
+    const spFile = path.join(tmpDir, `f1_sp_${mName}.bin`);
+    const outFile = path.join(tmpDir, `f1_out_${mName}.bin`);
+    fs.writeFileSync(spFile, Buffer.from(spBuf));
+    lastSimOutFile = outFile;
+
+    const steps = 8;
+    runChecked(wgpuVerifyBin, ['run-pingpong', f1SimWgsl, '64', String(rStride), spFile, f1InFile, outFile, String(steps)]);
+    const gBytes = fs.readFileSync(outFile);
+    const gView = new DataView(gBytes.buffer, gBytes.byteOffset, gBytes.byteLength);
+
+    let cpuCur = initRacers.map((_, i) => F1SimLayout.unpackRacer(rInView, i * rStride));
+    const stepP = F1PS.stepRacer(sp);
+    for (let s = 0; s < steps; s++) {
+      const f = stepP(cpuCur);
+      cpuCur = cpuCur.map((_, i) => f(i));
+    }
+    let maxDiff = 0;
+    for (let i = 0; i < numCars; i++) {
+      const g = F1SimLayout.unpackRacer(gView, i * rStride);
+      const c = cpuCur[i];
+      assert.equal(g.team, c.team, `F1 team mismatch for ${mName}[${i}]`);
+      assert.equal(g.lap, c.lap, `F1 lap mismatch for ${mName}[${i}]`);
+      maxDiff = Math.max(maxDiff, Math.abs(c.s - g.s), Math.abs(c.lat - g.lat), Math.abs(c.speed - g.speed), Math.abs(c.drs - g.drs));
+    }
+    assert.ok(maxDiff < 5e-4, `F1 compute parity failed for ${mName}: maxDiff=${maxDiff}`);
+    console.log(`  PASS F1 Sim [${mName}] (${numCars} cars × ${steps} steps) CPU ≡ GPU Metal (max Δ = ${maxDiff.toExponential(2)})`);
+  }
+
+  // Render zero-copy GPU Racer buffer directly with instanced f1-cars.wgsl + f1-track.wgsl + f1-sky.wgsl on Metal!
+  const carMesh = F1Mesh.buildF1CarMesh();
+  const trackMesh = F1Mesh.buildTrackMesh(240);
+  const cStride = F1CarsLayout.VERTEX_LAYOUT.arrayStride;
+  const tStride = F1TrackLayout.VERTEX_LAYOUT.arrayStride;
+  const cVB = new ArrayBuffer(carMesh.verts.length * cStride);
+  carMesh.verts.forEach((v, i) => F1CarsLayout.packVertexInput(v, new DataView(cVB), i * cStride));
+  const tVB = new ArrayBuffer(trackMesh.verts.length * tStride);
+  trackMesh.verts.forEach((v, i) => F1TrackLayout.packVertexInput(v, new DataView(tVB), i * tStride));
+  const f1CV = path.join(tmpDir, 'f1_cv.bin'), f1CI = path.join(tmpDir, 'f1_ci.bin');
+  const f1TV = path.join(tmpDir, 'f1_tv.bin'), f1TI = path.join(tmpDir, 'f1_ti.bin');
+  const f1RP = path.join(tmpDir, 'f1_rp.bin'), f1Rgba = path.join(tmpDir, 'f1_frame.rgba');
+  fs.writeFileSync(f1CV, Buffer.from(cVB)); fs.writeFileSync(f1CI, Buffer.from(carMesh.indices.buffer));
+  fs.writeFileSync(f1TV, Buffer.from(tVB)); fs.writeFileSync(f1TI, Buffer.from(trackMesh.indices.buffer));
+
+  const gFinal = fs.readFileSync(lastSimOutFile);
+  const p0 = F1SimLayout.unpackRacer(new DataView(gFinal.buffer, gFinal.byteOffset, gFinal.byteLength), 0);
+  const fr = F1PS.trackFrame(p0.s);
+  const carPos = [fr.pos.value0 + fr.right.value0 * p0.lat, fr.pos.value1 + fr.right.value1 * p0.lat, fr.pos.value2 + fr.right.value2 * p0.lat];
+  const f1Eye = [carPos[0] - fr.fwd.value0 * 9.0 + fr.up.value0 * 3.0, carPos[1] - fr.fwd.value1 * 9.0 + fr.up.value1 * 3.0, carPos[2] - fr.fwd.value2 * 9.0 + fr.up.value2 * 3.0];
+  const f1Tgt = [carPos[0] + fr.fwd.value0 * 14.0 + fr.up.value0 * 1.1, carPos[1] + fr.fwd.value1 * 14.0 + fr.up.value1 * 1.1, carPos[2] + fr.fwd.value2 * 14.0 + fr.up.value2 * 1.1];
+  const f1Vp = mat4Mul(mat4Perspective(0.95, 320 / 180, 0.25, 520.0), mat4LookAt(f1Eye, f1Tgt, [0, 1, 0]));
+  const f1RPBuf = new ArrayBuffer(F1CarsLayout.LAYOUT.RenderParams.stride);
+  F1CarsLayout.packRenderParams(
+    { viewProj: f1Vp, invViewProj: mat4Invert(f1Vp), cameraPos: f1Eye, timeOfDay: new F1PS.SunnyGP(1.0), time: 2.0, playerSpeed: p0.speed },
+    new DataView(f1RPBuf),
+    0,
+  );
+  fs.writeFileSync(f1RP, Buffer.from(f1RPBuf));
+
+  const f1RenderJson = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'render-instanced', f1CarsWgsl, '320', '180', f1RP, lastSimOutFile, String(numCars),
+      f1CV, f1CI, String(cStride), F1CarsLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), f1Rgba,
+      f1SkyWgsl, f1TrackWgsl, f1TV, f1TI, String(tStride), F1TrackLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','),
+    ]).trim(),
+  );
+  const f1Pix = fs.readFileSync(f1Rgba);
+  assert.equal(f1Pix.length, 320 * 180 * 4);
+  let nonZero = 0;
+  for (let i = 0; i < f1Pix.length; i += 4) if (f1Pix[i] + f1Pix[i + 1] + f1Pix[i + 2] > 20) nonZero++;
+  assert.ok(nonZero > 320 * 180 * 0.9, 'Expected rich rendered 3D Formula 1 frame');
+  console.log(`  PASS F1 Zero-Copy Instanced 3D Render (${numCars} cars + track + sky, 320x180) on ${f1RenderJson.adapter} (${f1RenderJson.gpuMs.toFixed(2)} ms)`);
+
+  // 256-car F1 Peloton Compute Benchmark (65.5k pairwise drafting/collision checks × 10 steps)
+  const bCars = 256;
+  const bSteps = 10;
+  const bInBytes = new Uint8Array(bCars * rStride);
+  const bInView = new DataView(bInBytes.buffer);
+  let bCpu = new Array(bCars);
+  for (let i = 0; i < bCars; i++) {
+    const r = { s: (i / bCars), lat: ((i % 5) - 2) * 3.5, speed: 68.0 + (i % 7) * 2.0, heading: 0, steer: 0, drs: 0, team: i % 8, lap: 0 };
+    bCpu[i] = r;
+    F1SimLayout.packRacer(r, bInView, i * rStride);
+  }
+  const bInFile = path.join(tmpDir, 'f1_bench_in.bin');
+  const bOutFile = path.join(tmpDir, 'f1_bench_out.bin');
+  const bSpFile = path.join(tmpDir, 'f1_bench_sp.bin');
+  fs.writeFileSync(bInFile, bInBytes);
+  const bSp = { mode: new F1PS.GrandPrix(1.0), dt: 0.016, time: 2.0, throttle: 1, brake: 0, steerInput: 0, drsInput: 1, autopilot: 1 };
+  const bSpBuf = new ArrayBuffer(F1SimLayout.LAYOUT.SimParams.stride);
+  F1SimLayout.packSimParams(bSp, new DataView(bSpBuf), 0);
+  fs.writeFileSync(bSpFile, Buffer.from(bSpBuf));
+
+  const tF1Cpu0 = performance.now();
+  const bStepP = F1PS.stepRacer(bSp);
+  for (let s = 0; s < bSteps; s++) {
+    const f = bStepP(bCpu);
+    const next = new Array(bCars);
+    for (let i = 0; i < bCars; i++) next[i] = f(i);
+    bCpu = next;
+  }
+  const f1CpuMs = performance.now() - tF1Cpu0;
+  const f1GpuJson = JSON.parse(
+    runChecked(wgpuVerifyBin, ['run-pingpong', f1SimWgsl, '64', String(rStride), bSpFile, bInFile, bOutFile, String(bSteps)]).trim(),
+  );
+  console.log(
+    `  F1 Peloton Benchmark (${bCars} cars × ${bSteps} steps): CPU ${f1CpuMs.toFixed(1)} ms vs GPU ${f1GpuJson.gpuMs.toFixed(2)} ms (${(f1CpuMs / f1GpuJson.gpuMs).toFixed(1)}x faster)`,
   );
 }
 

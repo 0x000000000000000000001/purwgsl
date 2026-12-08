@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Playable 3D Formula 1 Racing (Instanced @compute -> @vertex Zero-Copy)</title>
+  <style>
+    :root {
+      --bg: #050812;
+      --panel: rgba(9, 14, 26, 0.82);
+      --border: rgba(110, 152, 255, 0.24);
+      --text: #e8f1ff;
+      --muted: #8ea4cc;
+      --accent: #38bdf8;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --f1-red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    canvas.viewport {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+    }
+    #canvas-cpu { display: none; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 13px;
+      pointer-events: auto;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
+    .brand h1 { font-size: 15px; font-weight: 750; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--f1-red); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #cbd5ff; font-size: 10.5px; }
+
+    .mode-switch { display: flex; gap: 6px; padding: 4px; }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 650;
+      cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 6px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.22));
+      border-color: rgba(34, 211, 238, 0.55); color: #ecfeff;
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.24);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(245, 158, 11, 0.6); color: #fef3c7;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);
+    }
+
+    .stats { display: flex; align-items: center; gap: 14px; }
+    .stat { text-align: right; }
+    .stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 15.5px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* F1 Broadcast Telemetry Strip (Middle-Bottom) */
+    .f1-telemetry {
+      position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 16px;
+      padding: 9px 18px; z-index: 10; pointer-events: none;
+    }
+    .tel-pos {
+      display: flex; flex-direction: column; align-items: center;
+      padding-right: 12px; border-right: 1px solid var(--border);
+    }
+    .tel-pos-main { font-family: var(--mono); font-size: 22px; font-weight: 800; color: #fff; line-height: 1; }
+    .tel-pos-sub { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 3px; }
+    .tel-speed-wrap { display: flex; flex-direction: column; align-items: center; min-width: 112px; }
+    .rpm-bar { display: flex; gap: 3px; margin-bottom: 5px; }
+    .rpm-led {
+      width: 9px; height: 5px; border-radius: 2px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .rpm-led.g { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+    .rpm-led.r { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+    .rpm-led.p { background: #c084fc; box-shadow: 0 0 7px #c084fc; }
+    .tel-speed { font-family: var(--mono); font-size: 28px; font-weight: 850; line-height: 1; letter-spacing: -0.03em; }
+    .tel-unit { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; margin-top: 2px; }
+    .tel-gear {
+      width: 38px; height: 38px; border-radius: 9px;
+      display: grid; place-items: center;
+      font-family: var(--mono); font-size: 20px; font-weight: 800;
+      background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.55); color: #fecaca;
+    }
+    .drs-pill {
+      font-family: var(--mono); font-size: 11px; font-weight: 800;
+      padding: 5px 9px; border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05); color: var(--muted);
+    }
+    .drs-pill.active {
+      background: rgba(34, 197, 94, 0.24); border-color: #22c55e; color: #bbf7d0;
+      box-shadow: 0 0 14px rgba(34, 197, 94, 0.45);
+    }
+    .tel-lap {
+      padding-left: 12px; border-left: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11.5px; color: #cbd5ff; line-height: 1.45;
+    }
+    .tel-lap span { color: var(--muted); font-size: 10px; }
+
+    /* Circuit Minimap */
+    .minimap-card {
+      position: fixed; bottom: 86px; left: 12px;
+      padding: 8px; z-index: 10; pointer-events: none;
+    }
+    #minimap { width: 152px; height: 114px; display: block; }
+
+    /* Touch controls on small screens */
+    .touch-pad {
+      position: fixed; bottom: 86px; right: 12px;
+      display: none; gap: 6px; z-index: 12; pointer-events: auto;
+    }
+    .touch-btn {
+      width: 46px; height: 46px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--panel); color: #fff;
+      font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    @media (pointer: coarse), (max-width: 900px) {
+      .touch-pad { display: flex; }
+      .minimap-card { display: none; }
+      .brand p { display: none; }
+    }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; }
+    .ctrl-group { display: flex; flex-direction: column; gap: 4px; }
+    .ctrl-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .pill-row { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03); color: var(--muted);
+      padding: 5px 9px; border-radius: 8px; font-size: 11px; font-weight: 500;
+      cursor: pointer; transition: all 0.14s ease; font-family: var(--mono);
+    }
+    .pill:hover { color: var(--text); border-color: rgba(148, 180, 255, 0.45); }
+    .pill.active { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: #fff; }
+    .action-btn {
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05); color: var(--text);
+      padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    .action-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    .action-btn.active { background: rgba(52, 211, 153, 0.18); border-color: rgba(52, 211, 153, 0.6); color: #d1fae5; }
+    .action-btn.primary {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(167, 139, 250, 0.25));
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    #parity-badge {
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+      padding: 4px 8px; border-radius: 8px; display: none;
+    }
+    #parity-badge.pass { display: inline-block; color: var(--ok); border: 1px solid rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08); }
+    #parity-badge.fail { display: inline-block; color: var(--err); border: 1px solid rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.1); }
+
+    /* Inspector drawer */
+    .inspector {
+      position: fixed; top: 76px; right: 14px; bottom: 82px;
+      width: min(980px, calc(100vw - 28px));
+      background: rgba(8, 12, 24, 0.95);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: none; flex-direction: column;
+      z-index: 25; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+    }
+    .inspector.open { display: flex; }
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .inspector-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: var(--text); }
+    .inspector-body { flex: 1; overflow: auto; padding: 12px 14px; }
+    .split-code { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 100%; }
+    @media (max-width: 780px) { .split-code { grid-template-columns: 1fr; } }
+    .code-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #060912; border: 1px solid rgba(110, 148, 255, 0.16); border-radius: 10px; overflow: hidden;
+    }
+    .code-pane-title {
+      padding: 7px 11px; font-family: var(--mono); font-size: 11px; color: var(--accent);
+      background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(110, 148, 255, 0.14);
+      display: flex; justify-content: space-between; gap: 8px;
+    }
+    .code-pane pre {
+      flex: 1; overflow: auto; padding: 11px; font-family: var(--mono); font-size: 11px;
+      line-height: 1.48; color: #d6e4ff; white-space: pre;
+    }
+    .layout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+    .layout-card { background: #060912; border: 1px solid rgba(110, 148, 255, 0.18); border-radius: 10px; padding: 11px; }
+    .layout-card h3 { font-family: var(--mono); font-size: 12.5px; color: var(--gpu); margin-bottom: 5px; }
+    .layout-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-bottom: 8px; }
+    table.layout-tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 10.5px; }
+    table.layout-tbl th, table.layout-tbl td {
+      text-align: left; padding: 3.5px 5px; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    table.layout-tbl th { color: var(--muted); font-weight: 500; }
+
+    #status-banner {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+      z-index: 30; display: none; max-width: 620px; text-align: center;
+      background: rgba(251, 113, 133, 0.16); border: 1px solid rgba(251, 113, 133, 0.55);
+      color: #ffe4e6; padding: 9px 15px; border-radius: 12px; font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu" class="viewport"></canvas>
+  <canvas id="canvas-cpu" class="viewport"></canvas>
+
+  <div id="status-banner"></div>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../" title="Back to purwgsl Showcase Mosaic">← Demos</a>
+      <div>
+        <h1><span>F1</span> purwgsl Grand Prix <a href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener" style="font-size:10.5px;font-weight:500;color:var(--muted);text-decoration:none;border:1px solid var(--border);padding:2px 6px;border-radius:6px;margin-left:5px;vertical-align:middle;">GitHub ↗</a></h1>
+        <p>5 shaders compiled 100% from <code>Formula1.purs</code> · Zero-copy <code>@compute</code> → instanced <code>@vertex</code> · Erased <code>newtype</code>s</p>
+      </div>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (@compute → @vertex)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label" id="stat-step-label">Sim + Draw</div>
+        <div id="stat-step" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">F1 Grid</div>
+        <div id="stat-cars" class="stat-value">20 cars</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Draw Calls</div>
+        <div class="stat-value ok-color">4 total</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Circuit Minimap -->
+  <div class="card minimap-card">
+    <canvas id="minimap" width="152" height="114"></canvas>
+  </div>
+
+  <!-- F1 Broadcast Telemetry HUD -->
+  <div class="card f1-telemetry">
+    <div class="tel-pos">
+      <div id="tel-pos" class="tel-pos-main">P1</div>
+      <div id="tel-pos-of" class="tel-pos-sub">/ 20</div>
+    </div>
+    <div class="tel-speed-wrap">
+      <div id="rpm-bar" class="rpm-bar"></div>
+      <div id="tel-speed" class="tel-speed">0</div>
+      <div class="tel-unit">KM/H</div>
+    </div>
+    <div id="tel-gear" class="tel-gear">1</div>
+    <div id="tel-drs" class="drs-pill">DRS</div>
+    <div class="tel-lap">
+      <div><span>LAP</span> <strong id="tel-lap">1</strong></div>
+      <div><span>TIME</span> <strong id="tel-time">00.0s</strong></div>
+      <div><span>BEST</span> <strong id="tel-best">--</strong></div>
+    </div>
+  </div>
+
+  <!-- Touch Pad for mobile/tablets -->
+  <div class="touch-pad">
+    <button class="touch-btn" data-touch="left">◀</button>
+    <button class="touch-btn" data-touch="brake">▼</button>
+    <button class="touch-btn" data-touch="gas">▲</button>
+    <button class="touch-btn" data-touch="right">▶</button>
+    <button class="touch-btn" data-touch="drs" style="font-size:11px;color:#86efac;">DRS</button>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">TimeOfDay ADT</span>
+        <div class="pill-row" id="tod-pills">
+          <button class="pill active" data-tod="SunnyGP">SunnyGP</button>
+          <button class="pill" data-tod="SunsetGP">SunsetGP</button>
+          <button class="pill" data-tod="NightGP">NightGP</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">RaceMode ADT</span>
+        <div class="pill-row" id="mode-pills">
+          <button class="pill active" data-rmode="GrandPrix">GrandPrix</button>
+          <button class="pill" data-rmode="SafetyCar">SafetyCar</button>
+          <button class="pill" data-rmode="ChaosSprint">ChaosSprint</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Instanced Grid</span>
+        <div class="pill-row" id="grid-pills">
+          <button class="pill active" data-cars="20">20</button>
+          <button class="pill" data-cars="64">64</button>
+          <button class="pill" data-cars="256">256</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">Controls</span>
+        <div class="pill-row">
+          <button id="btn-drive" class="action-btn active" title="Toggle Autopilot vs Manual WASD Driving">Autopilot: ON</button>
+          <button id="btn-cam" class="action-btn" title="Switch Camera View (C)">Cam: Chase</button>
+          <button id="btn-reset" class="action-btn" title="Restart Starting Grid (R)">Reset</button>
+          <button id="btn-parity" class="action-btn">Verify CPU ≡ GPU</button>
+          <button id="btn-inspector" class="action-btn primary">Inspect PS ↔ WGSL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span id="parity-badge"></span>
+      <span style="font-size:11px;color:var(--muted);">WASD / Arrows to drive · Space DRS · C Camera</span>
+    </div>
+  </div>
+
+  <!-- Inspector Drawer -->
+  <div id="inspector" class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-tabs">
+        <button class="tab-btn active" data-tab="code">PureScript ↔ 5 WGSL Shaders</button>
+        <button class="tab-btn" data-tab="layout">Zero-Copy &amp; Erased Newtype Layout</button>
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;" id="wgsl-file-pills">
+        <button class="pill active" data-wgsl="sim">f1-sim.wgsl (@compute)</button>
+        <button class="pill" data-wgsl="cars">f1-cars.wgsl (instanced)</button>
+        <button class="pill" data-wgsl="track">f1-track.wgsl</button>
+        <button class="pill" data-wgsl="scenery">f1-scenery.wgsl</button>
+        <button class="pill" data-wgsl="sky">f1-sky.wgsl</button>
+        <button id="btn-close-inspector" class="action-btn">Close</button>
+      </div>
+    </div>
+    <div class="inspector-body">
+      <div id="tab-code" class="split-code">
+        <div class="code-pane">
+          <div class="code-pane-title"><span>src/Formula1.purs</span><span>Single Shared CPU + GPU Source</span></div>
+          <pre id="code-ps">Loading...</pre>
+        </div>
+        <div class="code-pane">
+          <div class="code-pane-title"><span id="wgsl-pane-name">dist/f1-sim.wgsl</span><span id="wgsl-pane-tag">Compiled by purwgsl</span></div>
+          <pre id="code-wgsl">Loading...</pre>
+        </div>
+      </div>
+      <div id="tab-layout" class="layout-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as F1PS from './dist/formula1.cpu.js';
+    import * as SimLayout from './dist/f1-sim.layout.js';
+    import * as CarsLayout from './dist/f1-cars.layout.js';
+    import * as TrackLayout from './dist/f1-track.layout.js';
+    import * as SceneryLayout from './dist/f1-scenery.layout.js';
+    import { buildF1CarMesh, buildTrackMesh, buildSceneryBoxMesh } from './dist/mesh.js';
+
+    const canvasGpu = document.getElementById('canvas-gpu');
+    const canvasCpu = document.getElementById('canvas-cpu');
+    const ctxCpu = canvasCpu.getContext('2d', { alpha: false });
+    const minimapCanvas = document.getElementById('minimap');
+    const minimapCtx = minimapCanvas.getContext('2d');
+    const statusBanner = document.getElementById('status-banner');
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const btnDrive = document.getElementById('btn-drive');
+    const btnCam = document.getElementById('btn-cam');
+    const statFps = document.getElementById('stat-fps');
+    const statStep = document.getElementById('stat-step');
+    const statCars = document.getElementById('stat-cars');
+    const parityBadge = document.getElementById('parity-badge');
+    const inspector = document.getElementById('inspector');
+
+    const SCENERY_INSTANCES = 80; // 16 3-part gantries (48) + 32 outside grandstands
+    const CAM_MODES = ['Chase', 'T-Cam', 'TV Heli'];
+    const TEAM_HEX = ['#ef4444', '#fb923c', '#94a3b8', '#3b82f6', '#10b981', '#ec4899', '#84cc16', '#f8fafc'];
+
+    // Build RPM shift LEDs
+    const rpmBarEl = document.getElementById('rpm-bar');
+    const rpmLeds = [];
+    for (let i = 0; i < 12; i++) {
+      const d = document.createElement('div');
+      d.className = 'rpm-led';
+      rpmBarEl.appendChild(d);
+      rpmLeds.push(d);
+    }
+
+    const keys = { up: false, down: false, left: false, right: false, drs: false };
+
+    const state = {
+      execMode: 'gpu',
+      tod: 'SunnyGP',
+      raceMode: 'GrandPrix',
+      numCars: 20,
+      autopilot: true,
+      camIdx: 0,
+      time: 0,
+      lapStartTime: 0,
+      lastLap: 0,
+      bestLapSec: null,
+      steerSmooth: 0,
+      hasWebGPU: false,
+      device: null,
+      context: null,
+      format: null,
+      simPipeline: null,
+      skyPipeline: null,
+      trackPipeline: null,
+      sceneryPipeline: null,
+      carsPipeline: null,
+      simParamsBuf: null,
+      renderParamsBuf: null,
+      racersA: null,
+      racersB: null,
+      readbackBuf: null,
+      readbackBusy: false,
+      pingPong: 0,
+      simBgAtoB: null,
+      simBgBtoA: null,
+      skyBg: null,
+      trackBg: null,
+      sceneryBg: null,
+      carsBgA: null,
+      carsBgB: null,
+      carVB: null,
+      carIB: null,
+      carIndexCount: 0,
+      trackVB: null,
+      trackIB: null,
+      trackIndexCount: 0,
+      sceneryVB: null,
+      sceneryIB: null,
+      sceneryIndexCount: 0,
+      depthTex: null,
+      depthW: 0,
+      depthH: 0,
+      racersCpu: [],
+      racersSnapshot: [],
+      playerShadow: null,
+      psSource: '',
+      wgslFiles: {},
+      activeWgsl: 'sim',
+    };
+
+    // Precompute circuit outline points in 2D for minimap
+    const mapPts = [];
+    let mapMinX = Infinity, mapMaxX = -Infinity, mapMinZ = Infinity, mapMaxZ = -Infinity;
+    for (let i = 0; i < 160; i++) {
+      const fr = F1PS.trackFrame(i / 160);
+      const x = fr.pos.value0, z = fr.pos.value2;
+      mapPts.push([x, z]);
+      if (x < mapMinX) mapMinX = x;
+      if (x > mapMaxX) mapMaxX = x;
+      if (z < mapMinZ) mapMinZ = z;
+      if (z > mapMaxZ) mapMaxZ = z;
+    }
+
+    function showError(msg) {
+      statusBanner.textContent = msg;
+      statusBanner.style.display = 'block';
+    }
+
+    // Column-major WebGPU [0, 1] matrix helpers
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+    function mat4Perspective(fovY, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovY * 0.5);
+      const nf = 1.0 / (near - far);
+      const m = new Float32Array(16);
+      m[0] = f / aspect; m[5] = f; m[10] = far * nf; m[11] = -1; m[14] = far * near * nf;
+      return m;
+    }
+    function mat4LookAt(eye, target, up) {
+      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+      const zl = Math.hypot(zx, zy, zz) || 1; zx /= zl; zy /= zl; zz /= zl;
+      let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+      const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
+      const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+      return new Float32Array([
+        xx, yx, zx, 0,
+        xy, yy, zy, 0,
+        xz, yz, zz, 0,
+        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+        1,
+      ]);
+    }
+    function mat4Invert(m) {
+      const out = new Float32Array(16);
+      const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
+      const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+      const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+      const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+      const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+      const det = 1.0 / ((b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06) || 1.0);
+      out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+      out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+      out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+      out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+      out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+      out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+      out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+      out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+      out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+      out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+      out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+      out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+      out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+      out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+      out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+      out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+      return out;
+    }
+
+    function buildTodADT(name) {
+      if (name === 'SunsetGP') return new F1PS.SunsetGP(1.0);
+      if (name === 'NightGP') return new F1PS.NightGP(1.0);
+      return new F1PS.SunnyGP(1.0);
+    }
+    function buildRaceModeADT(name) {
+      if (name === 'SafetyCar') return new F1PS.SafetyCar(1.0);
+      if (name === 'ChaosSprint') return new F1PS.ChaosSprint(1.0);
+      return new F1PS.GrandPrix(1.0);
+    }
+
+    function createStartingGrid(n) {
+      const arr = new Array(n);
+      const spacing = n <= 20 ? 0.0046 : Math.min(0.0042, 0.85 / n);
+      for (let i = 0; i < n; i++) {
+        // Player Car #0 starts in P6 of the front pack for immediate wheel-to-wheel overtakes!
+        const gridSlot = i === 0 ? 5 : (i <= 5 ? i - 1 : i);
+        const s = (0.985 - gridSlot * spacing + 2.0) % 1.0;
+        const rowSide = (gridSlot % 2 === 0 ? -1 : 1) * 3.4;
+        const jitter = n > 20 ? (((i * 7) % 5) - 2) * 1.15 : 0;
+        arr[i] = {
+          s,
+          lat: Math.max(-9.2, Math.min(9.2, rowSide + jitter)),
+          speed: 58.0 + (i % 4) * 1.8,
+          heading: 0.0,
+          steer: 0.0,
+          drs: 0.0,
+          team: i === 0 ? 0 : (1 + ((i - 1) % 7)),
+          lap: 0,
+        };
+      }
+      return arr;
+    }
+
+    function uploadRacersGrid(n) {
+      state.numCars = n;
+      statCars.textContent = `${n} cars`;
+      document.getElementById('tel-pos-of').textContent = `/ ${n}`;
+      const grid = createStartingGrid(n);
+      state.racersCpu = grid.map((r) => ({ ...r }));
+      state.racersSnapshot = grid.map((r) => ({ ...r }));
+      state.playerShadow = { ...grid[0] };
+      state.lapStartTime = state.time;
+      state.lastLap = 0;
+      state.bestLapSec = null;
+      document.getElementById('tel-best').textContent = '--';
+      state.pingPong = 0;
+      state.readbackBusy = false;
+
+      if (!state.device) return;
+      const stride = SimLayout.LAYOUT.Racer.stride;
+      const bytes = new ArrayBuffer(n * stride);
+      const view = new DataView(bytes);
+      for (let i = 0; i < n; i++) SimLayout.packRacer(grid[i], view, i * stride);
+
+      if (state.racersA) state.racersA.destroy();
+      if (state.racersB) state.racersB.destroy();
+      if (state.readbackBuf) state.readbackBuf.destroy();
+
+      state.racersA = state.device.createBuffer({
+        label: 'racers-A',
+        size: bytes.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      state.racersB = state.device.createBuffer({
+        label: 'racers-B',
+        size: bytes.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      state.readbackBuf = state.device.createBuffer({
+        label: 'racers-readback',
+        size: bytes.byteLength,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      state.device.queue.writeBuffer(state.racersA, 0, bytes);
+      state.device.queue.writeBuffer(state.racersB, 0, bytes);
+
+      state.simBgAtoB = state.device.createBindGroup({
+        layout: state.simPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.simParamsBuf } },
+          { binding: 1, resource: { buffer: state.racersA } },
+          { binding: 2, resource: { buffer: state.racersB } },
+        ],
+      });
+      state.simBgBtoA = state.device.createBindGroup({
+        layout: state.simPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.simParamsBuf } },
+          { binding: 1, resource: { buffer: state.racersB } },
+          { binding: 2, resource: { buffer: state.racersA } },
+        ],
+      });
+      // Zero-copy @compute -> @vertex bind groups reading racersA / racersB directly!
+      state.carsBgA = state.device.createBindGroup({
+        layout: state.carsPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.renderParamsBuf } },
+          { binding: 1, resource: { buffer: state.racersA } },
+        ],
+      });
+      state.carsBgB = state.device.createBindGroup({
+        layout: state.carsPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: state.renderParamsBuf } },
+          { binding: 1, resource: { buffer: state.racersB } },
+        ],
+      });
+    }
+
+    function ensureDepth(w, h) {
+      if (!state.device) return;
+      if (state.depthTex && state.depthW === w && state.depthH === h) return;
+      if (state.depthTex) state.depthTex.destroy();
+      state.depthTex = state.device.createTexture({
+        size: [w, h],
+        format: 'depth24plus',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      state.depthW = w;
+      state.depthH = h;
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasGpu.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvasGpu.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      canvasCpu.width = Math.max(1, Math.floor(window.innerWidth));
+      canvasCpu.height = Math.max(1, Math.floor(window.innerHeight));
+      ensureDepth(canvasGpu.width, canvasGpu.height);
+    }
+
+    function applyModeUI() {
+      const isGpu = state.execMode === 'gpu';
+      canvasGpu.style.display = state.hasWebGPU ? 'block' : 'none';
+      canvasCpu.style.display = state.hasWebGPU ? 'none' : 'block';
+      btnGpu.classList.toggle('active-gpu', isGpu);
+      btnCpu.classList.toggle('active-cpu', !isGpu);
+      statFps.className = isGpu ? 'stat-value gpu-color' : 'stat-value cpu-color';
+      document.getElementById('stat-step-label').textContent = isGpu ? 'GPU Submit' : 'CPU JS Sim';
+    }
+
+    function setAutopilot(on) {
+      state.autopilot = on;
+      btnDrive.textContent = on ? 'Autopilot: ON' : 'Driving: MANUAL';
+      btnDrive.classList.toggle('active', on);
+    }
+
+    // Compute camera matrices from player Racer state
+    function computeCamera(player, aspect) {
+      const fr = F1PS.trackFrame(player.s);
+      const cx = fr.pos.value0 + fr.right.value0 * player.lat;
+      const cy = fr.pos.value1 + fr.right.value1 * player.lat;
+      const cz = fr.pos.value2 + fr.right.value2 * player.lat;
+      const fx = fr.fwd.value0, fy = fr.fwd.value1, fz = fr.fwd.value2;
+      const ux = fr.up.value0, uy = fr.up.value1, uz = fr.up.value2;
+      const rx = fr.right.value0, ry = fr.right.value1, rz = fr.right.value2;
+
+      const camName = CAM_MODES[state.camIdx];
+      let eye, target, fov;
+      if (camName === 'T-Cam') {
+        // Authentic F1 overhead T-Cam onboard view!
+        eye = [cx - fx * 0.45 + ux * 1.48, cy - fy * 0.45 + uy * 1.48, cz - fz * 0.45 + uz * 1.48];
+        target = [cx + fx * 28.0 + ux * 0.9, cy + fy * 28.0 + uy * 0.9, cz + fz * 28.0 + uz * 0.9];
+        fov = 1.08 + (player.speed / 100.0) * 0.14;
+      } else if (camName === 'TV Heli') {
+        eye = [cx - fx * 22.0 + rx * 14.0 + ux * 15.0, cy - fy * 22.0 + ry * 14.0 + uy * 15.0, cz - fz * 22.0 + rz * 14.0 + uz * 15.0];
+        target = [cx + fx * 10.0, cy + fy * 10.0, cz + fz * 10.0];
+        fov = 0.85;
+      } else {
+        // Dynamic F1 Chase Cam (FOV widens slightly at 330+ km/h with DRS!)
+        const back = 8.4 + player.drs * 0.8;
+        eye = [cx - fx * back + ux * 2.95, cy - fy * back + uy * 2.95, cz - fz * back + uz * 2.95];
+        target = [cx + fx * 16.0 + ux * 1.05, cy + fy * 16.0 + uy * 1.05, cz + fz * 16.0 + uz * 1.05];
+        fov = 0.92 + (player.speed / 105.0) * 0.18;
+      }
+      const viewProj = mat4Mul(mat4Perspective(fov, aspect, 0.22, 620.0), mat4LookAt(eye, target, [0, 1, 0]));
+      return { eye, viewProj, invViewProj: mat4Invert(viewProj) };
+    }
+
+    function updateTelemetry(racers, player) {
+      const kmh = Math.round(player.speed * 3.6);
+      document.getElementById('tel-speed').textContent = kmh.toString();
+
+      // Gear 1..8 and RPM shift lights
+      const gear = Math.min(8, Math.max(1, Math.floor(kmh / 42) + 1));
+      document.getElementById('tel-gear').textContent = gear.toString();
+      const gearRatio = gear === 8 ? Math.min(1, (kmh - 294) / 62) : ((kmh % 42) / 42);
+      const litLeds = Math.round(gearRatio * 12);
+      for (let i = 0; i < 12; i++) {
+        rpmLeds[i].className = 'rpm-led' + (i < litLeds ? (i < 5 ? ' g' : i < 9 ? ' r' : ' p') : '');
+      }
+      document.getElementById('tel-drs').classList.toggle('active', player.drs > 0.5);
+
+      // Rank P1..PN by (lap + s)
+      const myProg = player.lap + player.s;
+      let rank = 1;
+      for (let i = 1; i < racers.length; i++) {
+        if (racers[i].lap + racers[i].s > myProg) rank++;
+      }
+      document.getElementById('tel-pos').textContent = `P${rank}`;
+
+      // Lap timing
+      if (player.lap > state.lastLap) {
+        const lapDur = state.time - state.lapStartTime;
+        if (state.lastLap >= 0 && lapDur > 6.0) {
+          if (state.bestLapSec === null || lapDur < state.bestLapSec) {
+            state.bestLapSec = lapDur;
+            document.getElementById('tel-best').textContent = lapDur.toFixed(1) + 's';
+          }
+        }
+        state.lastLap = player.lap;
+        state.lapStartTime = state.time;
+      }
+      document.getElementById('tel-lap').textContent = (player.lap + 1).toString();
+      document.getElementById('tel-time').textContent = (state.time - state.lapStartTime).toFixed(1) + 's';
+
+      // Draw live circuit minimap
+      const mw = minimapCanvas.width, mh = minimapCanvas.height;
+      minimapCtx.clearRect(0, 0, mw, mh);
+      const pad = 12;
+      const sx = (mw - pad * 2) / Math.max(1, mapMaxX - mapMinX);
+      const sz = (mh - pad * 2) / Math.max(1, mapMaxZ - mapMinZ);
+      const sc = Math.min(sx, sz);
+      const ox = (mw - (mapMaxX - mapMinX) * sc) * 0.5 - mapMinX * sc;
+      const oz = (mh - (mapMaxZ - mapMinZ) * sc) * 0.5 - mapMinZ * sc;
+
+      minimapCtx.strokeStyle = 'rgba(148, 178, 235, 0.35)';
+      minimapCtx.lineWidth = 4.5;
+      minimapCtx.beginPath();
+      for (let i = 0; i < mapPts.length; i++) {
+        const px = mapPts[i][0] * sc + ox;
+        const py = mapPts[i][1] * sc + oz;
+        if (i === 0) minimapCtx.moveTo(px, py);
+        else minimapCtx.lineTo(px, py);
+      }
+      minimapCtx.closePath();
+      minimapCtx.stroke();
+
+      // Start/finish tick
+      const sf = mapPts[0];
+      minimapCtx.fillStyle = '#ffffff';
+      minimapCtx.fillRect(sf[0] * sc + ox - 3, sf[1] * sc + oz - 3, 6, 6);
+
+      // AI dots + bright scarlet Player dot
+      for (let i = racers.length - 1; i >= 0; i--) {
+        const r = racers[i];
+        const fr = F1PS.trackFrame(r.s);
+        const x = (fr.pos.value0 + fr.right.value0 * r.lat) * sc + ox;
+        const y = (fr.pos.value2 + fr.right.value2 * r.lat) * sc + oz;
+        minimapCtx.fillStyle = i === 0 ? '#ff2a2a' : TEAM_HEX[r.team % 8];
+        minimapCtx.beginPath();
+        minimapCtx.arc(x, y, i === 0 ? 4.2 : 2.1, 0, Math.PI * 2);
+        minimapCtx.fill();
+        if (i === 0) {
+          minimapCtx.strokeStyle = '#ffffff';
+          minimapCtx.lineWidth = 1.4;
+          minimapCtx.stroke();
+        }
+      }
+    }
+
+    // Fallback top-down Canvas 2D renderer if WebGPU is not available
+    function renderCanvas2DFallback(racers) {
+      const w = canvasCpu.width, h = canvasCpu.height;
+      ctxCpu.fillStyle = '#07111e';
+      ctxCpu.fillRect(0, 0, w, h);
+      const pad = 70;
+      const sc = Math.min((w - pad * 2) / (mapMaxX - mapMinX), (h - pad * 2) / (mapMaxZ - mapMinZ));
+      const ox = (w - (mapMaxX - mapMinX) * sc) * 0.5 - mapMinX * sc;
+      const oz = (h - (mapMaxZ - mapMinZ) * sc) * 0.5 - mapMinZ * sc;
+
+      ctxCpu.strokeStyle = '#334155';
+      ctxCpu.lineWidth = Math.max(12, 24 * sc);
+      ctxCpu.beginPath();
+      mapPts.forEach(([x, z], i) => {
+        if (i === 0) ctxCpu.moveTo(x * sc + ox, z * sc + oz);
+        else ctxCpu.lineTo(x * sc + ox, z * sc + oz);
+      });
+      ctxCpu.closePath();
+      ctxCpu.stroke();
+
+      for (let i = racers.length - 1; i >= 0; i--) {
+        const r = racers[i];
+        const fr = F1PS.trackFrame(r.s);
+        const x = (fr.pos.value0 + fr.right.value0 * r.lat) * sc + ox;
+        const y = (fr.pos.value2 + fr.right.value2 * r.lat) * sc + oz;
+        ctxCpu.fillStyle = TEAM_HEX[r.team % 8];
+        ctxCpu.beginPath();
+        ctxCpu.arc(x, y, i === 0 ? 7 : 4, 0, Math.PI * 2);
+        ctxCpu.fill();
+      }
+    }
+
+    // Live CPU ≡ GPU @compute stepRacer parity verifier across all 3 RaceMode ADTs!
+    async function verifyCpuGpuParity() {
+      if (!state.hasWebGPU || !state.device) {
+        parityBadge.className = 'fail';
+        parityBadge.textContent = 'WebGPU unavailable for parity test';
+        return;
+      }
+      const device = state.device;
+      const N = 20;
+      const steps = 6;
+      const stride = SimLayout.LAYOUT.Racer.stride;
+      const initGrid = createStartingGrid(N);
+      const initBytes = new ArrayBuffer(N * stride);
+      const initView = new DataView(initBytes);
+      initGrid.forEach((r, i) => SimLayout.packRacer(r, initView, i * stride));
+
+      const bufA = device.createBuffer({ size: N * stride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      const bufB = device.createBuffer({ size: N * stride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      const pBuf = device.createBuffer({ size: SimLayout.LAYOUT.SimParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const rb = device.createBuffer({ size: N * stride, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const bgAB = device.createBindGroup({
+        layout: state.simPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: pBuf } },
+          { binding: 1, resource: { buffer: bufA } },
+          { binding: 2, resource: { buffer: bufB } },
+        ],
+      });
+      const bgBA = device.createBindGroup({
+        layout: state.simPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: pBuf } },
+          { binding: 1, resource: { buffer: bufB } },
+          { binding: 2, resource: { buffer: bufA } },
+        ],
+      });
+
+      const modes = ['GrandPrix', 'SafetyCar', 'ChaosSprint'];
+      let maxDiff = 0;
+
+      for (const mName of modes) {
+        const sp = {
+          mode: buildRaceModeADT(mName),
+          dt: 0.016,
+          time: 2.5,
+          throttle: 1.0,
+          brake: 0.0,
+          steerInput: 0.25,
+          drsInput: 1.0,
+          autopilot: 0.0,
+        };
+        const pBytes = new ArrayBuffer(SimLayout.LAYOUT.SimParams.stride);
+        SimLayout.packSimParams(sp, new DataView(pBytes), 0);
+        device.queue.writeBuffer(pBuf, 0, pBytes);
+        device.queue.writeBuffer(bufA, 0, initBytes);
+
+        const enc = device.createCommandEncoder();
+        for (let s = 0; s < steps; s++) {
+          const pass = enc.beginComputePass();
+          pass.setPipeline(state.simPipeline);
+          pass.setBindGroup(0, s % 2 === 0 ? bgAB : bgBA);
+          pass.dispatchWorkgroups(Math.ceil(N / 64));
+          pass.end();
+        }
+        enc.copyBufferToBuffer(steps % 2 === 1 ? bufB : bufA, 0, rb, 0, N * stride);
+        device.queue.submit([enc.finish()]);
+
+        await rb.mapAsync(GPUMapMode.READ);
+        const gpuView = new DataView(rb.getMappedRange());
+
+        let cpuCur = initGrid.map((_, i) => SimLayout.unpackRacer(initView, i * stride));
+        const stepP = F1PS.stepRacer(sp);
+        for (let s = 0; s < steps; s++) {
+          const f = stepP(cpuCur);
+          cpuCur = cpuCur.map((_, i) => f(i));
+        }
+
+        for (let i = 0; i < N; i++) {
+          const g = SimLayout.unpackRacer(gpuView, i * stride);
+          const c = cpuCur[i];
+          maxDiff = Math.max(maxDiff, Math.abs(c.s - g.s), Math.abs(c.lat - g.lat), Math.abs(c.speed - g.speed), Math.abs(c.drs - g.drs));
+        }
+        rb.unmap();
+      }
+
+      bufA.destroy(); bufB.destroy(); pBuf.destroy(); rb.destroy();
+      const ok = maxDiff < 5e-4;
+      parityBadge.className = ok ? 'pass' : 'fail';
+      parityBadge.textContent = ok
+        ? `PASS: 3 RaceMode ADTs · @compute stepRacer CPU ≡ GPU (max Δ = ${maxDiff.toExponential(2)})`
+        : `DIFF: max Δ = ${maxDiff.toExponential(2)}`;
+    }
+
+    function populateLayoutInspector() {
+      const container = document.getElementById('tab-layout');
+      container.innerHTML = '';
+
+      const metaCard = document.createElement('div');
+      metaCard.className = 'layout-card';
+      metaCard.innerHTML = `
+        <h3>Zero-Copy @compute → Instanced @vertex</h3>
+        <div class="layout-meta">f1-sim.wgsl writes array&lt;Racer&gt; (32B) → f1-cars.wgsl binds directly at @binding(${CarsLayout.SHADER.instanceBinding})</div>
+        <table class="layout-tbl">
+          <thead><tr><th>Shader</th><th>Stage / Mode</th><th>Instanced</th><th>Binding</th></tr></thead>
+          <tbody>
+            <tr><td>f1-sim.wgsl</td><td>${SimLayout.SHADER.mode}</td><td>No</td><td>buf_in/buf_out: Racer (32B)</td></tr>
+            <tr><td>f1-cars.wgsl</td><td>${CarsLayout.SHADER.stage}</td><td>${CarsLayout.SHADER.instanced} (${CarsLayout.SHADER.instanceStruct})</td><td>@binding(${CarsLayout.SHADER.instanceBinding}) buf_instances</td></tr>
+            <tr><td>f1-scenery.wgsl</td><td>${SceneryLayout.SHADER.stage}</td><td>${SceneryLayout.SHADER.instanced} (procedural iid)</td><td>@builtin(instance_index)</td></tr>
+            <tr><td>f1-track.wgsl</td><td>${TrackLayout.SHADER.stage}</td><td>false</td><td>u_params: RenderParams</td></tr>
+          </tbody>
+        </table>
+      `;
+      container.appendChild(metaCard);
+
+      const cards = [
+        ['struct Racer (4 Newtypes Erased!)', SimLayout.LAYOUT.Racer],
+        ['struct SimParams', SimLayout.LAYOUT.SimParams],
+        ['struct RenderParams', CarsLayout.LAYOUT.RenderParams],
+        ['CarVertex (VERTEX_LAYOUT)', { size: CarsLayout.VERTEX_LAYOUT.arrayStride, align: 4, stride: CarsLayout.VERTEX_LAYOUT.arrayStride, addressSpace: 'vertex', fields: CarsLayout.VERTEX_LAYOUT.attributes.map((a) => ({ name: a.name, type: a.format, offset: a.offset, size: '-' })) }],
+      ];
+      for (const [title, info] of cards) {
+        const card = document.createElement('div');
+        card.className = 'layout-card';
+        card.innerHTML = `
+          <h3>${title}</h3>
+          <div class="layout-meta">size: ${info.size}B · align: ${info.align}B · stride: ${info.stride}B · space: ${info.addressSpace}</div>
+          <table class="layout-tbl">
+            <thead><tr><th>Field</th><th>WGSL Type</th><th>Offset</th><th>Size</th></tr></thead>
+            <tbody>
+              ${info.fields.map((f) => `<tr><td>${f.name}</td><td>${f.type}</td><td>+${f.offset}</td><td>${f.size === '-' ? '-' : f.size + 'B'}</td></tr>`).join('')}
+            </tbody>
+          </table>
+        `;
+        container.appendChild(card);
+      }
+    }
+
+    function updateWgslPane() {
+      const names = {
+        sim: ['dist/f1-sim.wgsl', 'Compiled by purwgsl --kernel stepRacer'],
+        cars: ['dist/f1-cars.wgsl', 'Compiled by purwgsl --vertex vsCar --fragment fsCar'],
+        track: ['dist/f1-track.wgsl', 'Compiled by purwgsl --vertex vsTrack --fragment fsTrack'],
+        scenery: ['dist/f1-scenery.wgsl', 'Compiled by purwgsl --vertex vsScenery --fragment fsScenery'],
+        sky: ['dist/f1-sky.wgsl', 'Compiled by purwgsl --fragment shadeSky'],
+      };
+      const [file, tag] = names[state.activeWgsl];
+      document.getElementById('wgsl-pane-name').textContent = file;
+      document.getElementById('wgsl-pane-tag').textContent = tag;
+      document.getElementById('code-wgsl').textContent = state.wgslFiles[state.activeWgsl] || '';
+      document.querySelectorAll('#wgsl-file-pills .pill').forEach((p) => {
+        p.classList.toggle('active', p.dataset.wgsl === state.activeWgsl);
+      });
+    }
+
+    async function initWebGPU() {
+      if (!navigator.gpu) {
+        showError('WebGPU is not enabled in this browser. Running PureScript CPU 2D fallback.');
+        state.execMode = 'cpu';
+        applyModeUI();
+        return;
+      }
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) {
+        showError('No WebGPU adapter found. Running PureScript CPU 2D fallback.');
+        state.execMode = 'cpu';
+        applyModeUI();
+        return;
+      }
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      const simMod = device.createShaderModule({ label: 'f1-sim.wgsl', code: state.wgslFiles.sim });
+      const carsMod = device.createShaderModule({ label: 'f1-cars.wgsl', code: state.wgslFiles.cars });
+      const trackMod = device.createShaderModule({ label: 'f1-track.wgsl', code: state.wgslFiles.track });
+      const sceneryMod = device.createShaderModule({ label: 'f1-scenery.wgsl', code: state.wgslFiles.scenery });
+      const skyMod = device.createShaderModule({ label: 'f1-sky.wgsl', code: state.wgslFiles.sky });
+
+      const simPipeline = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: simMod, entryPoint: 'main' },
+      });
+      const skyPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: 'vs_main' },
+        fragment: { module: skyMod, entryPoint: 'fs_main', targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
+      });
+      const trackPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: trackMod,
+          entryPoint: 'vs_main',
+          buffers: [{ arrayStride: TrackLayout.VERTEX_LAYOUT.arrayStride, attributes: TrackLayout.VERTEX_LAYOUT.attributes }],
+        },
+        fragment: { module: trackMod, entryPoint: 'fs_main', targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+      const sceneryPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: sceneryMod,
+          entryPoint: 'vs_main',
+          buffers: [{ arrayStride: SceneryLayout.VERTEX_LAYOUT.arrayStride, attributes: SceneryLayout.VERTEX_LAYOUT.attributes }],
+        },
+        fragment: { module: sceneryMod, entryPoint: 'fs_main', targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+      const carsPipeline = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: carsMod,
+          entryPoint: 'vs_main',
+          buffers: [{ arrayStride: CarsLayout.VERTEX_LAYOUT.arrayStride, attributes: CarsLayout.VERTEX_LAYOUT.attributes }],
+        },
+        fragment: { module: carsMod, entryPoint: 'fs_main', targets: [{ format }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+      });
+
+      const simParamsBuf = device.createBuffer({ size: SimLayout.LAYOUT.SimParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const renderParamsBuf = device.createBuffer({ size: CarsLayout.LAYOUT.RenderParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+      // Upload static car, track, and scenery meshes using TAST-derived packVertexInput!
+      const uploadMesh = (mesh, layout) => {
+        const stride = layout.VERTEX_LAYOUT.arrayStride;
+        const vb = new ArrayBuffer(mesh.verts.length * stride);
+        const vv = new DataView(vb);
+        mesh.verts.forEach((v, i) => layout.packVertexInput(v, vv, i * stride));
+        const vGpu = device.createBuffer({ size: vb.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(vGpu, 0, vb);
+        const iGpu = device.createBuffer({ size: mesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(iGpu, 0, mesh.indices);
+        return { vGpu, iGpu, indexCount: mesh.indices.length };
+      };
+
+      const carG = uploadMesh(buildF1CarMesh(), CarsLayout);
+      const trackG = uploadMesh(buildTrackMesh(420), TrackLayout);
+      const sceneryG = uploadMesh(buildSceneryBoxMesh(), SceneryLayout);
+
+      state.hasWebGPU = true;
+      state.device = device;
+      state.context = context;
+      state.format = format;
+      state.simPipeline = simPipeline;
+      state.skyPipeline = skyPipeline;
+      state.trackPipeline = trackPipeline;
+      state.sceneryPipeline = sceneryPipeline;
+      state.carsPipeline = carsPipeline;
+      state.simParamsBuf = simParamsBuf;
+      state.renderParamsBuf = renderParamsBuf;
+      state.skyBg = device.createBindGroup({ layout: skyPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
+      state.trackBg = device.createBindGroup({ layout: trackPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
+      state.sceneryBg = device.createBindGroup({ layout: sceneryPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: renderParamsBuf } }] });
+      state.carVB = carG.vGpu; state.carIB = carG.iGpu; state.carIndexCount = carG.indexCount;
+      state.trackVB = trackG.vGpu; state.trackIB = trackG.iGpu; state.trackIndexCount = trackG.indexCount;
+      state.sceneryVB = sceneryG.vGpu; state.sceneryIB = sceneryG.iGpu; state.sceneryIndexCount = sceneryG.indexCount;
+
+      uploadRacersGrid(state.numCars);
+      ensureDepth(canvasGpu.width, canvasGpu.height);
+      applyModeUI();
+    }
+
+    // Keyboard & Touch input wiring
+    function handleKey(e, down) {
+      const k = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+      if (k === 'KeyW' || k === 'ArrowUp') keys.up = down;
+      if (k === 'KeyS' || k === 'ArrowDown') keys.down = down;
+      if (k === 'KeyA' || k === 'ArrowLeft') keys.left = down;
+      if (k === 'KeyD' || k === 'ArrowRight') keys.right = down;
+      if (k === 'Space' || k === 'ShiftLeft' || k === 'ShiftRight') keys.drs = down;
+      if (down && (k === 'KeyW' || k === 'KeyS' || k === 'KeyA' || k === 'KeyD' || k.startsWith('Arrow') || k === 'Space')) {
+        if (state.autopilot) setAutopilot(false);
+      }
+      if (down && k === 'KeyC') {
+        state.camIdx = (state.camIdx + 1) % CAM_MODES.length;
+        btnCam.textContent = 'Cam: ' + CAM_MODES[state.camIdx];
+      }
+      if (down && k === 'KeyR') {
+        uploadRacersGrid(state.numCars);
+      }
+    }
+    window.addEventListener('keydown', (e) => handleKey(e, true));
+    window.addEventListener('keyup', (e) => handleKey(e, false));
+
+    document.querySelectorAll('.touch-btn').forEach((btn) => {
+      const act = btn.dataset.touch;
+      const set = (on) => {
+        if (on && state.autopilot) setAutopilot(false);
+        if (act === 'gas') keys.up = on;
+        if (act === 'brake') keys.down = on;
+        if (act === 'left') keys.left = on;
+        if (act === 'right') keys.right = on;
+        if (act === 'drs') keys.drs = on;
+      };
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); });
+      btn.addEventListener('pointerup', () => set(false));
+      btn.addEventListener('pointerleave', () => set(false));
+      btn.addEventListener('pointercancel', () => set(false));
+    });
+
+    // HUD buttons
+    btnGpu.addEventListener('click', () => {
+      if (!state.hasWebGPU) { showError('WebGPU unavailable in this browser.'); return; }
+      state.execMode = 'gpu';
+      // Sync latest CPU grid back to GPU so switch is seamless
+      const stride = SimLayout.LAYOUT.Racer.stride;
+      const bytes = new ArrayBuffer(state.numCars * stride);
+      const view = new DataView(bytes);
+      state.racersCpu.forEach((r, i) => SimLayout.packRacer(r, view, i * stride));
+      state.device.queue.writeBuffer(state.racersA, 0, bytes);
+      state.device.queue.writeBuffer(state.racersB, 0, bytes);
+      state.pingPong = 0;
+      applyModeUI();
+    });
+    btnCpu.addEventListener('click', () => {
+      state.execMode = 'cpu';
+      state.racersCpu = state.racersSnapshot.map((r) => ({ ...r }));
+      applyModeUI();
+    });
+    btnDrive.addEventListener('click', () => setAutopilot(!state.autopilot));
+    btnCam.addEventListener('click', () => {
+      state.camIdx = (state.camIdx + 1) % CAM_MODES.length;
+      btnCam.textContent = 'Cam: ' + CAM_MODES[state.camIdx];
+    });
+    document.getElementById('btn-reset').addEventListener('click', () => uploadRacersGrid(state.numCars));
+    document.getElementById('btn-parity').addEventListener('click', () => verifyCpuGpuParity());
+    document.getElementById('btn-inspector').addEventListener('click', () => inspector.classList.toggle('open'));
+    document.getElementById('btn-close-inspector').addEventListener('click', () => inspector.classList.remove('open'));
+
+    document.getElementById('tod-pills').addEventListener('click', (e) => {
+      const b = e.target.closest('.pill'); if (!b) return;
+      state.tod = b.dataset.tod;
+      document.querySelectorAll('#tod-pills .pill').forEach((p) => p.classList.toggle('active', p === b));
+    });
+    document.getElementById('mode-pills').addEventListener('click', (e) => {
+      const b = e.target.closest('.pill'); if (!b) return;
+      state.raceMode = b.dataset.rmode;
+      document.querySelectorAll('#mode-pills .pill').forEach((p) => p.classList.toggle('active', p === b));
+    });
+    document.getElementById('grid-pills').addEventListener('click', (e) => {
+      const b = e.target.closest('.pill'); if (!b) return;
+      uploadRacersGrid(Number(b.dataset.cars));
+      document.querySelectorAll('#grid-pills .pill').forEach((p) => p.classList.toggle('active', p === b));
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.getElementById('tab-code').style.display = tab === 'code' ? 'grid' : 'none';
+        document.getElementById('tab-layout').style.display = tab === 'layout' ? 'grid' : 'none';
+      });
+    });
+    document.getElementById('wgsl-file-pills').addEventListener('click', (e) => {
+      const b = e.target.closest('.pill'); if (!b) return;
+      state.activeWgsl = b.dataset.wgsl;
+      updateWgslPane();
+    });
+
+    window.addEventListener('resize', resize);
+
+    // Main 60/120fps Race Loop
+    let lastTs = performance.now();
+    let fpsEma = 60;
+    let stepEma = 0.5;
+    let lastHud = 0;
+    const simParamsBytes = new ArrayBuffer(SimLayout.LAYOUT.SimParams.stride);
+    const simParamsView = new DataView(simParamsBytes);
+    const renderParamsBytes = new ArrayBuffer(CarsLayout.LAYOUT.RenderParams.stride);
+    const renderParamsView = new DataView(renderParamsBytes);
+
+    function frame(now) {
+      const dt = Math.min(0.033, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+      state.time += dt;
+
+      // Smooth steering ramp for responsive arcade-sim handling
+      const targetSteer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      state.steerSmooth += (targetSteer - state.steerSmooth) * Math.min(1, dt * 11.0);
+
+      const simParams = {
+        mode: buildRaceModeADT(state.raceMode),
+        dt,
+        time: state.time,
+        throttle: keys.up ? 1.0 : 0.0,
+        brake: keys.down ? 1.0 : 0.0,
+        steerInput: state.steerSmooth,
+        drsInput: keys.drs ? 1.0 : 0.0,
+        autopilot: state.autopilot ? 1.0 : 0.0,
+      };
+
+      const t0 = performance.now();
+      let activePlayer = state.playerShadow;
+
+      if (state.hasWebGPU) {
+        const device = state.device;
+        const isGpuSim = state.execMode === 'gpu';
+        let carsBindGroup;
+
+        if (isGpuSim) {
+          SimLayout.packSimParams(simParams, simParamsView, 0);
+          device.queue.writeBuffer(state.simParamsBuf, 0, simParamsBytes);
+
+          // Advance zero-latency local shadow of Car #0 for jitter-free chase camera
+          state.racersSnapshot[0] = state.playerShadow;
+          state.playerShadow = F1PS.stepRacer(simParams)(state.racersSnapshot)(0);
+          activePlayer = state.playerShadow;
+
+          const outBuf = state.pingPong === 0 ? state.racersB : state.racersA;
+          carsBindGroup = state.pingPong === 0 ? state.carsBgB : state.carsBgA;
+
+          const cam = computeCamera(activePlayer, canvasGpu.width / Math.max(1, canvasGpu.height));
+          CarsLayout.packRenderParams(
+            {
+              viewProj: cam.viewProj,
+              invViewProj: cam.invViewProj,
+              cameraPos: cam.eye,
+              timeOfDay: buildTodADT(state.tod),
+              time: state.time,
+              playerSpeed: activePlayer.speed,
+            },
+            renderParamsView,
+            0,
+          );
+          device.queue.writeBuffer(state.renderParamsBuf, 0, renderParamsBytes);
+          ensureDepth(canvasGpu.width, canvasGpu.height);
+
+          const enc = device.createCommandEncoder();
+          // Pass 0: @compute F1 simulation (writes outBuf directly for @vertex!)
+          {
+            const cpass = enc.beginComputePass();
+            cpass.setPipeline(state.simPipeline);
+            cpass.setBindGroup(0, state.pingPong === 0 ? state.simBgAtoB : state.simBgBtoA);
+            cpass.dispatchWorkgroups(Math.ceil(state.numCars / 64));
+            cpass.end();
+          }
+          // Non-blocking async telemetry snapshot for minimap & P-rank (zero frame stall!)
+          let kickReadback = false;
+          if (!state.readbackBusy) {
+            enc.copyBufferToBuffer(outBuf, 0, state.readbackBuf, 0, state.numCars * SimLayout.LAYOUT.Racer.stride);
+            state.readbackBusy = true;
+            kickReadback = true;
+          }
+          // Pass 1..4: Sky + 3D Circuit + 80 Instanced Scenery + N Zero-Copy Instanced F1 Cars
+          {
+            const rpass = enc.beginRenderPass({
+              colorAttachments: [{
+                view: state.context.getCurrentTexture().createView(),
+                clearValue: { r: 0.04, g: 0.08, b: 0.16, a: 1 },
+                loadOp: 'clear',
+                storeOp: 'store',
+              }],
+              depthStencilAttachment: {
+                view: state.depthTex.createView(),
+                depthClearValue: 1.0,
+                depthLoadOp: 'clear',
+                depthStoreOp: 'store',
+              },
+            });
+            rpass.setPipeline(state.skyPipeline);
+            rpass.setBindGroup(0, state.skyBg);
+            rpass.draw(3);
+
+            rpass.setPipeline(state.trackPipeline);
+            rpass.setBindGroup(0, state.trackBg);
+            rpass.setVertexBuffer(0, state.trackVB);
+            rpass.setIndexBuffer(state.trackIB, 'uint32');
+            rpass.drawIndexed(state.trackIndexCount);
+
+            rpass.setPipeline(state.sceneryPipeline);
+            rpass.setBindGroup(0, state.sceneryBg);
+            rpass.setVertexBuffer(0, state.sceneryVB);
+            rpass.setIndexBuffer(state.sceneryIB, 'uint32');
+            rpass.drawIndexed(state.sceneryIndexCount, SCENERY_INSTANCES);
+
+            rpass.setPipeline(state.carsPipeline);
+            rpass.setBindGroup(0, carsBindGroup);
+            rpass.setVertexBuffer(0, state.carVB);
+            rpass.setIndexBuffer(state.carIB, 'uint32');
+            rpass.drawIndexed(state.carIndexCount, state.numCars);
+            rpass.end();
+          }
+          device.queue.submit([enc.finish()]);
+          state.pingPong ^= 1;
+
+          if (kickReadback) {
+            const stride = SimLayout.LAYOUT.Racer.stride;
+            const nSnap = state.numCars;
+            const rb = state.readbackBuf;
+            rb.mapAsync(GPUMapMode.READ).then(() => {
+              if (rb === state.readbackBuf && nSnap === state.numCars) {
+                const view = new DataView(rb.getMappedRange());
+                const snap = new Array(nSnap);
+                for (let i = 0; i < nSnap; i++) snap[i] = SimLayout.unpackRacer(view, i * stride);
+                state.racersSnapshot = snap;
+                state.playerShadow = { ...snap[0] };
+                rb.unmap();
+                state.readbackBusy = false;
+              }
+            }).catch(() => {
+              if (rb === state.readbackBuf) state.readbackBusy = false;
+            });
+          }
+        } else {
+          // CPU PureScript JS simulation mode (uploads Racer buffer to GPU instanced renderer)
+          const stepF = F1PS.stepRacer(simParams)(state.racersCpu);
+          const next = new Array(state.numCars);
+          for (let i = 0; i < state.numCars; i++) next[i] = stepF(i);
+          state.racersCpu = next;
+          state.racersSnapshot = next;
+          state.playerShadow = next[0];
+          activePlayer = next[0];
+
+          const stride = SimLayout.LAYOUT.Racer.stride;
+          const uploadBytes = new ArrayBuffer(state.numCars * stride);
+          const uploadView = new DataView(uploadBytes);
+          for (let i = 0; i < state.numCars; i++) SimLayout.packRacer(next[i], uploadView, i * stride);
+          device.queue.writeBuffer(state.racersA, 0, uploadBytes);
+
+          const cam = computeCamera(activePlayer, canvasGpu.width / Math.max(1, canvasGpu.height));
+          CarsLayout.packRenderParams(
+            {
+              viewProj: cam.viewProj,
+              invViewProj: cam.invViewProj,
+              cameraPos: cam.eye,
+              timeOfDay: buildTodADT(state.tod),
+              time: state.time,
+              playerSpeed: activePlayer.speed,
+            },
+            renderParamsView,
+            0,
+          );
+          device.queue.writeBuffer(state.renderParamsBuf, 0, renderParamsBytes);
+          ensureDepth(canvasGpu.width, canvasGpu.height);
+
+          const enc = device.createCommandEncoder();
+          const rpass = enc.beginRenderPass({
+            colorAttachments: [{
+              view: state.context.getCurrentTexture().createView(),
+              clearValue: { r: 0.04, g: 0.08, b: 0.16, a: 1 },
+              loadOp: 'clear',
+              storeOp: 'store',
+            }],
+            depthStencilAttachment: {
+              view: state.depthTex.createView(),
+              depthClearValue: 1.0,
+              depthLoadOp: 'clear',
+              depthStoreOp: 'store',
+            },
+          });
+          rpass.setPipeline(state.skyPipeline); rpass.setBindGroup(0, state.skyBg); rpass.draw(3);
+          rpass.setPipeline(state.trackPipeline); rpass.setBindGroup(0, state.trackBg);
+          rpass.setVertexBuffer(0, state.trackVB); rpass.setIndexBuffer(state.trackIB, 'uint32'); rpass.drawIndexed(state.trackIndexCount);
+          rpass.setPipeline(state.sceneryPipeline); rpass.setBindGroup(0, state.sceneryBg);
+          rpass.setVertexBuffer(0, state.sceneryVB); rpass.setIndexBuffer(state.sceneryIB, 'uint32'); rpass.drawIndexed(state.sceneryIndexCount, SCENERY_INSTANCES);
+          rpass.setPipeline(state.carsPipeline); rpass.setBindGroup(0, state.carsBgA);
+          rpass.setVertexBuffer(0, state.carVB); rpass.setIndexBuffer(state.carIB, 'uint32'); rpass.drawIndexed(state.carIndexCount, state.numCars);
+          rpass.end();
+          device.queue.submit([enc.finish()]);
+        }
+      } else {
+        const stepF = F1PS.stepRacer(simParams)(state.racersCpu);
+        const next = new Array(state.numCars);
+        for (let i = 0; i < state.numCars; i++) next[i] = stepF(i);
+        state.racersCpu = next;
+        state.racersSnapshot = next;
+        activePlayer = next[0];
+        renderCanvas2DFallback(next);
+      }
+
+      const stepMs = performance.now() - t0;
+      const instFps = dt > 0 ? 1 / dt : 60;
+      fpsEma = fpsEma * 0.9 + instFps * 0.1;
+      stepEma = stepEma * 0.85 + stepMs * 0.15;
+
+      if (now - lastHud > 80) {
+        lastHud = now;
+        statFps.textContent = Math.round(fpsEma).toString();
+        statStep.textContent = stepEma.toFixed(2) + ' ms';
+        updateTelemetry(state.racersSnapshot, activePlayer);
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    async function boot() {
+      resize();
+      const [psTxt, simTxt, carsTxt, trackTxt, sceneryTxt, skyTxt] = await Promise.all([
+        fetch('./dist/Formula1.purs').then((r) => r.text()),
+        fetch('./dist/f1-sim.wgsl').then((r) => r.text()),
+        fetch('./dist/f1-cars.wgsl').then((r) => r.text()),
+        fetch('./dist/f1-track.wgsl').then((r) => r.text()),
+        fetch('./dist/f1-scenery.wgsl').then((r) => r.text()),
+        fetch('./dist/f1-sky.wgsl').then((r) => r.text()),
+      ]);
+      state.psSource = psTxt;
+      state.wgslFiles = { sim: simTxt, cars: carsTxt, track: trackTxt, scenery: sceneryTxt, sky: skyTxt };
+      document.getElementById('code-ps').textContent = psTxt;
+      updateWgslPane();
+      populateLayoutInspector();
+      uploadRacersGrid(state.numCars);
+
+      await initWebGPU();
+      requestAnimationFrame(frame);
+    }
+
+    boot().catch((err) => {
+      console.error(err);
+      showError('Failed to start 3D Formula 1 demo: ' + err.message);
+    });
+  </script>
+</body>
+</html>

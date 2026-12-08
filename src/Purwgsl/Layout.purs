@@ -83,6 +83,9 @@ data ShaderMeta
       , fragmentEntryPoint :: String
       , vertexStride :: Int
       , vertexAttrs :: Array VertexAttrMeta
+      , instanced :: Boolean
+      , instanceStruct :: Maybe String
+      , instanceBinding :: Maybe Int
       }
 
 roundUp :: Int -> Int -> Int
@@ -324,7 +327,12 @@ emitLayoutJs moduleName mbMeta bundle reg =
           , "  fragmentEntryPoint: \"" <> g.fragmentEntryPoint <> "\","
           , "  paramsStruct: " <> maybeJsonStr g.paramsStruct <> ","
           , "  vertexStruct: \"" <> g.vertexStruct <> "\","
-          , "  varyingsStruct: \"" <> g.varyingsStruct <> "\""
+          , "  varyingsStruct: \"" <> g.varyingsStruct <> "\","
+          , "  instanced: " <> (if g.instanced then "true" else "false") <> ","
+          , "  instanceStruct: " <> maybeJsonStr g.instanceStruct <> ","
+          , "  instanceBinding: " <> case g.instanceBinding of
+              Just b -> show b
+              Nothing -> "null"
           , "};"
           , ""
           , "export const VERTEX_LAYOUT = {"

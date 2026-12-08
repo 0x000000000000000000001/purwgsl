@@ -112,7 +112,10 @@ export const SHADER = {
   fragmentEntryPoint: "fs_main",
   paramsStruct: "Params",
   vertexStruct: "Vertex",
-  varyingsStruct: "Varyings"
+  varyingsStruct: "Varyings",
+  instanced: false,
+  instanceStruct: null,
+  instanceBinding: null
 };
 
 export const VERTEX_LAYOUT = {

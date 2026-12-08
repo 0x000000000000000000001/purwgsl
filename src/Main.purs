@@ -24,7 +24,7 @@ import Node.Encoding (Encoding(..))
 import Node.FS.Aff as FS
 import PureScript.Backend.Optimizer.Builder (buildModules)
 import PureScript.Backend.Optimizer.Convert (BackendModule)
-import PureScript.Backend.Optimizer.CoreFn (Ann(..), Bind(..), Binding(..), ExprType, Ident(..), Module(..), ModuleName(..), Qualified(..))
+import PureScript.Backend.Optimizer.CoreFn (Ann(..), Bind(..), Binding(..), Expr(..), ExprType, Ident(..), Meta(..), Module(..), ModuleName(..), Qualified(..))
 import PureScript.Backend.Optimizer.Directives (parseDirectiveFile)
 import PureScript.Backend.Optimizer.Directives.Defaults (defaultDirectives)
 import Purwgsl.BuildInputs (loadModules, selectReachableModules)
@@ -34,6 +34,7 @@ import Purwgsl.Frontend.Compile (runMuFrontend)
 import Purwgsl.Frontend.MuHost as MuHost
 import Purwgsl.Monomorphize (monomorphizeModules)
 import Purwgsl.Options (CliOptions, parseOptions, usageText)
+import Purwgsl.Types (NewtypeInfo)
 
 foreign import mkdirRecursive :: String -> Effect Unit
 foreign import dirnamePath :: String -> String
@@ -100,6 +101,7 @@ runCompile opts = do
   -- Run PBO TAST monomorphization (specializes polymorphic functions & typeclasses)
   let monoMods = monomorphizeModules reachableMods
   let rawTypes = collectRawCoreFnTypes monoMods
+  let newtypes = collectNewtypeInfo monoMods
 
   backendModsRef <- liftEffect (Ref.new ([] :: Array BackendModule))
 
@@ -137,8 +139,9 @@ runCompile opts = do
       , itemName: opts.itemName
       , vertexName: opts.vertexName
       , varyingsName: opts.varyingsName
+      , instanceName: opts.instanceName
       }
-  compiled <- case compileToWgsl cfg rawTypes backendMods of
+  compiled <- case compileToWgsl cfg rawTypes newtypes backendMods of
     Left err -> throwError (error ("WGSL codegen error: " <> err))
     Right out -> pure out
 
@@ -192,6 +195,38 @@ collectRawCoreFnTypes = foldl addMod Map.empty
         )
         acc
         bs
+
+collectNewtypeInfo :: forall f. Foldable f => f (Module Ann) -> NewtypeInfo
+collectNewtypeInfo = foldl addMod { newtypeTypes: Set.empty, newtypeCtors: Set.empty }
+  where
+  exprMeta = case _ of
+    ExprAbs (Ann a) _ _ -> a.meta
+    ExprConstructor (Ann a) _ _ _ -> a.meta
+    ExprVar (Ann a) _ -> a.meta
+    _ -> Nothing
+  isNtBind (Ann a) e = a.meta == Just IsNewtype || exprMeta e == Just IsNewtype
+  addMod acc (Module m) =
+    let
+      modStr = unwrap m.name
+      ctorsInMod = foldl
+        (\s bind -> case bind of
+          NonRec (Binding ann (Ident n) e) | isNtBind ann e -> Set.insert (modStr <> "." <> n) s
+          _ -> s
+        )
+        Set.empty
+        m.decls
+      typesInMod = foldl
+        (\s decl -> case decl.constructors of
+          [ single ] | Array.length single.fields == 1 && Set.member (modStr <> "." <> single.name) ctorsInMod ->
+            Set.insert (modStr <> "." <> decl.name) s
+          _ -> s
+        )
+        Set.empty
+        m.dataDecls
+    in
+      { newtypeTypes: Set.union typesInMod acc.newtypeTypes
+      , newtypeCtors: Set.union ctorsInMod acc.newtypeCtors
+      }
 
 dumpBackendSummary :: ModuleName -> Array BackendModule -> String
 dumpBackendSummary targetMod mods =

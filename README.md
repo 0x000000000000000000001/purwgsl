@@ -27,7 +27,7 @@
 
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
-It compiles records, tagged & polymorphic ADTs (e.g. `Maybe`), monomorphized typeclasses, read-only storage buffers ([`Purwgsl.Buffer`](lib/src/Purwgsl/Buffer.purs)), vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), matrices ([`Purwgsl.Mat`](lib/src/Purwgsl/Mat.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute or dual-stage graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer & `VERTEX_LAYOUT` bridge.
+It compiles records, zero-cost erased `newtype`s, tagged & polymorphic ADTs (e.g. `Maybe`), monomorphized typeclasses, read-only storage buffers ([`Purwgsl.Buffer`](lib/src/Purwgsl/Buffer.purs)), vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), matrices ([`Purwgsl.Mat`](lib/src/Purwgsl/Mat.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL compute or instanced dual-stage graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer & `VERTEX_LAYOUT` bridge.
 
 ## Live Demos
 
@@ -40,6 +40,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **03** | [**Boids Flocking (O(N²))**](https://0x000000000000000000001.github.io/purwgsl/boids/) | Inter-thread `var<storage, read>` (`Params -> Array Item -> Int -> Item`), zero-copy ping-pong (`buf_in` → `buf_out`), portable storage-buffer specialization across helpers, `Purwgsl.Buffer` | [Boids.purs](demo/boids/src/Boids.purs) → [boids.wgsl](demo/boids/dist/boids.wgsl) |
 | **04** | [**Reaction-Diffusion 2D**](https://0x000000000000000000001.github.io/purwgsl/reaction-diffusion/) | 2D compute `@workgroup_size(8, 8)` (`--workgroup-size 8,8`), `Vec2i`/`Vec2u` integer vectors, `u_grid` 2D bounds uniform, 9-point toroidal stencil, multi-substeps | [ReactionDiffusion.purs](demo/reaction-diffusion/src/ReactionDiffusion.purs) → [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) |
 | **05** | [**3D Ocean (Gerstner Waves)**](https://0x000000000000000000001.github.io/purwgsl/ocean/) | Dual-stage `@vertex` + `@fragment` (`--vertex` + `--fragment`), auto `@location`/`@builtin(position)` varyings, native `Mat3`/`Mat4`, auto `VERTEX_LAYOUT` & `packVertexInput`, depth buffer, `Weather` ADT | [Ocean.purs](demo/ocean/src/Ocean.purs) → [ocean.wgsl](demo/ocean/dist/ocean.wgsl) |
+| **06** | [**3D Formula 1 Grand Prix**](https://0x000000000000000000001.github.io/purwgsl/formula1/) | Instanced `@vertex` (`@builtin(instance_index)` + `Array Instance`), zero-copy `@compute` → `@vertex` storage buffer sharing (`Racer`), guaranteed zero-cost `newtype` erasure, 5 shaders from 1 module, playable 3D racing game | [Formula1.purs](demo/formula1/src/Formula1.purs) → [f1-cars.wgsl](demo/formula1/dist/f1-cars.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -69,6 +70,9 @@ purwgsl --main Raymarching --fragment shadePixel --out-dir dist
 
 # Dual-stage 3D mesh @vertex + @fragment pipeline (Vertex -> Varyings -> Vec4 + Mat4)
 purwgsl --main Ocean --vertex displaceVertex --fragment shadeOcean --out-dir dist
+
+# Instanced zero-copy @compute -> @vertex pipeline (Array Racer -> Int -> CarVertex -> CarVaryings)
+purwgsl --main Formula1 --vertex vsCar --fragment fsCar --instance-name Racer --out-dir dist
 ```
 
 Or run the live showcase mosaic locally:
@@ -169,17 +173,17 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs)</sub>
+<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs) · [3D Formula 1](demo/formula1/src/Formula1.purs)</sub>
 
 ## Guides
 
 | I want to… | Read |
 | --- | --- |
-| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs) |
+| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs) · [3D Formula 1](demo/formula1/src/Formula1.purs) |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |
 | Use GPU buffers, vectors, matrices & math builtins | [Purwgsl.Buffer](lib/src/Purwgsl/Buffer.purs) · [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Mat](lib/src/Purwgsl/Mat.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
-| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [boids.wgsl](demo/boids/dist/boids.wgsl) · [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) · [ocean.wgsl](demo/ocean/dist/ocean.wgsl) |
-| Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, `--workgroup-size`, …) | Run `purwgsl --help` |
+| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [boids.wgsl](demo/boids/dist/boids.wgsl) · [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) · [ocean.wgsl](demo/ocean/dist/ocean.wgsl) · [f1-cars.wgsl](demo/formula1/dist/f1-cars.wgsl) |
+| Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, `--instance-name`, …) | Run `purwgsl --help` |
 
 ## Editor and LSP
 

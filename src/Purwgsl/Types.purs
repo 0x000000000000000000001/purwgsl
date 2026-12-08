@@ -4,8 +4,10 @@ module Purwgsl.Types
   , StructKind(..)
   , StructInfo
   , TypeRegistry
+  , NewtypeInfo
   , emptyRegistry
   , registerDataDecls
+  , registerNewtypes
   , resolveExprType
   , registerNamedRecord
   , lookupStruct
@@ -28,6 +30,8 @@ import Data.Map (Map)
 import Data.Map as Map
 import Data.Maybe (Maybe(..), fromMaybe)
 import Data.Newtype (unwrap)
+import Data.Set (Set)
+import Data.Set as Set
 import Data.String as String
 import Data.String.Pattern (Pattern(..))
 import Data.Tuple (Tuple(..))
@@ -66,8 +70,15 @@ type StructInfo =
   , doc :: Maybe String
   }
 
+type NewtypeInfo =
+  { newtypeTypes :: Set String
+  , newtypeCtors :: Set String
+  }
+
 type TypeRegistry =
   { dataDecls :: Map String DataDecl
+  , newtypeTypes :: Set String
+  , newtypeCtors :: Set String
   , structs :: Map String StructInfo
   , structOrder :: Array String
   , recordIndex :: Map String String
@@ -78,12 +89,22 @@ type TypeRegistry =
 emptyRegistry :: TypeRegistry
 emptyRegistry =
   { dataDecls: Map.empty
+  , newtypeTypes: Set.empty
+  , newtypeCtors: Set.empty
   , structs: Map.empty
   , structOrder: []
   , recordIndex: Map.empty
   , adtIndex: Map.empty
   , ctorToStruct: Map.empty
   }
+
+-- | Register CoreFn newtype type/constructor FQNs for guaranteed zero-cost WGSL erasure.
+registerNewtypes :: NewtypeInfo -> TypeRegistry -> TypeRegistry
+registerNewtypes nt reg =
+  reg
+    { newtypeTypes = Set.union nt.newtypeTypes reg.newtypeTypes
+    , newtypeCtors = Set.union nt.newtypeCtors reg.newtypeCtors
+    }
 
 -- | Register all TAST `dataDecls` for a module into the global registry.
 registerDataDecls :: ModuleName -> Array DataDecl -> TypeRegistry -> TypeRegistry
@@ -144,10 +165,25 @@ structStorageType = case _ of
   TBool -> { ty: TU32, isBoolAsU32: true }
   other -> { ty: other, isBoolAsU32: false }
 
+-- | Unwrap any zero-cost newtype wrappers around an `ExprType`.
+unwrapNewtypeType :: TypeRegistry -> ExprType -> ExprType
+unwrapNewtypeType reg rawTy = case stripTypeWrappers rawTy of
+  ADT fqn _ typeArgs | Set.member fqn reg.newtypeTypes ->
+    case Map.lookup fqn reg.dataDecls of
+      Just decl -> case decl.constructors of
+        [ singleCtor ] -> case singleCtor.fields of
+          [ innerTy ] ->
+            let substMap = Map.fromFoldable (Array.zip decl.vars typeArgs)
+            in unwrapNewtypeType reg (substituteExprType substMap innerTy)
+          _ -> rawTy
+        _ -> rawTy
+      Nothing -> rawTy
+  other -> other
+
 -- | Pre-register a concrete Record type with an explicit preferred WGSL struct
 -- | name (for example `Params` or `Particle` from the kernel signature).
 registerNamedRecord :: String -> ExprType -> TypeRegistry -> Either String (Tuple WgslType TypeRegistry)
-registerNamedRecord preferredName rawTy reg = case stripTypeWrappers rawTy of
+registerNamedRecord preferredName rawTy reg = case unwrapNewtypeType reg rawTy of
   Record (Row fields Nothing) ->
     resolveRecordWithName (Just preferredName) fields reg
   other ->
@@ -235,82 +271,93 @@ resolveRecordWithName mbName fields reg0 = do
       fs
 
 resolveAdt :: String -> Array ExprType -> TypeRegistry -> Either String (Tuple WgslType TypeRegistry)
-resolveAdt fqn typeArgs reg0 = do
-  -- Resolve type arguments first so canonical key uses concrete WGSL types
-  Tuple argWgslTypes reg1 <- foldl
-    (\acc argTy -> do
-      Tuple prev r <- acc
-      Tuple w r' <- resolveExprType argTy r
-      Right (Tuple (Array.snoc prev w) r')
-    )
-    (Right (Tuple [] reg0))
-    typeArgs
-  let
-    instKey =
-      if Array.null argWgslTypes then fqn
-      else fqn <> "<" <> String.joinWith "," (map wgslTypeKey argWgslTypes) <> ">"
-  case Map.lookup instKey reg1.adtIndex of
-    Just existingName -> Right (Tuple (TStruct existingName) reg1)
-    Nothing -> case Map.lookup fqn reg1.dataDecls of
-      Nothing -> Left ("Unknown ADT in TAST dataDecls: " <> fqn)
-      Just decl ->
-        let
-          substMap = Map.fromFoldable (Array.zip decl.vars typeArgs)
-          baseShort = shortAdtName fqn
-          rawName =
-            if Array.null argWgslTypes then sanitizeIdent baseShort
-            else sanitizeIdent (baseShort <> "_" <> String.joinWith "_" (map wgslTypeKey argWgslTypes))
-          structName = ensureUniqueName rawName reg1.structs
-        in
-          case decl.constructors of
-            [ singleCtor ] -> do
-              Tuple fields reg2 <- resolveCtorFields substMap (\j -> "_" <> show j) singleCtor.fields reg1
-              let
-                finalFields =
-                  if Array.null fields then
-                    [ { psName: "_unit", wgslName: "_unit", ty: TU32, isBoolAsU32: false } ]
-                  else fields
-                info =
-                  { name: structName
-                  , kind: ProductAdtStruct { fqn, ctorName: singleCtor.name, fields: finalFields }
-                  , doc: Just ("PureScript product ADT " <> fqn)
-                  }
-                ctorKey = modulePrefix fqn <> "." <> singleCtor.name
-                reg3 = reg2
-                  { structs = Map.insert structName info reg2.structs
-                  , structOrder = Array.snoc reg2.structOrder structName
-                  , adtIndex = Map.insert instKey structName reg2.adtIndex
-                  , ctorToStruct = Map.insert ctorKey { structName, ctorIndex: 0, isSum: false } reg2.ctorToStruct
-                  }
-              Right (Tuple (TStruct structName) reg3)
+resolveAdt fqn typeArgs reg0 =
+  if Set.member fqn reg0.newtypeTypes then
+    case Map.lookup fqn reg0.dataDecls of
+      Just decl -> case decl.constructors of
+        [ singleCtor ] -> case singleCtor.fields of
+          [ innerTy ] ->
+            let substMap = Map.fromFoldable (Array.zip decl.vars typeArgs)
+            in resolveExprType (substituteExprType substMap innerTy) reg0
+          _ -> Left ("Newtype '" <> fqn <> "' must have exactly 1 constructor field.")
+        _ -> Left ("Newtype '" <> fqn <> "' must have exactly 1 constructor.")
+      Nothing -> Left ("Unknown newtype in TAST dataDecls: " <> fqn)
+  else do
+    -- Resolve type arguments first so canonical key uses concrete WGSL types
+    Tuple argWgslTypes reg1 <- foldl
+      (\acc argTy -> do
+        Tuple prev r <- acc
+        Tuple w r' <- resolveExprType argTy r
+        Right (Tuple (Array.snoc prev w) r')
+      )
+      (Right (Tuple [] reg0))
+      typeArgs
+    let
+      instKey =
+        if Array.null argWgslTypes then fqn
+        else fqn <> "<" <> String.joinWith "," (map wgslTypeKey argWgslTypes) <> ">"
+    case Map.lookup instKey reg1.adtIndex of
+      Just existingName -> Right (Tuple (TStruct existingName) reg1)
+      Nothing -> case Map.lookup fqn reg1.dataDecls of
+        Nothing -> Left ("Unknown ADT in TAST dataDecls: " <> fqn)
+        Just decl ->
+          let
+            substMap = Map.fromFoldable (Array.zip decl.vars typeArgs)
+            baseShort = shortAdtName fqn
+            rawName =
+              if Array.null argWgslTypes then sanitizeIdent baseShort
+              else sanitizeIdent (baseShort <> "_" <> String.joinWith "_" (map wgslTypeKey argWgslTypes))
+            structName = ensureUniqueName rawName reg1.structs
+          in
+            case decl.constructors of
+              [ singleCtor ] -> do
+                Tuple fields reg2 <- resolveCtorFields substMap (\j -> "_" <> show j) singleCtor.fields reg1
+                let
+                  finalFields =
+                    if Array.null fields then
+                      [ { psName: "_unit", wgslName: "_unit", ty: TU32, isBoolAsU32: false } ]
+                    else fields
+                  info =
+                    { name: structName
+                    , kind: ProductAdtStruct { fqn, ctorName: singleCtor.name, fields: finalFields }
+                    , doc: Just ("PureScript product ADT " <> fqn)
+                    }
+                  ctorKey = modulePrefix fqn <> "." <> singleCtor.name
+                  reg3 = reg2
+                    { structs = Map.insert structName info reg2.structs
+                    , structOrder = Array.snoc reg2.structOrder structName
+                    , adtIndex = Map.insert instKey structName reg2.adtIndex
+                    , ctorToStruct = Map.insert ctorKey { structName, ctorIndex: 0, isSum: false } reg2.ctorToStruct
+                    }
+                Right (Tuple (TStruct structName) reg3)
 
-            manyCtors -> do
-              Tuple sumCtors reg2 <- foldl
-                (\acc (Tuple idx ctor) -> do
-                  Tuple prev r <- acc
-                  Tuple cFields r' <- resolveCtorFields substMap (\j -> "c" <> show idx <> "_" <> show j) ctor.fields r
-                  Right (Tuple (Array.snoc prev { name: ctor.name, tag: idx, fields: cFields }) r')
-                )
-                (Right (Tuple [] reg1))
-                (Array.mapWithIndex Tuple manyCtors)
-              let
-                info =
-                  { name: structName
-                  , kind: SumAdtStruct { fqn, constructors: sumCtors }
-                  , doc: Just ("PureScript sum ADT " <> fqn <> " (" <> String.joinWith " | " (map _.name sumCtors) <> ")")
-                  }
-                modPfx = modulePrefix fqn
-                ctorEntries = foldl
-                  (\m c -> Map.insert (modPfx <> "." <> c.name) { structName, ctorIndex: c.tag, isSum: true } m)
-                  reg2.ctorToStruct
-                  sumCtors
-                reg3 = reg2
-                  { structs = Map.insert structName info reg2.structs
-                  , structOrder = Array.snoc reg2.structOrder structName
-                  , adtIndex = Map.insert instKey structName reg2.adtIndex
-                  , ctorToStruct = ctorEntries
-                  }
-              Right (Tuple (TStruct structName) reg3)
+              manyCtors -> do
+                Tuple sumCtors reg2 <- foldl
+                  (\acc (Tuple idx ctor) -> do
+                    Tuple prev r <- acc
+                    Tuple cFields r' <- resolveCtorFields substMap (\j -> "c" <> show idx <> "_" <> show j) ctor.fields r
+                    Right (Tuple (Array.snoc prev { name: ctor.name, tag: idx, fields: cFields }) r')
+                  )
+                  (Right (Tuple [] reg1))
+                  (Array.mapWithIndex Tuple manyCtors)
+                let
+                  info =
+                    { name: structName
+                    , kind: SumAdtStruct { fqn, constructors: sumCtors }
+                    , doc: Just ("PureScript sum ADT " <> fqn <> " (" <> String.joinWith " | " (map _.name sumCtors) <> ")")
+                    }
+                  modPfx = modulePrefix fqn
+                  ctorEntries = foldl
+                    (\m c -> Map.insert (modPfx <> "." <> c.name) { structName, ctorIndex: c.tag, isSum: true } m)
+                    reg2.ctorToStruct
+                    sumCtors
+                  reg3 = reg2
+                    { structs = Map.insert structName info reg2.structs
+                    , structOrder = Array.snoc reg2.structOrder structName
+                    , adtIndex = Map.insert instKey structName reg2.adtIndex
+                    , ctorToStruct = ctorEntries
+                    }
+                Right (Tuple (TStruct structName) reg3)
 
 resolveCtorFields
   :: Map String ExprType

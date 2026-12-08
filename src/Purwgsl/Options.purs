@@ -47,6 +47,7 @@ type CliOptions =
   , itemName :: String
   , vertexName :: String
   , varyingsName :: String
+  , instanceName :: String
   , verbose :: Boolean
   , dumpAst :: Boolean
   , showHelp :: Boolean
@@ -80,6 +81,7 @@ defaultOptions =
   , itemName: "Item"
   , vertexName: "Vertex"
   , varyingsName: "Varyings"
+  , instanceName: "Instance"
   , verbose: false
   , dumpAst: false
   , showHelp: false
@@ -105,6 +107,7 @@ Options:
   --item-name <Name>      Struct name for compute storage item record (default: Item)
   --vertex-name <Name>    Struct name for vertex input record (default: Vertex)
   --varyings-name <Name>  Struct name for vertex-to-fragment varyings record (default: Varyings)
+  --instance-name <Name>  Struct name for instanced storage buffer record (default: Instance)
   --spago                 Compile Spago project directly from .purs via embedded mu
   --spago-test            Include test/**/*.purs when compiling a Spago project
   --spago-package <name>  Select a workspace package from spago.lock
@@ -159,6 +162,7 @@ parseOptions args =
       "--item-name" -> needArg "--item-name" rest \val rest' -> go rest' (opts { itemName = val })
       "--vertex-name" -> needArg "--vertex-name" rest \val rest' -> go rest' (opts { vertexName = val })
       "--varyings-name" -> needArg "--varyings-name" rest \val rest' -> go rest' (opts { varyingsName = val })
+      "--instance-name" -> needArg "--instance-name" rest \val rest' -> go rest' (opts { instanceName = val })
       "--workgroup-size" -> needArg "--workgroup-size" rest \val rest' ->
         case parseWorkgroupSize val of
           Right wg -> go rest' (opts { workgroupSize = wg, explicitWorkgroupSize = true })

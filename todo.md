@@ -26,7 +26,7 @@
 | **03** | **Boids Flocking (O(N²))** | Multi-Agent | `var<storage, read>` (`Array Item`), ping-pong, portable storage-buffer specialization across helpers | ✅ Done |
 | **04** | **Reaction-Diffusion 2D** | PDE / Turing | 2D `@compute @workgroup_size(8, 8)`, `Vec2i`/`Vec2u`, `u_grid`, 9-point stencils, multi-substeps | ✅ Done |
 | **05** | **Procedural 3D Ocean (Gerstner Waves)** | 3D Graphics | Dual-stage `@vertex` + `@fragment`, `@location` varyings, `Mat3`/`Mat4`, vertex buffer layouts, depth buffer | ✅ Done |
-| **06** | **Playable 3D Formula 1 Racing** | 3D Game | GPU instancing (`instance_index`), zero-copy `@compute` -> `@vertex` AI grid, playable 3D physics + chase cam | ⬜ Planned |
+| **06** | **Playable 3D Formula 1 Racing** | 3D Game | GPU instancing (`instance_index`), zero-copy `@compute` -> `@vertex` AI grid, erased `newtype`s, playable 3D racing | ✅ Done |
 | **07** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_2d`, `sampler`, `texture_storage_2d`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
 | **08** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
 | **09** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
@@ -88,7 +88,8 @@
   - Automatic `VERTEX_LAYOUT` (`GPUVertexBufferLayout`) and `packVertexInput` generation in `*.layout.js` from the PureScript `Vertex` record.
 - **Demo highlights:** animated 3D ocean mesh (multi-wave Gerstner displacement, analytical normals, crest foam, Fresnel sky reflections, subsurface scattering, 4 `Weather` ADTs: `CalmBay | StormSwell | SunsetGlass | ArcticNight`) with 3D orbit camera and live CPU vertex displacement vs GPU `@vertex` toggle.
 
-#### [ ] #06 · Playable 3D Formula 1 Racing (Instanced Grand Prix)
+#### [x] #06 · Playable 3D Formula 1 Racing (Instanced Grand Prix)
+- **Live:** [`docs/formula1/`](https://0x000000000000000000001.github.io/purwgsl/formula1/) (`demo/formula1/`).
 - **Why:** brings together a complete playable 3D game engine compiled from PureScript to WebGPU, uniting graphics shaders, GPU instancing, and zero-copy compute simulation.
 - **New `purwgsl` capabilities:**
   - **GPU instancing (`@builtin(instance_index)`)** in `@vertex` shaders so hundreds of AI race cars, trackside pylons, and grandstands render in a single draw call.

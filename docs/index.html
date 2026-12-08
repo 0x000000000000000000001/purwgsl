@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>5 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>6 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -423,6 +423,32 @@
             <span class="cap-badge">Weather ADT</span>
           </div>
           <div class="tile-sig">displaceVertex :: Params -&gt; Vertex -&gt; Varyings</div>
+        </div>
+      </a>
+
+      <!-- POC #06: Playable 3D Formula 1 Racing -->
+      <a class="tile" href="./formula1/">
+        <div class="tile-preview">
+          <canvas id="preview-f1" width="480" height="270"></canvas>
+          <span class="tile-index">POC #06</span>
+          <span class="tile-stage">Instanced @compute → @vertex</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>3D Formula 1 Grand Prix</h2>
+            <span class="tile-cta">Race →</span>
+          </div>
+          <p class="tile-desc">
+            Playable 3D Formula 1 game compiled into <strong>5 WGSL shaders from one PureScript module</strong>: drive with WASD + DRS alongside up to <strong>256 GPU-simulated AI F1 cars</strong> rendered zero-copy in 1 instanced draw call.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">instance_index</span>
+            <span class="cap-badge">Zero-Copy Compute→Vertex</span>
+            <span class="cap-badge">Erased newtypes</span>
+            <span class="cap-badge">Multi-Shader Module</span>
+            <span class="cap-badge">3D Game</span>
+          </div>
+          <div class="tile-sig">vsCar :: RenderParams -&gt; Array Racer -&gt; Int -&gt; CarVertex -&gt; CarVaryings</div>
         </div>
       </a>
     </section>
@@ -766,6 +792,126 @@
 
         requestAnimationFrame(tick);
       }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateF1Preview() {
+      const canvas = document.getElementById('preview-f1');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const horizon = H * 0.40;
+
+      function tick(now) {
+        const t = now * 0.0018;
+
+        // Grand Prix sky
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+        sky.addColorStop(0, '#0f2f66');
+        sky.addColorStop(1, '#7bb8e0');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, horizon);
+
+        // Circuit grass field
+        ctx.fillStyle = '#1b5420';
+        ctx.fillRect(0, horizon, W, H - horizon);
+
+        // Sweeping perspective tarmac with red/white FIA kerbs
+        const curve = Math.sin(t * 0.7) * 58;
+        const rows = 28;
+        for (let i = 0; i < rows; i++) {
+          const f0 = i / rows;
+          const f1 = (i + 1) / rows;
+          const y0 = horizon + Math.pow(f0, 1.7) * (H - horizon);
+          const y1 = horizon + Math.pow(f1, 1.7) * (H - horizon);
+          const cx0 = W * 0.5 + curve * Math.pow(1 - f0, 2);
+          const cx1 = W * 0.5 + curve * Math.pow(1 - f1, 2);
+          const hw0 = 18 + f0 * 210;
+          const hw1 = 18 + f1 * 210;
+          const stripe = Math.floor(i - t * 14) & 1;
+
+          // Kerbs
+          ctx.fillStyle = stripe ? '#e11d48' : '#f1f5f9';
+          ctx.beginPath();
+          ctx.moveTo(cx0 - hw0 * 1.12, y0); ctx.lineTo(cx0 + hw0 * 1.12, y0);
+          ctx.lineTo(cx1 + hw1 * 1.12, y1); ctx.lineTo(cx1 - hw1 * 1.12, y1);
+          ctx.closePath(); ctx.fill();
+
+          // Dark asphalt
+          ctx.fillStyle = stripe ? '#273040' : '#2d3748';
+          ctx.beginPath();
+          ctx.moveTo(cx0 - hw0, y0); ctx.lineTo(cx0 + hw0, y0);
+          ctx.lineTo(cx1 + hw1, y1); ctx.lineTo(cx1 - hw1, y1);
+          ctx.closePath(); ctx.fill();
+
+          // Dashed center line
+          if (stripe) {
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+            ctx.beginPath();
+            ctx.moveTo(cx0 - 1 - f0 * 2, y0); ctx.lineTo(cx0 + 1 + f0 * 2, y0);
+            ctx.lineTo(cx1 + 1 + f1 * 2, y1); ctx.lineTo(cx1 - 1 - f1 * 2, y1);
+            ctx.closePath(); ctx.fill();
+          }
+        }
+
+        // Start/Finish overhead gantry silhouette
+        const gx = W * 0.5 + curve * 0.55;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(gx - 78, horizon - 32, 156, 12);
+        ctx.fillRect(gx - 78, horizon - 32, 6, 46);
+        ctx.fillRect(gx + 72, horizon - 32, 6, 46);
+        for (let l = 0; l < 5; l++) {
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(gx - 42 + l * 20, horizon - 28, 10, 4);
+        }
+
+        // Rival instanced F1 cars ahead
+        const rivals = [
+          { f: 0.25, lat: -0.35, col: '#fb923c' },
+          { f: 0.36, lat: 0.38, col: '#94a3b8' },
+          { f: 0.50, lat: -0.22, col: '#3b82f6' },
+        ];
+        for (const r of rivals) {
+          const y = horizon + Math.pow(r.f, 1.7) * (H - horizon);
+          const cx = W * 0.5 + curve * Math.pow(1 - r.f, 2) + r.lat * (18 + r.f * 180) + Math.sin(t * 2 + r.f * 9) * 8;
+          const sc = 0.28 + r.f * 0.65;
+          drawMiniF1(ctx, cx, y, sc, r.col, false);
+        }
+
+        // Hero player scarlet F1 car in chase cam
+        const px = W * 0.5 + Math.sin(t * 1.4) * 26;
+        drawMiniF1(ctx, px, H * 0.80, 1.12, '#ef4444', true);
+
+        requestAnimationFrame(tick);
+      }
+
+      function drawMiniF1(ctx, x, y, sc, col, drsOpen) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(sc, sc);
+        // Contact shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.48)';
+        ctx.fillRect(-34, 6, 68, 12);
+        // Rear slick tires
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-34, -10, 13, 22);
+        ctx.fillRect(21, -10, 13, 22);
+        // Front wheels
+        ctx.fillRect(-26, -26, 9, 13);
+        ctx.fillRect(17, -26, 9, 13);
+        // Sculpted chassis & airbox
+        ctx.fillStyle = col;
+        ctx.fillRect(-20, -18, 40, 22);
+        ctx.fillRect(-6, -30, 12, 16);
+        // Rear wing + DRS flap
+        ctx.fillStyle = drsOpen ? '#4ade80' : '#f8fafc';
+        ctx.fillRect(-24, -13, 48, 5);
+        // Glowing FIA red ERS tail light
+        ctx.fillStyle = '#ff2a2a';
+        ctx.fillRect(-3, 2, 6, 9);
+        ctx.restore();
+      }
+
       requestAnimationFrame(tick);
     })();
   </script>

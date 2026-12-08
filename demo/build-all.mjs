@@ -28,6 +28,17 @@ const demos = [
     slug: 'ocean',
     files: ['ocean.wgsl', 'ocean.layout.js', 'ocean-sky.wgsl', 'ocean-sky.layout.js', 'ocean.cpu.js', 'Ocean.purs'],
   },
+  {
+    slug: 'formula1',
+    files: [
+      'f1-sim.wgsl', 'f1-sim.layout.js',
+      'f1-cars.wgsl', 'f1-cars.layout.js',
+      'f1-track.wgsl', 'f1-track.layout.js',
+      'f1-scenery.wgsl', 'f1-scenery.layout.js',
+      'f1-sky.wgsl', 'f1-sky.layout.js',
+      'formula1.cpu.js', 'Formula1.purs', 'mesh.js',
+    ],
+  },
 ];
 
 for (const demo of demos) {

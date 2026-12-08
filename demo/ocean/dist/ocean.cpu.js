@@ -121,22 +121,22 @@ var mix3 = /* @__PURE__ */ __name(function(v) {
 var min3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $342 = v.value0 < v1.value0;
-      if ($342) {
+      var $456 = v.value0 < v1.value0;
+      if ($456) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $343 = v.value1 < v1.value1;
-      if ($343) {
+      var $457 = v.value1 < v1.value1;
+      if ($457) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $344 = v.value2 < v1.value2;
-      if ($344) {
+      var $458 = v.value2 < v1.value2;
+      if ($458) {
         return v.value2;
       }
       ;
@@ -147,22 +147,22 @@ var min3 = /* @__PURE__ */ __name(function(v) {
 var max3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $361 = v.value0 > v1.value0;
-      if ($361) {
+      var $475 = v.value0 > v1.value0;
+      if ($475) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $362 = v.value1 > v1.value1;
-      if ($362) {
+      var $476 = v.value1 > v1.value1;
+      if ($476) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $363 = v.value2 > v1.value2;
-      if ($363) {
+      var $477 = v.value2 > v1.value2;
+      if ($477) {
         return v.value2;
       }
       ;
@@ -175,8 +175,8 @@ var length3 = /* @__PURE__ */ __name(function(v) {
 }, "length3");
 var normalize3 = /* @__PURE__ */ __name(function(v) {
   var len = length3(v);
-  var $388 = len === 0;
-  if ($388) {
+  var $502 = len === 0;
+  if ($502) {
     return new Vec3(0, 0, 0);
   }
   ;
@@ -187,8 +187,8 @@ var length2 = /* @__PURE__ */ __name(function(v) {
 }, "length2");
 var normalize2 = /* @__PURE__ */ __name(function(v) {
   var len = length2(v);
-  var $396 = len === 0;
-  if ($396) {
+  var $510 = len === 0;
+  if ($510) {
     return new Vec2(0, 0);
   }
   ;
@@ -290,7 +290,7 @@ var mat3 = /* @__PURE__ */ (function() {
 // demo/ocean/output/Purwgsl.Math/index.js
 var sqrt2 = sqrt;
 var sin2 = sin;
-var pow2 = pow;
+var pow4 = pow;
 var mix = /* @__PURE__ */ __name(function(a) {
   return function(b) {
     return function(t) {
@@ -300,8 +300,8 @@ var mix = /* @__PURE__ */ __name(function(a) {
 }, "mix");
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -310,8 +310,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;
@@ -321,7 +321,7 @@ var maxF = /* @__PURE__ */ __name(function(a) {
 var fract = /* @__PURE__ */ __name(function(x) {
   return x - floor(x);
 }, "fract");
-var floor2 = floor;
+var floor3 = floor;
 var exp2 = exp;
 var cos2 = cos;
 var clampF = /* @__PURE__ */ __name(function(x) {
@@ -484,8 +484,8 @@ var hash2 = /* @__PURE__ */ __name(function(p) {
   return fract((q1 + q2) * q3);
 }, "hash2");
 var valueNoise2 = /* @__PURE__ */ __name(function(p) {
-  var iy = floor2(p.value1);
-  var ix = floor2(p.value0);
+  var iy = floor3(p.value1);
+  var ix = floor3(p.value0);
   var fy = p.value1 - iy;
   var uy = fy * fy * (3 - 2 * fy);
   var fx = p.value0 - ix;
@@ -513,58 +513,58 @@ var skyGradient = /* @__PURE__ */ __name(function(weather) {
       var sunDot = maxF(dot3(rd)(sunDir))(0);
       var upY = maxF(0)(rd.value1);
       var t = clampF(upY)(0)(1);
-      var horizon = pow2(1 - t)(4.5);
+      var horizon = pow4(1 - t)(4.5);
       var cloudPlane = scale2(1 / (upY + 0.14))(vec2(rd.value0)(rd.value2));
       var cloudUv = add2(scale2(0.24)(cloudPlane))(vec2(time * 0.018)(time * 8e-3));
       var cloudVal = fbm3(cloudUv);
       var cloudFade = smoothstep(0.02)(0.22)(upY);
       if (weather instanceof CalmBay) {
-        var sunGlow = scale3(pow2(sunDot)(16) * 0.32 + pow2(sunDot)(380) * 3.8)(vec3(1)(0.94)(0.8));
+        var sunGlow = scale3(pow4(sunDot)(16) * 0.32 + pow4(sunDot)(380) * 3.8)(vec3(1)(0.94)(0.8));
         var haze = scale3(horizon * 0.22)(vec3(0.52)(0.7)(0.85));
         var cloudMask = smoothstep(0.48)(0.82)(cloudVal) * cloudFade * 0.55;
-        var base = mix3(vec3(0.26)(0.46)(0.68))(vec3(0.025)(0.11)(0.34))(pow2(t)(0.55));
+        var base = mix3(vec3(0.26)(0.46)(0.68))(vec3(0.025)(0.11)(0.34))(pow4(t)(0.55));
         var withClouds = mix3(add3(base)(haze))(vec3(0.92)(0.95)(1))(cloudMask);
         return add3(withClouds)(sunGlow);
       }
       ;
       if (weather instanceof StormSwell) {
         var stormClouds = smoothstep(0.34)(0.78)(fbm3(scale2(1.45)(cloudUv))) * cloudFade;
-        var cloudCol = mix3(vec3(0.035)(0.05)(0.072))(vec3(0.18)(0.23)(0.28))(pow2(sunDot)(4) * 0.65 + 0.25);
-        var breakGlow = scale3(pow2(sunDot)(12) * 0.26 + horizon * 0.08)(vec3(0.42)(0.52)(0.62));
-        var base = mix3(vec3(0.09)(0.13)(0.18))(vec3(0.015)(0.028)(0.052))(pow2(t)(0.58));
+        var cloudCol = mix3(vec3(0.035)(0.05)(0.072))(vec3(0.18)(0.23)(0.28))(pow4(sunDot)(4) * 0.65 + 0.25);
+        var breakGlow = scale3(pow4(sunDot)(12) * 0.26 + horizon * 0.08)(vec3(0.42)(0.52)(0.62));
+        var base = mix3(vec3(0.09)(0.13)(0.18))(vec3(0.015)(0.028)(0.052))(pow4(t)(0.58));
         var withClouds = mix3(base)(cloudCol)(stormClouds * 0.78);
         return add3(withClouds)(breakGlow);
       }
       ;
       if (weather instanceof SunsetGlass) {
-        var sun = scale3(pow2(sunDot)(20) * 0.75 + pow2(sunDot)(480) * 6.5)(vec3(1)(0.78)(0.38));
-        var cloudTint = mix3(vec3(0.16)(0.06)(0.14))(vec3(1.35)(0.46)(0.14))(pow2(sunDot)(3) * 0.8 + 0.2);
+        var sun = scale3(pow4(sunDot)(20) * 0.75 + pow4(sunDot)(480) * 6.5)(vec3(1)(0.78)(0.38));
+        var cloudTint = mix3(vec3(0.16)(0.06)(0.14))(vec3(1.35)(0.46)(0.14))(pow4(sunDot)(3) * 0.8 + 0.2);
         var cloudMask = smoothstep(0.44)(0.78)(cloudVal) * cloudFade * 0.65;
-        var base = mix3(vec3(0.92)(0.24)(0.06))(vec3(0.025)(0.032)(0.135))(pow2(t)(0.45));
-        var band = scale3(pow2(1 - t)(7) * 0.72)(vec3(1.25)(0.52)(0.14));
+        var base = mix3(vec3(0.92)(0.24)(0.06))(vec3(0.025)(0.032)(0.135))(pow4(t)(0.45));
+        var band = scale3(pow4(1 - t)(7) * 0.72)(vec3(1.25)(0.52)(0.14));
         var withClouds = mix3(add3(base)(band))(cloudTint)(cloudMask);
         return add3(withClouds)(sun);
       }
       ;
       if (weather instanceof ArcticNight) {
         var starGridY = upY * 52;
-        var starIy = floor2(starGridY);
+        var starIy = floor3(starGridY);
         var starFy = starGridY - starIy - 0.5;
         var skyX = rd.value0 / (upY + 0.25);
         var starGridX = skyX * 52;
-        var starIx = floor2(starGridX);
+        var starIx = floor3(starGridX);
         var starFx = starGridX - starIx - 0.5;
         var starRad = sqrt2(starFx * starFx + starFy * starFy);
         var starSpark = smoothstep(0.988)(1)(hash2(vec2(starIx)(starIy))) * (1 - smoothstep(0.04)(0.22)(starRad)) * smoothstep(0.1)(0.32)(upY) * 0.9;
         var stars = scale3(starSpark)(vec3(0.85)(0.92)(1));
         var wave1 = 0.24 + 0.08 * sin2(skyX * 1.3 + time * 0.22) + 0.05 * cos2(skyX * 2.7 - time * 0.16);
         var wave2 = 0.34 + 0.06 * cos2(skyX * 1.9 - time * 0.18 + 1.4);
-        var moon = scale3(pow2(sunDot)(32) * 0.22 + pow2(sunDot)(640) * 4.2)(vec3(0.84)(0.94)(1));
+        var moon = scale3(pow4(sunDot)(32) * 0.22 + pow4(sunDot)(640) * 4.2)(vec3(0.84)(0.94)(1));
         var dist2 = abs2(upY - wave2);
         var dist1 = abs2(upY - wave1);
         var curtain2 = exp2(-(dist2 * 14)) * smoothstep(0.28)(0.8)(fbm3(vec2(skyX * 5.2 - time * 0.1)(upY * 3 + time * 0.06)));
         var curtain1 = exp2(-(dist1 * 11)) * smoothstep(0.22)(0.78)(fbm3(vec2(skyX * 3.8 + time * 0.12)(upY * 2.4 - time * 0.08)));
-        var base = mix3(vec3(0.015)(0.042)(0.088))(vec3(2e-3)(5e-3)(0.018))(pow2(t)(0.55));
+        var base = mix3(vec3(0.015)(0.042)(0.088))(vec3(2e-3)(5e-3)(0.018))(pow4(t)(0.55));
         var aurFade = smoothstep(0.03)(0.16)(upY) * (1 - smoothstep(0.45)(0.85)(upY));
         var aurCol2 = scale3(curtain2 * aurFade * 0.75)(vec3(0.14)(0.48)(1));
         var aurCol1 = scale3(curtain1 * aurFade * 0.95)(vec3(0.04)(0.95)(0.58));
@@ -645,17 +645,17 @@ var shadeOcean = /* @__PURE__ */ __name(function(params) {
     var fogFactor = clampF(1 - exp2(-(fogDist * fogDist * 14e-4)))(0)(1);
     var n = microRippleNormal(v.worldPos)(params.time)(camDist)(normalize3(v.normal));
     var ndoth = maxF(dot3(n)(halfVec))(0);
-    var specBroad = pow2(ndoth)(56) * 0.42;
-    var specSharp = pow2(ndoth)(420) * palette.specBoost;
+    var specBroad = pow4(ndoth)(56) * 0.42;
+    var specSharp = pow4(ndoth)(420) * palette.specBoost;
     var specular = scale3(specBroad + specSharp)(palette.sunCol);
     var ndotl = maxF(dot3(n)(sunDir))(0);
     var waterBase = mix3(palette.deep)(palette.shallow)(clampF(ndotl * 0.55 + crestHeight * 0.45)(0)(1));
     var ndotv = maxF(dot3(n)(viewDir))(0);
-    var fresnel = 0.03 + 0.97 * pow2(1 - ndotv)(5);
+    var fresnel = 0.03 + 0.97 * pow4(1 - ndotv)(5);
     var reflDir = reflect3(incDir)(n);
     var safeRefl = normalize3(vec3(reflDir.value0)(maxF(0.02)(reflDir.value1))(reflDir.value2));
     var skyRefl = skyGradient(params.weather)(params.time)(safeRefl);
-    var backLight = pow2(maxF(dot3(viewDir)(scale3(-1)(add3(sunDir)(scale3(0.42)(n)))))(0))(3.2);
+    var backLight = pow4(maxF(dot3(viewDir)(scale3(-1)(add3(sunDir)(scale3(0.42)(n)))))(0))(3.2);
     var sssAmt = (backLight * 0.85 + ndotl * 0.22) * crestHeight;
     var sssLight = scale3(sssAmt * 0.68)(palette.sss);
     var waterLit = add3(mix3(add3(waterBase)(sssLight))(skyRefl)(fresnel))(specular);

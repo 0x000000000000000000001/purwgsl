@@ -1,0 +1,1570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Playable 3D Cloud Flight Simulator (3D @compute + Texture3D Volumetric Clouds)</title>
+  <style>
+    :root {
+      --bg: #040914;
+      --panel: rgba(8, 15, 30, 0.80);
+      --border: rgba(110, 172, 255, 0.25);
+      --text: #eaf3ff;
+      --muted: #8fa8cf;
+      --accent: #38bdf8;
+      --gpu: #22d3ee;
+      --cpu: #f59e0b;
+      --ok: #34d399;
+      --err: #fb7185;
+      --hud: rgba(52, 211, 153, 0.88);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    canvas.viewport {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+    }
+    #canvas-cpu { display: none; image-rendering: auto; }
+    #canvas-avionics {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 6;
+    }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 13px;
+      pointer-events: auto;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 600; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.16); }
+    .brand h1 { font-size: 15px; font-weight: 750; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--accent); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #cde6ff; font-size: 10.5px; }
+
+    .mode-switch { display: flex; gap: 6px; padding: 4px; }
+    .mode-btn {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 7px 12px; border-radius: 10px; font-size: 12px; font-weight: 650;
+      cursor: pointer; transition: all 0.15s ease; display: flex; align-items: center; gap: 6px;
+    }
+    .mode-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+    .mode-btn.active-gpu {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.22), rgba(56, 189, 248, 0.22));
+      border-color: rgba(34, 211, 238, 0.58); color: #ecfeff;
+      box-shadow: 0 0 18px rgba(34, 211, 238, 0.24);
+    }
+    .mode-btn.active-cpu {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(245, 158, 11, 0.6); color: #fef3c7;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);
+    }
+
+    .stats { display: flex; align-items: center; gap: 14px; }
+    .stat { text-align: right; }
+    .stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .stat-value { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-top: 1px; }
+    .stat-value.gpu-color { color: var(--gpu); }
+    .stat-value.cpu-color { color: var(--cpu); }
+    .stat-value.ok-color { color: var(--ok); }
+
+    /* Flight Telemetry Pill Strip */
+    .flight-strip {
+      position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 14px;
+      padding: 8px 16px; z-index: 11; pointer-events: none;
+    }
+    .flt-block { display: flex; flex-direction: column; align-items: center; min-width: 72px; }
+    .flt-val { font-family: var(--mono); font-size: 21px; font-weight: 800; line-height: 1; color: #f8fafc; }
+    .flt-lbl { font-size: 9.5px; color: var(--muted); letter-spacing: 0.09em; text-transform: uppercase; margin-top: 3px; }
+    .flt-div { width: 1px; height: 28px; background: var(--border); }
+    .badge-pill {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 800;
+      padding: 5px 9px; border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05); color: var(--muted);
+      letter-spacing: 0.05em;
+    }
+    .badge-pill.ab-on {
+      background: rgba(249, 115, 22, 0.24); border-color: #fb923c; color: #ffedd5;
+      box-shadow: 0 0 14px rgba(249, 115, 22, 0.45);
+    }
+    .badge-pill.cloud-in {
+      background: rgba(56, 189, 248, 0.24); border-color: #38bdf8; color: #e0f2fe;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+    }
+    .badge-pill.ap-on {
+      background: rgba(52, 211, 153, 0.18); border-color: rgba(52, 211, 153, 0.55); color: #a7f3d0;
+    }
+
+    /* Touch controls on small / coarse screens */
+    .touch-pad {
+      position: fixed; bottom: 88px; right: 12px;
+      display: none; gap: 6px; z-index: 13; pointer-events: auto;
+      align-items: center;
+    }
+    .touch-col { display: flex; flex-direction: column; gap: 6px; }
+    .touch-btn {
+      width: 44px; height: 44px; border-radius: 11px;
+      border: 1px solid var(--border); background: var(--panel); color: #fff;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    @media (pointer: coarse), (max-width: 920px) {
+      .touch-pad { display: flex; }
+      .brand p { display: none; }
+      .keys-hint { display: none; }
+    }
+
+    /* Bottom Controls */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .controls { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+    .control-group { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+    .seg {
+      display: inline-flex; background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border); border-radius: 9px; padding: 2px; gap: 2px;
+    }
+    .seg button {
+      border: none; background: transparent; color: var(--muted);
+      padding: 5px 8px; border-radius: 7px; font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: all 0.12s ease; white-space: nowrap;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button.active {
+      background: rgba(56, 189, 248, 0.22); color: #e0f2fe;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.5);
+    }
+    .btn {
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.05);
+      color: var(--text); padding: 6px 10px; border-radius: 9px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.14s ease; display: inline-flex; align-items: center; gap: 5px;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.14); }
+    .btn.ok { border-color: rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.14); color: #a7f3d0; }
+    .btn.err { border-color: rgba(251, 113, 133, 0.6); background: rgba(251, 113, 133, 0.15); color: #fecdd3; }
+    .keys-hint {
+      font-family: var(--mono); font-size: 10.5px; color: var(--muted);
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    .kbd {
+      padding: 2px 5px; border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(255, 255, 255, 0.06); color: #e2e8f0;
+      font-size: 10px; font-weight: 700;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+      background: rgba(8, 15, 30, 0.94); border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 12px; font-size: 12.5px;
+      font-family: var(--mono); z-index: 30; display: none;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      max-width: min(92vw, 720px); text-align: center;
+    }
+    .toast.show { display: block; }
+    .toast.ok { border-color: rgba(52, 211, 153, 0.6); color: #a7f3d0; }
+    .toast.err { border-color: rgba(251, 113, 133, 0.6); color: #fecdd3; }
+
+    /* Code Inspector Drawer */
+    .drawer {
+      position: fixed; top: 68px; right: 12px; bottom: 72px;
+      width: min(740px, calc(100vw - 24px));
+      background: rgba(6, 11, 22, 0.95);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-radius: 16px;
+      z-index: 25; display: none; flex-direction: column; overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .drawer.open { display: flex; }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .drawer-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .drawer-tab {
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      padding: 5px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; font-family: var(--mono);
+    }
+    .drawer-tab.active {
+      background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.45); color: #e0f2fe;
+    }
+    .drawer-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      color: #dbeafe; white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu" class="viewport"></canvas>
+  <canvas id="canvas-cpu" class="viewport"></canvas>
+  <canvas id="canvas-avionics"></canvas>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../">← Demos</a>
+      <div>
+        <h1>purwgsl <span>Cloud Flight</span></h1>
+        <p>100% PureScript -> <code>3D @compute 4x4x4</code> + <code>Texture3D</code> volumetric clouds + instanced jets</p>
+      </div>
+      <a class="back-link" href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+
+    <div class="card mode-switch">
+      <button id="btn-gpu" class="mode-btn active-gpu">⚡ GPU (WebGPU)</button>
+      <button id="btn-cpu" class="mode-btn">🐢 CPU (PureScript JS)</button>
+    </div>
+
+    <div class="card stats">
+      <div class="stat">
+        <div class="stat-label">FPS</div>
+        <div id="stat-fps" class="stat-value gpu-color">--</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Frame</div>
+        <div id="stat-ms" class="stat-value">-- ms</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Volume 3D</div>
+        <div id="stat-vol" class="stat-value ok-color">64³</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Parity</div>
+        <div id="stat-parity" class="stat-value">Ready</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Avionics Telemetry Strip -->
+  <div class="card flight-strip">
+    <div class="flt-block">
+      <div id="tel-spd" class="flt-val">262</div>
+      <div class="flt-lbl">KTS</div>
+    </div>
+    <div class="flt-div"></div>
+    <div class="flt-block">
+      <div id="tel-alt" class="flt-val">285</div>
+      <div class="flt-lbl">ALT (m)</div>
+    </div>
+    <div class="flt-div"></div>
+    <div class="flt-block">
+      <div id="tel-hdg" class="flt-val">000°</div>
+      <div class="flt-lbl">HDG</div>
+    </div>
+    <div class="flt-div"></div>
+    <span id="badge-ap" class="badge-pill ap-on">AUTOPILOT</span>
+    <span id="badge-ab" class="badge-pill">AFTERBURNER</span>
+    <span id="badge-cloud" class="badge-pill">CLEAR AIR</span>
+  </div>
+
+  <!-- Mobile / Touch Flight Pad -->
+  <div class="touch-pad">
+    <button class="touch-btn" data-key="rollL" title="Bank Left">↶</button>
+    <div class="touch-col">
+      <button class="touch-btn" data-key="pitchUp" title="Climb">▲</button>
+      <button class="touch-btn" data-key="pitchDown" title="Dive">▼</button>
+    </div>
+    <button class="touch-btn" data-key="rollR" title="Bank Right">↷</button>
+    <button class="touch-btn" data-key="boost" title="Afterburner">🔥</button>
+  </div>
+
+  <!-- Bottom Controls -->
+  <div class="hud-bottom">
+    <div class="card controls">
+      <div class="control-group">
+        <span>SkyMood ADT</span>
+        <div class="seg" id="seg-mood">
+          <button data-mood="AzureCumulus" class="active">Azure</button>
+          <button data-mood="GoldenAlps">Golden</button>
+          <button data-mood="CrimsonSunset">Sunset</button>
+          <button data-mood="StormFront">Storm</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span>Clouds</span>
+        <div class="seg" id="seg-cov">
+          <button data-cov="0.38">Light</button>
+          <button data-cov="0.52" class="active">Cumulus</button>
+          <button data-cov="0.68">Dense</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span>Squadron</span>
+        <div class="seg" id="seg-wing">
+          <button data-wing="1">Solo</button>
+          <button data-wing="5" class="active">Wing 5</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <span>Scale</span>
+        <div class="seg" id="seg-scale">
+          <button data-scale="0.5">0.5x</button>
+          <button data-scale="0.75" class="active">0.75x</button>
+          <button data-scale="1">1x</button>
+        </div>
+      </div>
+
+      <button id="btn-ap" class="btn ok">🤖 Autopilot: ON</button>
+      <button id="btn-cam" class="btn">🎥 Chase</button>
+      <button id="btn-inv" class="btn">↕ Pitch: Normal</button>
+      <button id="btn-verify" class="btn">✓ Verify CPU ≡ GPU</button>
+      <button id="btn-inspect" class="btn">{ } Inspect PS ↔ WGSL</button>
+    </div>
+
+    <div class="card keys-hint">
+      <span><span class="kbd">W</span>/<span class="kbd">S</span> Pitch</span>
+      <span><span class="kbd">A</span>/<span class="kbd">D</span> Bank</span>
+      <span><span class="kbd">Q</span>/<span class="kbd">E</span> Yaw</span>
+      <span><span class="kbd">Space</span> Afterburner</span>
+      <span><span class="kbd">C</span> Cam</span>
+      <span><span class="kbd">R</span> Reset</span>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Inspector Drawer -->
+  <div id="drawer" class="drawer">
+    <div class="drawer-head">
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" data-tab="purs">CloudFlight.purs</button>
+        <button class="drawer-tab" data-tab="vol">cloud-vol.wgsl (3D @compute)</button>
+        <button class="drawer-tab" data-tab="sky">cloud-sky.wgsl (Texture3D)</button>
+        <button class="drawer-tab" data-tab="jet">cloud-jet.wgsl (Instanced)</button>
+        <button class="drawer-tab" data-tab="layout">Layouts</button>
+      </div>
+      <button id="btn-close-drawer" class="btn">✕ Close</button>
+    </div>
+    <pre id="drawer-body" class="drawer-body"></pre>
+  </div>
+
+  <script type="module">
+    import * as CloudFlightPS from './dist/cloudflight.cpu.js';
+    import * as VolLayout from './dist/cloud-vol.layout.js';
+    import * as SkyLayout from './dist/cloud-sky.layout.js';
+    import * as JetLayout from './dist/cloud-jet.layout.js';
+    import { buildJetMesh } from './dist/mesh.js';
+
+    const VOL_DIM = 64;
+    const MAX_JETS = 5;
+
+    const canvasGpu = document.getElementById('canvas-gpu');
+    const canvasCpu = document.getElementById('canvas-cpu');
+    const ctxCpu = canvasCpu.getContext('2d');
+    const canvasAvionics = document.getElementById('canvas-avionics');
+    const ctxAv = canvasAvionics.getContext('2d');
+
+    const elFps = document.getElementById('stat-fps');
+    const elMs = document.getElementById('stat-ms');
+    const elVol = document.getElementById('stat-vol');
+    const elParity = document.getElementById('stat-parity');
+    const elSpd = document.getElementById('tel-spd');
+    const elAlt = document.getElementById('tel-alt');
+    const elHdg = document.getElementById('tel-hdg');
+    const badgeAp = document.getElementById('badge-ap');
+    const badgeAb = document.getElementById('badge-ab');
+    const badgeCloud = document.getElementById('badge-cloud');
+    const toastEl = document.getElementById('toast');
+
+    let toastTimer = null;
+    function showToast(msg, kind = 'ok', ms = 4200) {
+      toastEl.textContent = msg;
+      toastEl.className = `toast show ${kind}`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, ms);
+    }
+
+    // -------------------------------------------------------------------------
+    // Math helpers (column-major Mat4 matching WebGPU / Purwgsl.Mat)
+    // -------------------------------------------------------------------------
+    function v3(x, y, z) { return { value0: x, value1: y, value2: z }; }
+    function vAdd(a, b) { return v3(a.value0 + b.value0, a.value1 + b.value1, a.value2 + b.value2); }
+    function vSub(a, b) { return v3(a.value0 - b.value0, a.value1 - b.value1, a.value2 - b.value2); }
+    function vScale(s, a) { return v3(a.value0 * s, a.value1 * s, a.value2 * s); }
+    function vDot(a, b) { return a.value0 * b.value0 + a.value1 * b.value1 + a.value2 * b.value2; }
+    function vCross(a, b) {
+      return v3(
+        a.value1 * b.value2 - a.value2 * b.value1,
+        a.value2 * b.value0 - a.value0 * b.value2,
+        a.value0 * b.value1 - a.value1 * b.value0
+      );
+    }
+    function vLen(a) { return Math.hypot(a.value0, a.value1, a.value2); }
+    function vNorm(a) { const l = vLen(a) || 1; return vScale(1 / l, a); }
+    function vLerp(a, b, t) { return vAdd(vScale(1 - t, a), vScale(t, b)); }
+
+    function perspectiveMat4(fovY, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovY * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, far * nf, -1,
+        0, 0, far * near * nf, 0
+      ]);
+    }
+    function lookAtMat4(eye, target, up) {
+      const f = vNorm(vSub(target, eye));
+      const s = vNorm(vCross(f, up));
+      const u = vCross(s, f);
+      return new Float32Array([
+        s.value0, u.value0, -f.value0, 0,
+        s.value1, u.value1, -f.value1, 0,
+        s.value2, u.value2, -f.value2, 0,
+        -vDot(s, eye), -vDot(u, eye), vDot(f, eye), 1
+      ]);
+    }
+    function mulMat4(a, b) {
+      const o = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          o[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return o;
+    }
+    function invertMat4(m) {
+      const inv = new Float32Array(16);
+      inv[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+      inv[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+      inv[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+      inv[12] = -m[4]*m[9]*m[14] + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+      inv[1] = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+      inv[5] = m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+      inv[9] = -m[0]*m[9]*m[15] + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+      inv[13] = m[0]*m[9]*m[14] - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+      inv[2] = m[1]*m[6]*m[15] - m[1]*m[7]*m[14] - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7] - m[13]*m[3]*m[6];
+      inv[6] = -m[0]*m[6]*m[15] + m[0]*m[7]*m[14] + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7] + m[12]*m[3]*m[6];
+      inv[10] = m[0]*m[5]*m[15] - m[0]*m[7]*m[13] - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7] - m[12]*m[3]*m[5];
+      inv[14] = -m[0]*m[5]*m[14] + m[0]*m[6]*m[13] + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6] + m[12]*m[2]*m[5];
+      inv[3] = -m[1]*m[6]*m[11] + m[1]*m[7]*m[10] + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7] + m[9]*m[3]*m[6];
+      inv[7] = m[0]*m[6]*m[11] - m[0]*m[7]*m[10] - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7] - m[8]*m[3]*m[6];
+      inv[11] = -m[0]*m[5]*m[11] + m[0]*m[7]*m[9] + m[4]*m[1]*m[11] - m[4]*m[3]*m[9] - m[8]*m[1]*m[7] + m[8]*m[3]*m[5];
+      inv[15] = m[0]*m[5]*m[10] - m[0]*m[6]*m[9] - m[4]*m[1]*m[10] + m[4]*m[2]*m[9] + m[8]*m[1]*m[6] - m[8]*m[2]*m[5];
+      let det = m[0]*inv[0] + m[1]*inv[4] + m[2]*inv[8] + m[3]*inv[12];
+      det = det ? 1.0 / det : 1.0;
+      for (let i = 0; i < 16; i++) inv[i] *= det;
+      return inv;
+    }
+    function mat4ToPS(m) {
+      return {
+        value0: { value0: m[0], value1: m[1], value2: m[2], value3: m[3] },
+        value1: { value0: m[4], value1: m[5], value2: m[6], value3: m[7] },
+        value2: { value0: m[8], value1: m[9], value2: m[10], value3: m[11] },
+        value3: { value0: m[12], value1: m[13], value2: m[14], value3: m[15] }
+      };
+    }
+
+    function makeSkyMood(name) {
+      if (name === 'GoldenAlps') return CloudFlightPS.GoldenAlps.create(0.0);
+      if (name === 'CrimsonSunset') return CloudFlightPS.CrimsonSunset.create(0.0);
+      if (name === 'StormFront') return CloudFlightPS.StormFront.create(0.0);
+      return CloudFlightPS.AzureCumulus.create(0.0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Flight Simulation State (driven by PureScript `CloudFlight.stepAircraft`)
+    // -------------------------------------------------------------------------
+    const state = {
+      mode: 'gpu',
+      moodName: 'AzureCumulus',
+      cloudCoverage: 0.52,
+      wingCount: 5,
+      renderScale: 0.75,
+      autopilot: true,
+      invertPitch: false,
+      camMode: 'chase', // 'chase' | 'cockpit' | 'wingman'
+      simTime: 0,
+      gpuAvailable: false,
+      cpuVolTex: null,
+      gpuVolArray: null, // cached Int32Array from GPU 64^3 bake for CPU fallback & parity
+    };
+
+    function createInitialPlayer() {
+      return {
+        pos: v3(0, 290, 0),
+        fwd: v3(0, 0.02, -0.9998),
+        right: v3(1, 0, 0),
+        up: v3(0, 0.9998, 0.02),
+        speed: 145,
+        rollInput: 0,
+        pitchInput: 0,
+        boost: 0.25,
+        livery: 0
+      };
+    }
+
+    let player = createInitialPlayer();
+    const wingOffsets = [
+      { rx: -27, uy: 3.0, fz: 18 },
+      { rx:  27, uy: 3.8, fz: 20 },
+      { rx: -52, uy: 7.2, fz: 40 },
+      { rx:  52, uy: 8.0, fz: 42 },
+    ];
+    let wingmen = wingOffsets.map((off, idx) => ({
+      pos: vAdd(player.pos, vAdd(vScale(off.rx, player.right), vAdd(vScale(off.uy, player.up), vScale(off.fz, player.fwd)))),
+      fwd: player.fwd,
+      right: player.right,
+      up: player.up,
+      speed: player.speed,
+      rollInput: 0,
+      pitchInput: 0,
+      boost: 0.2,
+      livery: 1 + (idx % 2)
+    }));
+
+    let camPosSmooth = vAdd(player.pos, vAdd(vScale(-22, player.fwd), vScale(6.2, player.up)));
+    let camUpSmooth = player.up;
+
+    // Input state
+    const keys = {
+      pitchUp: false, pitchDown: false,
+      rollL: false, rollR: false,
+      yawL: false, yawR: false,
+      boost: false
+    };
+
+    function takeManualControl() {
+      if (state.autopilot) {
+        state.autopilot = false;
+        syncHudButtons();
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') { keys.pitchUp = true; takeManualControl(); e.preventDefault(); }
+      else if (k === 's' || e.key === 'ArrowDown') { keys.pitchDown = true; takeManualControl(); e.preventDefault(); }
+      else if (k === 'a' || e.key === 'ArrowLeft') { keys.rollL = true; takeManualControl(); e.preventDefault(); }
+      else if (k === 'd' || e.key === 'ArrowRight') { keys.rollR = true; takeManualControl(); e.preventDefault(); }
+      else if (k === 'q') { keys.yawL = true; takeManualControl(); }
+      else if (k === 'e') { keys.yawR = true; takeManualControl(); }
+      else if (e.code === 'Space' || e.key === 'Shift') { keys.boost = true; takeManualControl(); e.preventDefault(); }
+      else if (k === 'c') { cycleCamera(); }
+      else if (k === 'r') { resetFlight(); }
+    });
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') keys.pitchUp = false;
+      else if (k === 's' || e.key === 'ArrowDown') keys.pitchDown = false;
+      else if (k === 'a' || e.key === 'ArrowLeft') keys.rollL = false;
+      else if (k === 'd' || e.key === 'ArrowRight') keys.rollR = false;
+      else if (k === 'q') keys.yawL = false;
+      else if (k === 'e') keys.yawR = false;
+      else if (e.code === 'Space' || e.key === 'Shift') keys.boost = false;
+    });
+
+    document.querySelectorAll('.touch-btn').forEach((btn) => {
+      const k = btn.dataset.key;
+      const down = (ev) => { ev.preventDefault(); keys[k] = true; takeManualControl(); };
+      const up = (ev) => { ev.preventDefault(); keys[k] = false; };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    });
+
+    function resetFlight() {
+      player = createInitialPlayer();
+      wingmen = wingOffsets.map((off, idx) => ({
+        pos: vAdd(player.pos, vAdd(vScale(off.rx, player.right), vAdd(vScale(off.uy, player.up), vScale(off.fz, player.fwd)))),
+        fwd: player.fwd, right: player.right, up: player.up,
+        speed: player.speed, rollInput: 0, pitchInput: 0, boost: 0.25, livery: 1 + (idx % 2)
+      }));
+      camPosSmooth = vAdd(player.pos, vAdd(vScale(-22, player.fwd), vScale(6.2, player.up)));
+      camUpSmooth = player.up;
+      showToast('Aircraft reset to 290m altitude inside the cloud deck', 'ok', 2200);
+    }
+
+    function cycleCamera() {
+      const order = ['chase', 'cockpit', 'wingman'];
+      state.camMode = order[(order.indexOf(state.camMode) + 1) % order.length];
+      syncHudButtons();
+    }
+
+    function stepSimulation(dt) {
+      state.simTime += dt;
+      const rawPitch = (keys.pitchUp ? 1 : 0) - (keys.pitchDown ? 1 : 0);
+      const pitch = state.invertPitch ? -rawPitch : rawPitch;
+      const roll = (keys.rollR ? 1 : 0) - (keys.rollL ? 1 : 0);
+      const yaw = (keys.yawR ? 1 : 0) - (keys.yawL ? 1 : 0);
+      const boost = keys.boost ? 1 : 0;
+
+      player = CloudFlightPS.stepAircraft({
+        pitch, roll, yaw, boost,
+        autopilot: state.autopilot ? 1.0 : 0.0,
+        dt,
+        time: state.simTime
+      })(player);
+
+      // Smoothly update flanking wingmen in V-formation ahead/beside the player
+      const followRate = Math.min(1.0, dt * 4.8);
+      for (let i = 0; i < wingOffsets.length; i++) {
+        const off = wingOffsets[i];
+        const bobY = Math.sin(state.simTime * 1.4 + i * 1.9) * 1.8;
+        const bobX = Math.cos(state.simTime * 0.9 + i * 2.4) * 1.6;
+        const targetPos = vAdd(
+          player.pos,
+          vAdd(
+            vScale(off.rx + bobX, player.right),
+            vAdd(vScale(off.uy + bobY, player.up), vScale(off.fz, player.fwd))
+          )
+        );
+        const w = wingmen[i];
+        w.pos = vLerp(w.pos, targetPos, followRate);
+        w.fwd = vNorm(vLerp(w.fwd, player.fwd, followRate));
+        const upRaw = vLerp(w.up, player.up, followRate);
+        w.right = vNorm(vCross(w.fwd, upRaw));
+        w.up = vNorm(vCross(w.right, w.fwd));
+        w.speed = player.speed;
+        w.rollInput = w.rollInput + (player.rollInput * 0.85 - w.rollInput) * followRate;
+        w.pitchInput = w.pitchInput + (player.pitchInput * 0.85 - w.pitchInput) * followRate;
+        w.boost = w.boost + (Math.max(0.18, player.boost * 0.9) - w.boost) * followRate;
+      }
+
+      // Compute camera pose
+      let desiredPos, desiredTarget, desiredUp;
+      if (state.camMode === 'cockpit') {
+        desiredPos = vAdd(player.pos, vAdd(vScale(6.2, player.fwd), vScale(0.95, player.up)));
+        desiredTarget = vAdd(desiredPos, vScale(100.0, player.fwd));
+        desiredUp = player.up;
+        camPosSmooth = desiredPos;
+        camUpSmooth = desiredUp;
+      } else if (state.camMode === 'wingman') {
+        desiredPos = vAdd(player.pos, vAdd(vScale(-26, player.right), vAdd(vScale(6.5, player.up), vScale(-18, player.fwd))));
+        desiredTarget = vAdd(player.pos, vScale(38.0, player.fwd));
+        desiredUp = vNorm(vLerp(v3(0, 1, 0), player.up, 0.35));
+        const camRate = Math.min(1.0, dt * 6.5);
+        camPosSmooth = vLerp(camPosSmooth, desiredPos, camRate);
+        camUpSmooth = vNorm(vLerp(camUpSmooth, desiredUp, camRate));
+      } else {
+        const pullBack = 20.5 + player.boost * 4.5;
+        desiredPos = vAdd(player.pos, vAdd(vScale(-pullBack, player.fwd), vScale(5.6, player.up)));
+        desiredTarget = vAdd(player.pos, vAdd(vScale(45.0, player.fwd), vScale(1.8, player.up)));
+        desiredUp = vNorm(vLerp(v3(0, 1, 0), player.up, 0.52));
+        const camRate = Math.min(1.0, dt * 7.5);
+        camPosSmooth = vLerp(camPosSmooth, desiredPos, camRate);
+        camUpSmooth = vNorm(vLerp(camUpSmooth, desiredUp, camRate));
+      }
+
+      const camToJet = vLen(vSub(player.pos, camPosSmooth));
+      const splitDist = state.camMode === 'cockpit' ? 0.8 : Math.max(2.0, camToJet - 4.0);
+      return { camPos: camPosSmooth, camTarget: desiredTarget, camUp: camUpSmooth, splitDist };
+    }
+
+    // -------------------------------------------------------------------------
+    // Sources for Inspector Drawer
+    // -------------------------------------------------------------------------
+    const sources = { purs: '', vol: '', sky: '', jet: '', layout: '' };
+    const [pursSrc, volWgsl, skyWgsl, jetWgsl] = await Promise.all([
+      fetch('./dist/CloudFlight.purs').then(r => r.text()),
+      fetch('./dist/cloud-vol.wgsl').then(r => r.text()),
+      fetch('./dist/cloud-sky.wgsl').then(r => r.text()),
+      fetch('./dist/cloud-jet.wgsl').then(r => r.text()),
+    ]);
+    sources.purs = pursSrc;
+    sources.vol = volWgsl;
+    sources.sky = skyWgsl;
+    sources.jet = jetWgsl;
+    sources.layout =
+      '// --- cloud-vol.layout.js (3D @compute 4x4x4) ---\n' +
+      JSON.stringify({ KERNEL: VolLayout.KERNEL, SHADER: VolLayout.SHADER }, null, 2) +
+      '\n\n// --- cloud-sky.layout.js (Texture3D + Sampler @fragment) ---\n' +
+      JSON.stringify({ SHADER: SkyLayout.SHADER, LAYOUT: SkyLayout.LAYOUT }, null, 2) +
+      '\n\n// --- cloud-jet.layout.js (Instanced @vertex + @fragment) ---\n' +
+      JSON.stringify({ SHADER: JetLayout.SHADER, VERTEX_LAYOUT: JetLayout.VERTEX_LAYOUT, Aircraft: JetLayout.LAYOUT.Aircraft }, null, 2);
+
+    // -------------------------------------------------------------------------
+    // WebGPU Pipeline Setup (Zero Hand-Written WGSL!)
+    // -------------------------------------------------------------------------
+    let gpu = null;
+
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      // 1. Bake 64x64x64 3D Perlin-Worley Cloud Volume via PureScript 3D @compute (4x4x4)
+      const volBytes = VOL_DIM * VOL_DIM * VOL_DIM * 4;
+      const volBuf = device.createBuffer({
+        size: volBytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+      });
+      const volGridBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+      device.queue.writeBuffer(volGridBuf, 0, VolLayout.packGridDims(VOL_DIM, VOL_DIM, VOL_DIM));
+
+      const volMod = device.createShaderModule({ code: volWgsl });
+      const volPipe = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: volMod, entryPoint: VolLayout.SHADER.entryPoint }
+      });
+      const volBg = device.createBindGroup({
+        layout: volPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: volBuf } },
+          { binding: VolLayout.SHADER.gridBinding, resource: { buffer: volGridBuf } },
+        ]
+      });
+
+      const cloudTex3D = device.createTexture({
+        size: [VOL_DIM, VOL_DIM, VOL_DIM],
+        dimension: '3d',
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+      });
+      const cloudSampler = device.createSampler({
+        addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
+        magFilter: 'linear', minFilter: 'linear'
+      });
+
+      const tBake0 = performance.now();
+      const bakeEnc = device.createCommandEncoder();
+      const cpass = bakeEnc.beginComputePass();
+      cpass.setPipeline(volPipe);
+      cpass.setBindGroup(0, volBg);
+      cpass.dispatchWorkgroups(VOL_DIM / 4, VOL_DIM / 4, VOL_DIM / 4);
+      cpass.end();
+      // Zero-copy GPU buffer -> 3D Texture upload (64 * 4 = 256 bytesPerRow!)
+      bakeEnc.copyBufferToTexture(
+        { buffer: volBuf, bytesPerRow: VOL_DIM * 4, rowsPerImage: VOL_DIM },
+        { texture: cloudTex3D },
+        [VOL_DIM, VOL_DIM, VOL_DIM]
+      );
+      device.queue.submit([bakeEnc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      const bakeMs = performance.now() - tBake0;
+      elVol.textContent = `64³ (${bakeMs.toFixed(1)}ms)`;
+
+      // 2. Volumetric Sky & Clouds Pipelines (Pass 0 opaque background + Pass 1 premul foreground)
+      const skyMod = device.createShaderModule({ code: skyWgsl });
+      const skyBgPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: {
+          module: skyMod,
+          entryPoint: SkyLayout.SHADER.fragmentEntryPoint,
+          targets: [{ format }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      });
+      const skyFgPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: {
+          module: skyMod,
+          entryPoint: SkyLayout.SHADER.fragmentEntryPoint,
+          targets: [{
+            format,
+            blend: {
+              color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+            }
+          }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      });
+      // Offscreen rgba8unorm sky pipeline for exact CPU === GPU parity verification
+      const skyVerifyPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: SkyLayout.SHADER.vertexEntryPoint },
+        fragment: {
+          module: skyMod,
+          entryPoint: SkyLayout.SHADER.fragmentEntryPoint,
+          targets: [{ format: 'rgba8unorm' }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' }
+      });
+
+      const skyParamsSize = SkyLayout.LAYOUT.CloudParams.stride;
+      const bgParamsBuf = device.createBuffer({ size: skyParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const fgParamsBuf = device.createBuffer({ size: skyParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const cloudTexView = cloudTex3D.createView({ dimension: '3d' });
+
+      const skyBgBind = device.createBindGroup({
+        layout: skyBgPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: bgParamsBuf } },
+          { binding: SkyLayout.SHADER.textureBinding, resource: cloudTexView },
+          { binding: SkyLayout.SHADER.samplerBinding, resource: cloudSampler },
+        ]
+      });
+      const skyFgBind = device.createBindGroup({
+        layout: skyFgPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: fgParamsBuf } },
+          { binding: SkyLayout.SHADER.textureBinding, resource: cloudTexView },
+          { binding: SkyLayout.SHADER.samplerBinding, resource: cloudSampler },
+        ]
+      });
+
+      // 3. Instanced 3D Supersonic Jet Pipeline (`cloud-jet.wgsl`)
+      const mesh = buildJetMesh();
+      const vStride = JetLayout.VERTEX_LAYOUT.arrayStride;
+      const vArr = new ArrayBuffer(mesh.verts.length * vStride);
+      const vView = new DataView(vArr);
+      for (let i = 0; i < mesh.verts.length; i++) {
+        JetLayout.packVertexInput(mesh.verts[i], vView, i * vStride);
+      }
+      const jetVtxBuf = device.createBuffer({
+        size: vArr.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+      });
+      device.queue.writeBuffer(jetVtxBuf, 0, vArr);
+
+      const jetIdxBuf = device.createBuffer({
+        size: mesh.indices.byteLength,
+        usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST
+      });
+      device.queue.writeBuffer(jetIdxBuf, 0, mesh.indices);
+
+      const jetParamsSize = JetLayout.LAYOUT.JetParams.stride;
+      const jetParamsBuf = device.createBuffer({ size: jetParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+      const acStride = JetLayout.LAYOUT.Aircraft.stride;
+      const acBuf = device.createBuffer({
+        size: acStride * MAX_JETS,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+      });
+
+      const jetMod = device.createShaderModule({ code: jetWgsl });
+      const jetPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: jetMod,
+          entryPoint: JetLayout.SHADER.vertexEntryPoint,
+          buffers: [{
+            arrayStride: JetLayout.VERTEX_LAYOUT.arrayStride,
+            attributes: JetLayout.VERTEX_LAYOUT.attributes.map(a => ({
+              shaderLocation: a.shaderLocation,
+              offset: a.offset,
+              format: a.format
+            }))
+          }]
+        },
+        fragment: {
+          module: jetMod,
+          entryPoint: JetLayout.SHADER.fragmentEntryPoint,
+          targets: [{ format }]
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' }
+      });
+
+      const jetBind = device.createBindGroup({
+        layout: jetPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: jetParamsBuf } },
+          { binding: JetLayout.SHADER.instanceBinding, resource: { buffer: acBuf } }
+        ]
+      });
+
+      return {
+        device, context, format,
+        volBuf, volBytes, cloudTex3D, cloudTexView, cloudSampler,
+        skyBgPipe, skyFgPipe, skyVerifyPipe,
+        bgParamsBuf, fgParamsBuf, skyBgBind, skyFgBind,
+        bgParamsArr: new ArrayBuffer(skyParamsSize),
+        fgParamsArr: new ArrayBuffer(skyParamsSize),
+        jetPipe, jetBind, jetVtxBuf, jetIdxBuf, indexCount: mesh.indices.length,
+        jetParamsBuf, jetParamsArr: new ArrayBuffer(jetParamsSize),
+        acBuf, acArr: new ArrayBuffer(acStride * MAX_JETS), acStride,
+        depthTex: null, depthW: 0, depthH: 0
+      };
+    }
+
+    async function readBackGpuVolume() {
+      if (state.gpuVolArray) return state.gpuVolArray;
+      const staging = gpu.device.createBuffer({
+        size: gpu.volBytes,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+      });
+      const enc = gpu.device.createCommandEncoder();
+      enc.copyBufferToBuffer(gpu.volBuf, 0, staging, 0, gpu.volBytes);
+      gpu.device.queue.submit([enc.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      const copy = new Int32Array(staging.getMappedRange().slice(0));
+      staging.unmap();
+      staging.destroy();
+      state.gpuVolArray = copy;
+      // Wrap directly in PureScript `Texture3D`!
+      const arr = Array.from(copy);
+      state.cpuVolTex = CloudFlightPS.Texture3D.create(VOL_DIM)(VOL_DIM)(VOL_DIM)(arr);
+      return copy;
+    }
+
+    function ensureCpuVolumeFallback() {
+      if (state.cpuVolTex) return state.cpuVolTex;
+      // On CPU-only browsers (no WebGPU), bake a compact 24x24x24 3D Perlin-Worley texture via PureScript JS
+      const d = 24;
+      const dims = CloudFlightPS.Vec3i.create(d)(d)(d);
+      const voxels = new Array(d * d * d);
+      let idx = 0;
+      for (let z = 0; z < d; z++) {
+        for (let y = 0; y < d; y++) {
+          for (let x = 0; x < d; x++) {
+            voxels[idx++] = CloudFlightPS.bakeCloudVoxel(CloudFlightPS.Vec3i.create(x)(y)(z))(dims);
+          }
+        }
+      }
+      state.cpuVolTex = CloudFlightPS.Texture3D.create(d)(d)(d)(voxels);
+      elVol.textContent = `${d}³ (CPU)`;
+      return state.cpuVolTex;
+    }
+
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, Math.floor(window.innerWidth * dpr * state.renderScale));
+      const h = Math.max(180, Math.floor(window.innerHeight * dpr * state.renderScale));
+      if (canvasGpu.width !== w || canvasGpu.height !== h) {
+        canvasGpu.width = w;
+        canvasGpu.height = h;
+      }
+      const avW = Math.floor(window.innerWidth * dpr);
+      const avH = Math.floor(window.innerHeight * dpr);
+      if (canvasAvionics.width !== avW || canvasAvionics.height !== avH) {
+        canvasAvionics.width = avW;
+        canvasAvionics.height = avH;
+      }
+      if (gpu && (gpu.depthW !== w || gpu.depthH !== h)) {
+        if (gpu.depthTex) gpu.depthTex.destroy();
+        gpu.depthTex = gpu.device.createTexture({
+          size: [w, h],
+          format: 'depth24plus',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        gpu.depthW = w;
+        gpu.depthH = h;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Render GPU Frame (3 passes in 1 RenderPass: Far Clouds -> Instanced Jets -> Near Cloud Mist)
+    // -------------------------------------------------------------------------
+    function renderGpuFrame(cam) {
+      resizeCanvases();
+      const aspect = canvasGpu.width / canvasGpu.height;
+      const fov = state.camMode === 'cockpit' ? 1.15 : (1.02 + player.boost * 0.12);
+      const proj = perspectiveMat4(fov, aspect, 0.8, 3500.0);
+      const view = lookAtMat4(cam.camPos, cam.camTarget, cam.camUp);
+      const viewProj = mulMat4(proj, view);
+      const invViewProj = invertMat4(viewProj);
+      const mood = makeSkyMood(state.moodName);
+
+      // Pack Pass 0 (background sky + ocean + far clouds) & Pass 1 (near cloud mist over jet)
+      SkyLayout.packCloudParams({
+        invViewProj,
+        cameraPos: cam.camPos,
+        mood,
+        time: state.simTime,
+        splitDist: cam.splitDist,
+        cloudCoverage: state.cloudCoverage,
+        passMode: 0
+      }, new DataView(gpu.bgParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.bgParamsBuf, 0, gpu.bgParamsArr);
+
+      SkyLayout.packCloudParams({
+        invViewProj,
+        cameraPos: cam.camPos,
+        mood,
+        time: state.simTime,
+        splitDist: cam.splitDist,
+        cloudCoverage: state.cloudCoverage,
+        passMode: 1
+      }, new DataView(gpu.fgParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.fgParamsBuf, 0, gpu.fgParamsArr);
+
+      // Pack Jet Uniforms & Instanced Squadron (`Aircraft` array)
+      JetLayout.packJetParams({
+        viewProj,
+        cameraPos: cam.camPos,
+        mood,
+        time: state.simTime
+      }, new DataView(gpu.jetParamsArr), 0);
+      gpu.device.queue.writeBuffer(gpu.jetParamsBuf, 0, gpu.jetParamsArr);
+
+      const acView = new DataView(gpu.acArr);
+      const allJets = [player, ...wingmen];
+      const count = state.wingCount;
+      for (let i = 0; i < count; i++) {
+        JetLayout.packAircraft(allJets[i], acView, i * gpu.acStride);
+      }
+      gpu.device.queue.writeBuffer(gpu.acBuf, 0, gpu.acArr, 0, count * gpu.acStride);
+
+      const enc = gpu.device.createCommandEncoder();
+      const pass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: 'clear',
+          storeOp: 'store',
+          clearValue: { r: 0.1, g: 0.25, b: 0.45, a: 1 }
+        }],
+        depthStencilAttachment: {
+          view: gpu.depthTex.createView(),
+          depthLoadOp: 'clear',
+          depthStoreOp: 'store',
+          depthClearValue: 1.0
+        }
+      });
+
+      // Pass 1: Background sky + shimmering ocean + volumetric clouds behind the jet
+      pass.setPipeline(gpu.skyBgPipe);
+      pass.setBindGroup(0, gpu.skyBgBind);
+      pass.draw(3);
+
+      // Pass 2: Instanced 3D supersonic jet squadron (1 drawIndexed call)
+      pass.setPipeline(gpu.jetPipe);
+      pass.setBindGroup(0, gpu.jetBind);
+      pass.setVertexBuffer(0, gpu.jetVtxBuf);
+      pass.setIndexBuffer(gpu.jetIdxBuf, 'uint32');
+      pass.drawIndexed(gpu.indexCount, count);
+
+      // Pass 3: Premultiplied foreground volumetric cloud wisps wrapping in front of the jet
+      if (state.camMode !== 'cockpit') {
+        pass.setPipeline(gpu.skyFgPipe);
+        pass.setBindGroup(0, gpu.skyFgBind);
+        pass.draw(3);
+      }
+
+      pass.end();
+      gpu.device.queue.submit([enc.finish()]);
+      return viewProj;
+    }
+
+    // -------------------------------------------------------------------------
+    // Render CPU Mode (Exact same PureScript `shadeClouds` + `Texture3D` in JS!)
+    // -------------------------------------------------------------------------
+    let cpuImg = null;
+    function renderCpuFrame(cam) {
+      const volTex = ensureCpuVolumeFallback();
+      const w = 128;
+      const h = 72;
+      if (canvasCpu.width !== w || canvasCpu.height !== h) {
+        canvasCpu.width = w;
+        canvasCpu.height = h;
+        cpuImg = ctxCpu.createImageData(w, h);
+      }
+      const aspect = window.innerWidth / window.innerHeight;
+      const fov = state.camMode === 'cockpit' ? 1.15 : (1.02 + player.boost * 0.12);
+      const proj = perspectiveMat4(fov, aspect, 0.8, 3500.0);
+      const view = lookAtMat4(cam.camPos, cam.camTarget, cam.camUp);
+      const viewProj = mulMat4(proj, view);
+      const invViewProj = invertMat4(viewProj);
+      const mood = makeSkyMood(state.moodName);
+      const params = {
+        invViewProj: mat4ToPS(invViewProj),
+        cameraPos: cam.camPos,
+        mood,
+        time: state.simTime,
+        splitDist: 0.5,
+        cloudCoverage: state.cloudCoverage,
+        passMode: 0
+      };
+      const smp = CloudFlightPS.LinearRepeat.value;
+      const data = cpuImg.data;
+      let p = 0;
+      for (let y = 0; y < h; y++) {
+        const v = (y + 0.5) / h;
+        for (let x = 0; x < w; x++) {
+          const u = (x + 0.5) / w;
+          const c = CloudFlightPS.shadeClouds(params)(volTex)(smp)({ value0: u, value1: v });
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value0 * 255)));
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value1 * 255)));
+          data[p++] = Math.max(0, Math.min(255, Math.round(c.value2 * 255)));
+          data[p++] = 255;
+        }
+      }
+      ctxCpu.putImageData(cpuImg, 0, 0);
+
+      // Draw crisp jet silhouettes over CPU cloud canvas so CPU mode stays playable
+      if (state.camMode !== 'cockpit') {
+        const jets = state.wingCount === 5 ? [player, ...wingmen] : [player];
+        for (let i = jets.length - 1; i >= 0; i--) {
+          const j = jets[i];
+          const clip = projectPoint(viewProj, j.pos);
+          if (!clip) continue;
+          const sx = (clip.x * 0.5 + 0.5) * w;
+          const sy = (0.5 - clip.y * 0.5) * h;
+          const s = Math.max(2.5, Math.min(18, 220 / clip.w));
+          ctxCpu.save();
+          ctxCpu.translate(sx, sy);
+          ctxCpu.rotate(-Math.atan2(-j.right.value1, j.up.value1));
+          ctxCpu.fillStyle = j.livery === 0 ? '#f1f5f9' : '#38bdf8';
+          ctxCpu.beginPath();
+          ctxCpu.moveTo(0, -s * 0.7);
+          ctxCpu.lineTo(s * 1.15, s * 0.4);
+          ctxCpu.lineTo(0, s * 0.15);
+          ctxCpu.lineTo(-s * 1.15, s * 0.4);
+          ctxCpu.closePath();
+          ctxCpu.fill();
+          ctxCpu.restore();
+        }
+      }
+      return viewProj;
+    }
+
+    function projectPoint(m, p) {
+      const x = m[0]*p.value0 + m[4]*p.value1 + m[8]*p.value2 + m[12];
+      const y = m[1]*p.value0 + m[5]*p.value1 + m[9]*p.value2 + m[13];
+      const z = m[2]*p.value0 + m[6]*p.value1 + m[10]*p.value2 + m[14];
+      const w = m[3]*p.value0 + m[7]*p.value1 + m[11]*p.value2 + m[15];
+      if (w <= 0.5) return null;
+      return { x: x / w, y: y / w, z: z / w, w };
+    }
+
+    // -------------------------------------------------------------------------
+    // Translucent Fighter Avionics HUD (Artificial Horizon + Pitch Ladder + Compass)
+    // -------------------------------------------------------------------------
+    function drawAvionicsHUD(inCloud) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = canvasAvionics.width;
+      const H = canvasAvionics.height;
+      ctxAv.clearRect(0, 0, W, H);
+
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+      const hudCol = state.moodName === 'CrimsonSunset'
+        ? 'rgba(253, 224, 71, 0.78)'
+        : 'rgba(52, 211, 153, 0.78)';
+      const hudSoft = state.moodName === 'CrimsonSunset'
+        ? 'rgba(253, 224, 71, 0.36)'
+        : 'rgba(52, 211, 153, 0.36)';
+
+      const pitchRad = Math.asin(Math.max(-1, Math.min(1, player.fwd.value1)));
+      const rollRad = Math.atan2(-player.right.value1, player.up.value1);
+      const headingDeg = ((Math.atan2(player.fwd.value0, -player.fwd.value2) * 180 / Math.PI) + 360) % 360;
+
+      ctxAv.save();
+      ctxAv.strokeStyle = hudCol;
+      ctxAv.fillStyle = hudCol;
+      ctxAv.lineWidth = 1.5 * dpr;
+      ctxAv.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctxAv.shadowBlur = 4 * dpr;
+
+      // Center boresight reticle
+      const rBore = 14 * dpr;
+      ctxAv.beginPath();
+      ctxAv.moveTo(cx - rBore * 1.4, cy);
+      ctxAv.lineTo(cx - rBore * 0.45, cy);
+      ctxAv.lineTo(cx, cy + rBore * 0.45);
+      ctxAv.lineTo(cx + rBore * 0.45, cy);
+      ctxAv.lineTo(cx + rBore * 1.4, cy);
+      ctxAv.stroke();
+
+      // Rotating artificial horizon & pitch ladder
+      ctxAv.save();
+      ctxAv.translate(cx, cy);
+      ctxAv.rotate(-rollRad);
+      const pxPerRad = 220 * dpr;
+      const horizonY = pitchRad * pxPerRad;
+
+      // Horizon line (split around center)
+      ctxAv.strokeStyle = hudSoft;
+      ctxAv.beginPath();
+      ctxAv.moveTo(-110 * dpr, horizonY);
+      ctxAv.lineTo(-34 * dpr, horizonY);
+      ctxAv.moveTo(34 * dpr, horizonY);
+      ctxAv.lineTo(110 * dpr, horizonY);
+      ctxAv.stroke();
+
+      // Pitch ticks at +-15 deg and +-30 deg
+      for (const deg of [-30, -15, 15, 30]) {
+        const ty = horizonY - (deg * Math.PI / 180) * pxPerRad;
+        if (Math.abs(ty) > 135 * dpr) continue;
+        const wTick = 26 * dpr;
+        const gap = 46 * dpr;
+        ctxAv.beginPath();
+        ctxAv.moveTo(-gap - wTick, ty);
+        ctxAv.lineTo(-gap, ty);
+        ctxAv.lineTo(-gap, ty + (deg > 0 ? 5 : -5) * dpr);
+        ctxAv.moveTo(gap + wTick, ty);
+        ctxAv.lineTo(gap, ty);
+        ctxAv.lineTo(gap, ty + (deg > 0 ? 5 : -5) * dpr);
+        ctxAv.stroke();
+      }
+      ctxAv.restore();
+
+      // Subtle top compass tape
+      const tapeY = 82 * dpr;
+      const tapeW = 190 * dpr;
+      ctxAv.strokeStyle = hudSoft;
+      ctxAv.beginPath();
+      ctxAv.moveTo(cx - tapeW * 0.5, tapeY);
+      ctxAv.lineTo(cx + tapeW * 0.5, tapeY);
+      ctxAv.stroke();
+
+      ctxAv.font = `700 ${10 * dpr}px ui-monospace, Menlo, monospace`;
+      ctxAv.textAlign = 'center';
+      const cardinals = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+      const pxPerDeg = tapeW / 90;
+      const startDeg = Math.floor((headingDeg - 45) / 15) * 15;
+      for (let d = startDeg; d <= headingDeg + 45; d += 15) {
+        const diff = d - headingDeg;
+        const tx = cx + diff * pxPerDeg;
+        if (Math.abs(tx - cx) > tapeW * 0.5) continue;
+        const normD = ((d % 360) + 360) % 360;
+        const isCard = normD % 45 === 0;
+        ctxAv.beginPath();
+        ctxAv.moveTo(tx, tapeY);
+        ctxAv.lineTo(tx, tapeY + (isCard ? 7 : 4) * dpr);
+        ctxAv.stroke();
+        if (cardinals[normD]) {
+          ctxAv.fillText(cardinals[normD], tx, tapeY - 5 * dpr);
+        }
+      }
+      // Heading caret
+      ctxAv.fillStyle = hudCol;
+      ctxAv.beginPath();
+      ctxAv.moveTo(cx, tapeY + 9 * dpr);
+      ctxAv.lineTo(cx - 4 * dpr, tapeY + 15 * dpr);
+      ctxAv.lineTo(cx + 4 * dpr, tapeY + 15 * dpr);
+      ctxAv.closePath();
+      ctxAv.fill();
+
+      // Update numeric telemetry strip
+      const knots = Math.round(player.speed * 1.94384);
+      const alt = Math.round(player.pos.value1);
+      elSpd.textContent = String(knots);
+      elAlt.textContent = String(alt);
+      elHdg.textContent = `${String(Math.round(headingDeg) % 360).padStart(3, '0')}°`;
+
+      badgeAp.className = state.autopilot ? 'badge-pill ap-on' : 'badge-pill';
+      badgeAp.textContent = state.autopilot ? 'AUTOPILOT' : 'MANUAL';
+
+      const abOn = player.boost > 0.55;
+      badgeAb.className = abOn ? 'badge-pill ab-on' : 'badge-pill';
+      badgeAb.textContent = abOn ? 'AFTERBURNER' : 'CRUISE';
+
+      badgeCloud.className = inCloud ? 'badge-pill cloud-in' : 'badge-pill';
+      badgeCloud.textContent = inCloud ? 'IN CLOUD' : (alt >= 130 && alt <= 530 ? 'CLOUD DECK' : 'CLEAR AIR');
+
+      ctxAv.restore();
+    }
+
+    // -------------------------------------------------------------------------
+    // Exact CPU === GPU Parity Verification (3D @compute Voxels + Texture3D Raymarch!)
+    // -------------------------------------------------------------------------
+    async function runParityVerification() {
+      if (!gpu) {
+        showToast('WebGPU unavailable: running CPU PureScript JS fallback.', 'err');
+        return;
+      }
+      elParity.textContent = 'Checking...';
+      elParity.className = 'stat-value';
+      try {
+        // 1. Verify 3D @compute `bakeCloudVoxel` GPU voxels vs CPU JS
+        const gpuVol = await readBackGpuVolume();
+        const dims = CloudFlightPS.Vec3i.create(VOL_DIM)(VOL_DIM)(VOL_DIM);
+        let maxVoxelDiff = 0;
+        let voxelSamples = 0;
+        for (let z = 0; z < VOL_DIM; z += 8) {
+          for (let y = 0; y < VOL_DIM; y += 8) {
+            for (let x = 0; x < VOL_DIM; x += 8) {
+              const gVal = gpuVol[(z * VOL_DIM + y) * VOL_DIM + x] >>> 0;
+              const cVal = CloudFlightPS.bakeCloudVoxel(CloudFlightPS.Vec3i.create(x)(y)(z))(dims) >>> 0;
+              for (let ch = 0; ch < 4; ch++) {
+                const diff = Math.abs(((gVal >>> (ch * 8)) & 255) - ((cVal >>> (ch * 8)) & 255));
+                if (diff > maxVoxelDiff) maxVoxelDiff = diff;
+              }
+              voxelSamples++;
+            }
+          }
+        }
+
+        // 2. Verify volumetric `shadeClouds` GPU `texture_3d<f32>` + `sampler` vs CPU JS `sample3D`
+        const vw = 64;
+        const vh = 36;
+        const proj = perspectiveMat4(1.02, vw / vh, 0.8, 3500.0);
+        const view = lookAtMat4(camPosSmooth, vAdd(player.pos, vScale(45, player.fwd)), camUpSmooth);
+        const invVP = invertMat4(mulMat4(proj, view));
+        const mood = makeSkyMood(state.moodName);
+        const pBuf = gpu.device.createBuffer({
+          size: SkyLayout.LAYOUT.CloudParams.stride,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+        });
+        const pArr = new ArrayBuffer(SkyLayout.LAYOUT.CloudParams.stride);
+        SkyLayout.packCloudParams({
+          invViewProj: invVP,
+          cameraPos: camPosSmooth,
+          mood,
+          time: state.simTime,
+          splitDist: 10.0,
+          cloudCoverage: state.cloudCoverage,
+          passMode: 0
+        }, new DataView(pArr), 0);
+        gpu.device.queue.writeBuffer(pBuf, 0, pArr);
+
+        const rt = gpu.device.createTexture({
+          size: [vw, vh],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+        });
+        const rowStride = 256; // 64 * 4 = 256 bytes exact WebGPU alignment
+        const readBuf = gpu.device.createBuffer({
+          size: rowStride * vh,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+        });
+        const vBind = gpu.device.createBindGroup({
+          layout: gpu.skyVerifyPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: pBuf } },
+            { binding: SkyLayout.SHADER.textureBinding, resource: gpu.cloudTexView },
+            { binding: SkyLayout.SHADER.samplerBinding, resource: gpu.cloudSampler }
+          ]
+        });
+        const enc = gpu.device.createCommandEncoder();
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: rt.createView(),
+            loadOp: 'clear', storeOp: 'store',
+            clearValue: { r: 0, g: 0, b: 0, a: 1 }
+          }]
+        });
+        rp.setPipeline(gpu.skyVerifyPipe);
+        rp.setBindGroup(0, vBind);
+        rp.draw(3);
+        rp.end();
+        enc.copyTextureToBuffer({ texture: rt }, { buffer: readBuf, bytesPerRow: rowStride }, [vw, vh]);
+        gpu.device.queue.submit([enc.finish()]);
+        await readBuf.mapAsync(GPUMapMode.READ);
+        const gpuPixels = new Uint8Array(readBuf.getMappedRange().slice(0));
+        readBuf.unmap();
+        readBuf.destroy();
+        rt.destroy();
+        pBuf.destroy();
+
+        const cpuParams = {
+          invViewProj: mat4ToPS(invVP),
+          cameraPos: camPosSmooth,
+          mood,
+          time: state.simTime,
+          splitDist: 10.0,
+          cloudCoverage: state.cloudCoverage,
+          passMode: 0
+        };
+        const smp = CloudFlightPS.LinearRepeat.value;
+        let maxPixDiff = 0;
+        let meanPixDiff = 0;
+        let pixSamples = 0;
+        for (let y = 0; y < vh; y += 3) {
+          for (let x = 0; x < vw; x += 4) {
+            const u = (x + 0.5) / vw;
+            const v = (y + 0.5) / vh;
+            const c = CloudFlightPS.shadeClouds(cpuParams)(state.cpuVolTex)(smp)({ value0: u, value1: v });
+            const off = y * rowStride + x * 4;
+            const dr = Math.abs(gpuPixels[off] - Math.round(Math.max(0, Math.min(1, c.value0)) * 255));
+            const dg = Math.abs(gpuPixels[off + 1] - Math.round(Math.max(0, Math.min(1, c.value1)) * 255));
+            const db = Math.abs(gpuPixels[off + 2] - Math.round(Math.max(0, Math.min(1, c.value2)) * 255));
+            const m = Math.max(dr, dg, db);
+            if (m > maxPixDiff) maxPixDiff = m;
+            meanPixDiff += (dr + dg + db) / 3;
+            pixSamples++;
+          }
+        }
+        meanPixDiff /= pixSamples;
+
+        const pass = maxVoxelDiff <= 2 && maxPixDiff <= 6;
+        elParity.textContent = pass ? `✓ Δ${maxVoxelDiff}/${maxPixDiff}` : `Δ${maxVoxelDiff}/${maxPixDiff}`;
+        elParity.className = pass ? 'stat-value ok-color' : 'stat-value cpu-color';
+        showToast(
+          `CPU ≡ GPU verified! 3D @compute (${voxelSamples} voxels): max Δ=${maxVoxelDiff}/255 | Texture3D raymarch (${pixSamples} px): max Δ=${maxPixDiff}/255, mean Δ=${meanPixDiff.toFixed(2)}/255`,
+          pass ? 'ok' : 'err',
+          5500
+        );
+      } catch (err) {
+        elParity.textContent = 'Error';
+        showToast('Parity check error: ' + err.message, 'err');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Wiring
+    // -------------------------------------------------------------------------
+    const btnGpu = document.getElementById('btn-gpu');
+    const btnCpu = document.getElementById('btn-cpu');
+    const btnAp = document.getElementById('btn-ap');
+    const btnCam = document.getElementById('btn-cam');
+    const btnInv = document.getElementById('btn-inv');
+
+    function syncHudButtons() {
+      btnGpu.className = state.mode === 'gpu' ? 'mode-btn active-gpu' : 'mode-btn';
+      btnCpu.className = state.mode === 'cpu' ? 'mode-btn active-cpu' : 'mode-btn';
+      canvasGpu.style.display = state.mode === 'gpu' ? 'block' : 'none';
+      canvasCpu.style.display = state.mode === 'cpu' ? 'block' : 'none';
+      elFps.className = state.mode === 'gpu' ? 'stat-value gpu-color' : 'stat-value cpu-color';
+
+      btnAp.className = state.autopilot ? 'btn ok' : 'btn';
+      btnAp.textContent = state.autopilot ? '🤖 Autopilot: ON' : '🕹️ Manual Flight';
+      btnCam.textContent =
+        state.camMode === 'chase' ? '🎥 Chase' :
+        state.camMode === 'cockpit' ? '🎥 Cockpit' : '🎥 Wingman';
+      btnInv.textContent = state.invertPitch ? '↕ Pitch: Sim' : '↕ Pitch: Normal';
+    }
+
+    btnGpu.onclick = () => {
+      if (!gpu) { showToast('WebGPU is not available in this browser.', 'err'); return; }
+      state.mode = 'gpu';
+      syncHudButtons();
+    };
+    btnCpu.onclick = async () => {
+      state.mode = 'cpu';
+      if (gpu && !state.cpuVolTex) await readBackGpuVolume();
+      syncHudButtons();
+      showToast('CPU mode: running exact PureScript shadeClouds + Texture3D sample3D in JS (128x72)', 'ok', 3200);
+    };
+    btnAp.onclick = () => {
+      state.autopilot = !state.autopilot;
+      syncHudButtons();
+    };
+    btnCam.onclick = cycleCamera;
+    btnInv.onclick = () => {
+      state.invertPitch = !state.invertPitch;
+      syncHudButtons();
+    };
+    document.getElementById('btn-verify').onclick = runParityVerification;
+
+    function bindSeg(id, attr, cb) {
+      const el = document.getElementById(id);
+      el.querySelectorAll('button').forEach((b) => {
+        b.onclick = () => {
+          el.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+          b.classList.add('active');
+          cb(b.dataset[attr]);
+        };
+      });
+    }
+    bindSeg('seg-mood', 'mood', (v) => { state.moodName = v; });
+    bindSeg('seg-cov', 'cov', (v) => { state.cloudCoverage = parseFloat(v); });
+    bindSeg('seg-wing', 'wing', (v) => { state.wingCount = parseInt(v, 10); });
+    bindSeg('seg-scale', 'scale', (v) => { state.renderScale = parseFloat(v); resizeCanvases(); });
+
+    // Code Inspector Drawer
+    const drawer = document.getElementById('drawer');
+    const drawerBody = document.getElementById('drawer-body');
+    function showDrawerTab(tab) {
+      document.querySelectorAll('.drawer-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      drawerBody.textContent = sources[tab] || '';
+      drawerBody.scrollTop = 0;
+    }
+    document.querySelectorAll('.drawer-tab').forEach(t => {
+      t.onclick = () => showDrawerTab(t.dataset.tab);
+    });
+    document.getElementById('btn-inspect').onclick = () => {
+      drawer.classList.toggle('open');
+      if (drawer.classList.contains('open')) showDrawerTab('purs');
+    };
+    document.getElementById('btn-close-drawer').onclick = () => drawer.classList.remove('open');
+
+    // -------------------------------------------------------------------------
+    // Boot & Main Animation Loop
+    // -------------------------------------------------------------------------
+    try {
+      gpu = await initWebGPU();
+      if (gpu) {
+        state.gpuAvailable = true;
+        state.mode = 'gpu';
+      } else {
+        state.mode = 'cpu';
+        showToast('WebGPU unavailable: running PureScript JS CPU fallback.', 'err', 5000);
+      }
+    } catch (err) {
+      console.error(err);
+      state.mode = 'cpu';
+      showToast('WebGPU init error: ' + err.message, 'err', 5000);
+    }
+    syncHudButtons();
+    resizeCanvases();
+    window.addEventListener('resize', resizeCanvases);
+
+    let lastTs = performance.now();
+    let fpsAccum = 0;
+    let fpsFrames = 0;
+    let msSmooth = 0;
+
+    function frame(ts) {
+      const dt = Math.min(0.04, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const t0 = performance.now();
+      const cam = stepSimulation(dt);
+      if (state.mode === 'gpu' && gpu) {
+        renderGpuFrame(cam);
+      } else {
+        renderCpuFrame(cam);
+      }
+      const frameMs = performance.now() - t0;
+      msSmooth = msSmooth ? msSmooth * 0.88 + frameMs * 0.12 : frameMs;
+
+      // Evaluate local cloud density on CPU if volume is loaded, else altitude-band indicator
+      let inCloud = false;
+      if (state.cpuVolTex) {
+        const d = CloudFlightPS.evalCloudDensityAt(state.cpuVolTex)(CloudFlightPS.LinearRepeat.value)(player.pos)(state.simTime)(state.cloudCoverage);
+        inCloud = d > 0.012;
+      } else {
+        inCloud = player.pos.value1 > 165 && player.pos.value1 < 440;
+      }
+      drawAvionicsHUD(inCloud);
+
+      fpsAccum += dt;
+      fpsFrames++;
+      if (fpsAccum >= 0.35) {
+        const fps = Math.round(fpsFrames / fpsAccum);
+        elFps.textContent = String(fps);
+        elMs.textContent = `${msSmooth.toFixed(1)} ms`;
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

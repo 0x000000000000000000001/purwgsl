@@ -34,7 +34,10 @@ export const SHADER = {
   stage: "fragment",
   vertexEntryPoint: "vs_main",
   fragmentEntryPoint: "fs_main",
-  paramsStruct: "RenderParams"
+  paramsStruct: "RenderParams",
+  textureBinding: null,
+  textureDimension: null,
+  samplerBinding: null
 };
 
 function readVec2(v) {

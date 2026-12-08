@@ -96,9 +96,9 @@ fn applyBrush(brush: Brush, v: vec2<i32>, cell: Cell) -> Cell {
       return cell;
     }
   } else {
-    let dy: f32 = f32(v.y - brush.c2_0.y);
-    let dx: f32 = f32(v.x - brush.c2_0.x);
-    if (((dx * dx) + (dy * dy)) < (brush.c2_1 * brush.c2_1)) {
+    let dy_1: f32 = f32(v.y - brush.c2_0.y);
+    let dx_1: f32 = f32(v.x - brush.c2_0.x);
+    if (((dx_1 * dx_1) + (dy_1 * dy_1)) < (brush.c2_1 * brush.c2_1)) {
       return Cell(1.0, 0.0);
     } else {
       return cell;
@@ -113,20 +113,20 @@ fn stepCell(params: Params, coord: vec2<i32>, dims: vec2<i32>) -> Cell {
     let uvv: f32 = (cur.u * cur.v) * cur.v;
     return applyBrush(params.brush, coord, Cell(clamp(cur.u + ((((params.diffU * lap.lu) - uvv) + (params.regime.c0_0 * (1.0 - cur.u))) * params.dt), 0.0, 1.0), clamp(cur.v + ((((params.diffV * lap.lv) + uvv) - ((params.regime.c0_0 + params.regime.c0_1) * cur.v)) * params.dt), 0.0, 1.0)));
   } else if (params.regime.tag == 1u) {
-    let lap: Rec_lu_lv = laplacian9(coord, dims);
-    let cur: Cell = sampleCell(coord, dims);
-    let uvv: f32 = (cur.u * cur.v) * cur.v;
-    return applyBrush(params.brush, coord, Cell(clamp(cur.u + ((((params.diffU * lap.lu) - uvv) + (params.regime.c1_0 * (1.0 - cur.u))) * params.dt), 0.0, 1.0), clamp(cur.v + ((((params.diffV * lap.lv) + uvv) - ((params.regime.c1_0 + params.regime.c1_1) * cur.v)) * params.dt), 0.0, 1.0)));
+    let lap_1: Rec_lu_lv = laplacian9(coord, dims);
+    let cur_1: Cell = sampleCell(coord, dims);
+    let uvv_1: f32 = (cur_1.u * cur_1.v) * cur_1.v;
+    return applyBrush(params.brush, coord, Cell(clamp(cur_1.u + ((((params.diffU * lap_1.lu) - uvv_1) + (params.regime.c1_0 * (1.0 - cur_1.u))) * params.dt), 0.0, 1.0), clamp(cur_1.v + ((((params.diffV * lap_1.lv) + uvv_1) - ((params.regime.c1_0 + params.regime.c1_1) * cur_1.v)) * params.dt), 0.0, 1.0)));
   } else if (params.regime.tag == 2u) {
-    let lap: Rec_lu_lv = laplacian9(coord, dims);
-    let cur: Cell = sampleCell(coord, dims);
-    let uvv: f32 = (cur.u * cur.v) * cur.v;
-    return applyBrush(params.brush, coord, Cell(clamp(cur.u + ((((params.diffU * lap.lu) - uvv) + (params.regime.c2_0 * (1.0 - cur.u))) * params.dt), 0.0, 1.0), clamp(cur.v + ((((params.diffV * lap.lv) + uvv) - ((params.regime.c2_0 + params.regime.c2_1) * cur.v)) * params.dt), 0.0, 1.0)));
+    let lap_2: Rec_lu_lv = laplacian9(coord, dims);
+    let cur_2: Cell = sampleCell(coord, dims);
+    let uvv_2: f32 = (cur_2.u * cur_2.v) * cur_2.v;
+    return applyBrush(params.brush, coord, Cell(clamp(cur_2.u + ((((params.diffU * lap_2.lu) - uvv_2) + (params.regime.c2_0 * (1.0 - cur_2.u))) * params.dt), 0.0, 1.0), clamp(cur_2.v + ((((params.diffV * lap_2.lv) + uvv_2) - ((params.regime.c2_0 + params.regime.c2_1) * cur_2.v)) * params.dt), 0.0, 1.0)));
   } else {
-    let lap: Rec_lu_lv = laplacian9(coord, dims);
-    let cur: Cell = sampleCell(coord, dims);
-    let uvv: f32 = (cur.u * cur.v) * cur.v;
-    return applyBrush(params.brush, coord, Cell(clamp(cur.u + ((((params.diffU * lap.lu) - uvv) + (params.regime.c3_0 * (1.0 - cur.u))) * params.dt), 0.0, 1.0), clamp(cur.v + ((((params.diffV * lap.lv) + uvv) - ((params.regime.c3_0 + params.regime.c3_1) * cur.v)) * params.dt), 0.0, 1.0)));
+    let lap_3: Rec_lu_lv = laplacian9(coord, dims);
+    let cur_3: Cell = sampleCell(coord, dims);
+    let uvv_3: f32 = (cur_3.u * cur_3.v) * cur_3.v;
+    return applyBrush(params.brush, coord, Cell(clamp(cur_3.u + ((((params.diffU * lap_3.lu) - uvv_3) + (params.regime.c3_0 * (1.0 - cur_3.u))) * params.dt), 0.0, 1.0), clamp(cur_3.v + ((((params.diffV * lap_3.lv) + uvv_3) - ((params.regime.c3_0 + params.regime.c3_1) * cur_3.v)) * params.dt), 0.0, 1.0)));
   }
 }
 

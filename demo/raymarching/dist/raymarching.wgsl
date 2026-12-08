@@ -163,35 +163,35 @@ fn mapScene(params: Params, p: vec3<f32>) -> Rec_d_matId {
       tmp_1 = tmp_3;
     }
   } else if (params.scene.tag == 1u) {
-    let phase: f32 = params.time * params.scene.c1_1;
-    let q0: vec3<f32> = rotY(phase * 0.55, rotX(phase * 0.35, p - vec3<f32>(0.0, 0.12, 0.0)));
-    let qTwisted: vec3<f32> = rotY((q0.y * params.scene.c1_0) + (phase * 0.4), q0);
-    let tmp_2: Rec_d_matId = Rec_d_matId(smin(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.24), qTwisted), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.14), rotZ(1.5707963, qTwisted)), k), 1i);
-    let tmp_3: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.12, 0.0)) - (0.34 + (0.05 * sin(phase * 2.0))), 2i);
-    if (tmp_2.d < tmp_3.d) {
-      tmp_1 = tmp_2;
+    let phase_1: f32 = params.time * params.scene.c1_1;
+    let q0: vec3<f32> = rotY(phase_1 * 0.55, rotX(phase_1 * 0.35, p - vec3<f32>(0.0, 0.12, 0.0)));
+    let qTwisted: vec3<f32> = rotY((q0.y * params.scene.c1_0) + (phase_1 * 0.4), q0);
+    let tmp_4: Rec_d_matId = Rec_d_matId(smin(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.24), qTwisted), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 0.88, 0.14), rotZ(1.5707963, qTwisted)), k), 1i);
+    let tmp_5: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.12, 0.0)) - (0.34 + (0.05 * sin(phase_1 * 2.0))), 2i);
+    if (tmp_4.d < tmp_5.d) {
+      tmp_1 = tmp_4;
     } else {
-      tmp_1 = tmp_3;
+      tmp_1 = tmp_5;
     }
   } else if (params.scene.tag == 2u) {
-    let phase: f32 = params.time * params.scene.c2_0;
-    let q: vec3<f32> = rotY(phase * 0.45, p - vec3<f32>(0.0, 0.08, 0.0));
-    let tmp_2: Rec_d_matId = Rec_d_matId(-smin(-evalSdf__1019470451(RoundBox(vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(0.68, 0.68, 0.68), 0.12), q), -(-(length(q - vec3<f32>(0.0, 0.0, 0.0)) - (0.86 + (0.08 * sin(phase * 1.3))))), k * 0.45), 1i);
-    let tmp_3: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.08 + (sin(phase * 1.8) * 0.12), 0.0)) - 0.36, 2i);
-    if (tmp_2.d < tmp_3.d) {
-      tmp_1 = tmp_2;
+    let phase_2: f32 = params.time * params.scene.c2_0;
+    let q: vec3<f32> = rotY(phase_2 * 0.45, p - vec3<f32>(0.0, 0.08, 0.0));
+    let tmp_6: Rec_d_matId = Rec_d_matId(-smin(-evalSdf__1019470451(RoundBox(vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(0.68, 0.68, 0.68), 0.12), q), -(-(length(q - vec3<f32>(0.0, 0.0, 0.0)) - (0.86 + (0.08 * sin(phase_2 * 1.3))))), k * 0.45), 1i);
+    let tmp_7: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.08 + (sin(phase_2 * 1.8) * 0.12), 0.0)) - 0.36, 2i);
+    if (tmp_6.d < tmp_7.d) {
+      tmp_1 = tmp_6;
     } else {
-      tmp_1 = tmp_3;
+      tmp_1 = tmp_7;
     }
   } else {
-    let phase: f32 = params.time * params.scene.c3_0;
+    let phase_3: f32 = params.time * params.scene.c3_0;
     let pRel: vec3<f32> = p - vec3<f32>(0.0, 0.15, 0.0);
-    let tmp_2: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.15, 0.0)) - (0.42 + (0.04 * sin(phase * 2.4))), 2i);
-    let tmp_3: Rec_d_matId = Rec_d_matId(min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(0.95, rotY(phase, pRel))), min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotZ(0.95, rotY((phase * 0.8) + 2.094, pRel))), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(-0.95, rotZ((phase * 0.7) + 4.188, pRel))))), 1i);
-    if (tmp_2.d < tmp_3.d) {
-      tmp_1 = tmp_2;
+    let tmp_8: Rec_d_matId = Rec_d_matId(length(p - vec3<f32>(0.0, 0.15, 0.0)) - (0.42 + (0.04 * sin(phase_3 * 2.4))), 2i);
+    let tmp_9: Rec_d_matId = Rec_d_matId(min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(0.95, rotY(phase_3, pRel))), min(evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotZ(0.95, rotY((phase_3 * 0.8) + 2.094, pRel))), evalSdf__3854770795(Torus(vec3<f32>(0.0, 0.0, 0.0), 1.05, 0.055), rotX(-0.95, rotZ((phase_3 * 0.7) + 4.188, pRel))))), 1i);
+    if (tmp_8.d < tmp_9.d) {
+      tmp_1 = tmp_8;
     } else {
-      tmp_1 = tmp_3;
+      tmp_1 = tmp_9;
     }
   }
   if (tmp.d < tmp_1.d) {

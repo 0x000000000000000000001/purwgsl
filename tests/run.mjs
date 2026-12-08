@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/9] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/10] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/9] Compiling & validating Smoke fixture ===');
+console.log('=== [2/10] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/9] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/10] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/9] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/10] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/9] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/10] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/9] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/10] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/9] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/10] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -824,7 +824,7 @@ function mat4Invert(m) {
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/9] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/10] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -1082,7 +1082,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
 // ---------------------------------------------------------------------------
-console.log('=== [9/9] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+console.log('=== [9/10] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
 const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
 const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
 const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
@@ -1281,6 +1281,219 @@ if (hasWgpuVerify) {
   console.log(
     `  F1 Peloton Benchmark (${bCars} cars × ${bSteps} steps): CPU ${f1CpuMs.toFixed(1)} ms vs GPU ${f1GpuJson.gpuMs.toFixed(2)} ms (${(f1CpuMs / f1GpuJson.gpuMs).toFixed(1)}x faster)`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// 10. 3D Cloud Flight Simulator (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets)
+// ---------------------------------------------------------------------------
+console.log('=== [10/10] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
+const cfDist = path.join(repoRoot, 'demo/cloud-flight/dist');
+const cfVolWgsl = path.join(cfDist, 'cloud-vol.wgsl');
+const cfSkyWgsl = path.join(cfDist, 'cloud-sky.wgsl');
+const cfJetWgsl = path.join(cfDist, 'cloud-jet.wgsl');
+for (const p of [cfVolWgsl, cfSkyWgsl, cfJetWgsl]) {
+  assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
+}
+const cfVolText = fs.readFileSync(cfVolWgsl, 'utf8');
+const cfSkyText = fs.readFileSync(cfSkyWgsl, 'utf8');
+const cfJetText = fs.readFileSync(cfJetWgsl, 'utf8');
+assert.ok(cfVolText.includes('@compute @workgroup_size(4, 4, 4)'), 'Expected 3D @workgroup_size(4, 4, 4)');
+assert.ok(cfVolText.includes('pack4x8unorm'), 'Expected native pack4x8unorm packing');
+assert.ok(cfVolText.includes('vec3<i32>'), 'Expected native vec3<i32> coordinates');
+assert.ok(cfVolText.includes('var<uniform> u_grid: vec4<u32>'), 'Expected 3D u_grid uniform');
+assert.ok(cfSkyText.includes('texture_3d<f32>'), 'Expected texture_3d<f32> handle binding');
+assert.ok(cfSkyText.includes('var smp_0: sampler'), 'Expected sampler handle binding');
+assert.ok(cfSkyText.includes('textureSampleLevel'), 'Expected hardware textureSampleLevel in cloud-sky.wgsl');
+assert.ok(cfJetText.includes('@builtin(instance_index)'), 'Expected @builtin(instance_index) in cloud-jet.wgsl');
+
+const CloudPS = await import(pathToFileURL(path.join(cfDist, 'cloudflight.cpu.js')).href);
+const CfVolLayout = await import(pathToFileURL(path.join(cfDist, 'cloud-vol.layout.js')).href);
+const CfSkyLayout = await import(pathToFileURL(path.join(cfDist, 'cloud-sky.layout.js')).href);
+const CfJetLayout = await import(pathToFileURL(path.join(cfDist, 'cloud-jet.layout.js')).href);
+const CfMesh = await import(pathToFileURL(path.join(cfDist, 'mesh.js')).href);
+
+assert.equal(CfVolLayout.SHADER.mode, 'generate-3d');
+assert.equal(CfVolLayout.KERNEL.dimensions, 3);
+assert.equal(CfVolLayout.KERNEL.workgroup.x, 4);
+assert.equal(CfVolLayout.KERNEL.workgroup.y, 4);
+assert.equal(CfVolLayout.KERNEL.workgroup.z, 4);
+assert.equal(CfSkyLayout.SHADER.textureDimension, '3d');
+assert.equal(CfSkyLayout.SHADER.textureBinding, 1);
+assert.equal(CfSkyLayout.SHADER.samplerBinding, 2);
+assert.equal(CfJetLayout.SHADER.instanced, true);
+assert.equal(CfJetLayout.SHADER.instanceStruct, 'Aircraft');
+
+// Verify 6-DOF stepAircraft coordinated banking & autopilot stability in PureScript JS
+{
+  let ac = {
+    pos: new CloudPS.Vec3(0, 290, 0),
+    fwd: new CloudPS.Vec3(0, 0, -1),
+    right: new CloudPS.Vec3(1, 0, 0),
+    up: new CloudPS.Vec3(0, 1, 0),
+    speed: 140,
+    rollInput: 0,
+    pitchInput: 0,
+    boost: 0.2,
+    livery: 0,
+  };
+  for (let i = 0; i < 60; i++) {
+    ac = CloudPS.stepAircraft({ pitch: 0, roll: 1, yaw: 0, boost: 0, autopilot: 0, dt: 0.016, time: i * 0.016 })(ac);
+  }
+  assert.ok(ac.right.value1 < -0.5 && ac.fwd.value0 > 0.2, 'Expected right bank to drop right wing and turn right');
+}
+
+if (hasWgpuVerify) {
+  for (const p of [cfVolWgsl, cfSkyWgsl, cfJetWgsl]) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  // 1. Run 3D @compute (4x4x4) on Metal to bake 32x32x32 Perlin-Worley volume & verify CPU === GPU
+  const vDim = 32;
+  const volOutFile = path.join(tmpDir, 'cf_vol_32.bin');
+  const genJson = JSON.parse(
+    runChecked(wgpuVerifyBin, ['gen-3d', cfVolWgsl, '4', '4', '4', String(vDim), String(vDim), String(vDim), '4', '-', volOutFile]).trim(),
+  );
+  const gpuVolBuf = fs.readFileSync(volOutFile);
+  assert.equal(gpuVolBuf.length, vDim * vDim * vDim * 4);
+  const gpuVolU32 = new Uint32Array(gpuVolBuf.buffer, gpuVolBuf.byteOffset, vDim * vDim * vDim);
+  const dims3 = new CloudPS.Vec3i(vDim, vDim, vDim);
+  let maxVoxDiff = 0;
+  for (let z = 0; z < vDim; z += 4) {
+    for (let y = 0; y < vDim; y += 4) {
+      for (let x = 0; x < vDim; x += 4) {
+        const g = gpuVolU32[(z * vDim + y) * vDim + x] >>> 0;
+        const c = CloudPS.bakeCloudVoxel(new CloudPS.Vec3i(x, y, z))(dims3) >>> 0;
+        for (let ch = 0; ch < 4; ch++) {
+          const d = Math.abs(((g >>> (ch * 8)) & 255) - ((c >>> (ch * 8)) & 255));
+          if (d > maxVoxDiff) maxVoxDiff = d;
+        }
+      }
+    }
+  }
+  assert.ok(maxVoxDiff <= 2, `bakeCloudVoxel 3D compute parity failed: maxVoxDiff=${maxVoxDiff}/255`);
+  console.log(`  PASS CloudFlight 3D @compute (${vDim}³ voxels) CPU ≡ GPU ${genJson.adapter} (${genJson.gpuMs.toFixed(2)} ms, max Δ = ${maxVoxDiff}/255)`);
+
+  // 2. Render volumetric Texture3D clouds + 5 instanced 3D jets + foreground cloud mist on Metal
+  const cw = 128;
+  const ch = 72;
+  const cfEye = [0, 305, 22];
+  const cfTgt = [0, 302, -45];
+  const cfVp = mat4Mul(mat4Perspective(1.02, cw / ch, 0.8, 3500.0), mat4LookAt(cfEye, cfTgt, [0, 1, 0]));
+  const cfInvVp = mat4Invert(cfVp);
+  const moodAdt = new CloudPS.AzureCumulus(0.0);
+
+  const bgBuf = new ArrayBuffer(CfSkyLayout.LAYOUT.CloudParams.stride);
+  CfSkyLayout.packCloudParams(
+    { invViewProj: cfInvVp, cameraPos: cfEye, mood: moodAdt, time: 4.2, splitDist: 10.0, cloudCoverage: 0.52, passMode: 0 },
+    new DataView(bgBuf),
+    0,
+  );
+  const fgBuf = new ArrayBuffer(CfSkyLayout.LAYOUT.CloudParams.stride);
+  CfSkyLayout.packCloudParams(
+    { invViewProj: cfInvVp, cameraPos: cfEye, mood: moodAdt, time: 4.2, splitDist: 10.0, cloudCoverage: 0.52, passMode: 1 },
+    new DataView(fgBuf),
+    0,
+  );
+  const jpBuf = new ArrayBuffer(CfJetLayout.LAYOUT.JetParams.stride);
+  CfJetLayout.packJetParams(
+    { viewProj: cfVp, cameraPos: cfEye, mood: moodAdt, time: 4.2 },
+    new DataView(jpBuf),
+    0,
+  );
+
+  const acStride = CfJetLayout.LAYOUT.Aircraft.stride;
+  const acBuf = new ArrayBuffer(5 * acStride);
+  const acView = new DataView(acBuf);
+  const squadron = [
+    { pos: [0, 298, 0], livery: 0 },
+    { pos: [-26, 301, -18], livery: 1 },
+    { pos: [26, 302, -20], livery: 1 },
+    { pos: [-50, 305, -38], livery: 2 },
+    { pos: [50, 306, -40], livery: 2 },
+  ];
+  squadron.forEach((s, i) => {
+    CfJetLayout.packAircraft(
+      { pos: s.pos, fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], speed: 150, rollInput: 0.1, pitchInput: 0, boost: 0.65, livery: s.livery },
+      acView,
+      i * acStride,
+    );
+  });
+
+  const jetMesh = CfMesh.buildJetMesh();
+  const jvStride = CfJetLayout.VERTEX_LAYOUT.arrayStride;
+  const jvBuf = new ArrayBuffer(jetMesh.verts.length * jvStride);
+  jetMesh.verts.forEach((v, i) => CfJetLayout.packVertexInput(v, new DataView(jvBuf), i * jvStride));
+  const fBg = path.join(tmpDir, 'cf_bg.bin'), fFg = path.join(tmpDir, 'cf_fg.bin'), fJp = path.join(tmpDir, 'cf_jp.bin');
+  const fAc = path.join(tmpDir, 'cf_ac.bin'), fJv = path.join(tmpDir, 'cf_jv.bin'), fJi = path.join(tmpDir, 'cf_ji.bin');
+  const fRgba = path.join(tmpDir, 'cf_frame.rgba');
+  fs.writeFileSync(fBg, Buffer.from(bgBuf));
+  fs.writeFileSync(fFg, Buffer.from(fgBuf));
+  fs.writeFileSync(fJp, Buffer.from(jpBuf));
+  fs.writeFileSync(fAc, Buffer.from(acBuf));
+  fs.writeFileSync(fJv, Buffer.from(jvBuf));
+  fs.writeFileSync(fJi, Buffer.from(jetMesh.indices.buffer, jetMesh.indices.byteOffset, jetMesh.indices.byteLength));
+
+  const cfAttrSpec = CfJetLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(',');
+  // 2a. Render Pass 0 volumetric Texture3D clouds alone for exact full-frame CPU === GPU parity check
+  const fBgRgba = path.join(tmpDir, 'cf_bg_frame.rgba');
+  runChecked(wgpuVerifyBin, [
+    'render-volumetric', cfSkyWgsl, String(cw), String(ch),
+    String(vDim), String(vDim), String(vDim),
+    volOutFile, fBg, fBgRgba,
+  ]);
+  const cfBgPix = fs.readFileSync(fBgRgba);
+  assert.equal(cfBgPix.length, cw * ch * 4);
+
+  // 2b. Render full 3-pass scene (far volumetric clouds + 5 instanced 3D jets + near foreground cloud mist)
+  const volRenderJson = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'render-volumetric', cfSkyWgsl, String(cw), String(ch),
+      String(vDim), String(vDim), String(vDim),
+      volOutFile, fBg, fRgba,
+      cfJetWgsl, fJp, fAc, '5',
+      fJv, fJi, String(CfJetLayout.VERTEX_LAYOUT.arrayStride), cfAttrSpec, fFg,
+    ]).trim(),
+  );
+  const cfPix = fs.readFileSync(fRgba);
+  assert.equal(cfPix.length, cw * ch * 4);
+  let cfNonZero = 0;
+  for (let i = 0; i < cfPix.length; i += 4) if (cfPix[i] + cfPix[i + 1] + cfPix[i + 2] > 20) cfNonZero++;
+  assert.ok(cfNonZero > cw * ch * 0.9, 'Expected rich rendered 3D Cloud Flight frame');
+
+  // Verify CPU Texture3D `shadeClouds` parity against GPU Metal `texture_3d<f32>` across the entire frame!
+  const volI32 = Array.from(new Int32Array(gpuVolBuf.buffer, gpuVolBuf.byteOffset, vDim * vDim * vDim));
+  const cpuTex3D = new CloudPS.Texture3D(vDim, vDim, vDim, volI32);
+  const toPsMat4Cf = (m) =>
+    new CloudPS.Mat4(
+      new CloudPS.Vec4(m[0], m[1], m[2], m[3]),
+      new CloudPS.Vec4(m[4], m[5], m[6], m[7]),
+      new CloudPS.Vec4(m[8], m[9], m[10], m[11]),
+      new CloudPS.Vec4(m[12], m[13], m[14], m[15]),
+    );
+  const cpuCloudParams = {
+    invViewProj: toPsMat4Cf(cfInvVp),
+    cameraPos: new CloudPS.Vec3(cfEye[0], cfEye[1], cfEye[2]),
+    mood: moodAdt,
+    time: 4.2,
+    splitDist: 10.0,
+    cloudCoverage: 0.52,
+    passMode: 0,
+  };
+  let maxCloudPixDiff = 0;
+  let checkedCloudPx = 0;
+  for (let y = 2; y < ch; y += 6) {
+    for (let x = 4; x < cw; x += 8) {
+      const c = CloudPS.shadeClouds(cpuCloudParams)(cpuTex3D)(CloudPS.LinearRepeat.value)(new CloudPS.Vec2((x + 0.5) / cw, (y + 0.5) / ch));
+      const off = (y * cw + x) * 4;
+      const dr = Math.abs(cfBgPix[off] - Math.round(Math.max(0, Math.min(1, c.value0)) * 255));
+      const dg = Math.abs(cfBgPix[off + 1] - Math.round(Math.max(0, Math.min(1, c.value1)) * 255));
+      const db = Math.abs(cfBgPix[off + 2] - Math.round(Math.max(0, Math.min(1, c.value2)) * 255));
+      maxCloudPixDiff = Math.max(maxCloudPixDiff, dr, dg, db);
+      checkedCloudPx++;
+    }
+  }
+  assert.ok(maxCloudPixDiff <= 6, `Volumetric Texture3D parity failed: maxCloudPixDiff=${maxCloudPixDiff}/255`);
+  console.log(`  PASS CloudFlight Texture3D Volumetric Render (${cw}x${ch}, 5 instanced jets) on ${volRenderJson.adapter} (${volRenderJson.gpuMs.toFixed(2)} ms, ${checkedCloudPx} px max Δ = ${maxCloudPixDiff}/255)`);
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

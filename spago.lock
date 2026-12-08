@@ -42,6 +42,9 @@
         "path": "lib",
         "core": {
           "dependencies": [
+            "arrays",
+            "integers",
+            "maybe",
             "numbers",
             "prelude"
           ]

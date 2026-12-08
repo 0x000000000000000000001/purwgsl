@@ -198,22 +198,22 @@ var mix3 = /* @__PURE__ */ __name(function(v) {
 var min3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $342 = v.value0 < v1.value0;
-      if ($342) {
+      var $456 = v.value0 < v1.value0;
+      if ($456) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $343 = v.value1 < v1.value1;
-      if ($343) {
+      var $457 = v.value1 < v1.value1;
+      if ($457) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $344 = v.value2 < v1.value2;
-      if ($344) {
+      var $458 = v.value2 < v1.value2;
+      if ($458) {
         return v.value2;
       }
       ;
@@ -224,22 +224,22 @@ var min3 = /* @__PURE__ */ __name(function(v) {
 var max3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $361 = v.value0 > v1.value0;
-      if ($361) {
+      var $475 = v.value0 > v1.value0;
+      if ($475) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $362 = v.value1 > v1.value1;
-      if ($362) {
+      var $476 = v.value1 > v1.value1;
+      if ($476) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $363 = v.value2 > v1.value2;
-      if ($363) {
+      var $477 = v.value2 > v1.value2;
+      if ($477) {
         return v.value2;
       }
       ;
@@ -252,8 +252,8 @@ var length3 = /* @__PURE__ */ __name(function(v) {
 }, "length3");
 var normalize3 = /* @__PURE__ */ __name(function(v) {
   var len = length3(v);
-  var $388 = len === 0;
-  if ($388) {
+  var $502 = len === 0;
+  if ($502) {
     return new Vec3(0, 0, 0);
   }
   ;
@@ -348,8 +348,8 @@ var sin2 = sin;
 var pow4 = pow;
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -358,8 +358,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;
@@ -369,7 +369,7 @@ var maxF = /* @__PURE__ */ __name(function(a) {
 var fract = /* @__PURE__ */ __name(function(x) {
   return x - floor(x);
 }, "fract");
-var floor2 = floor;
+var floor3 = floor;
 var exp2 = exp;
 var cos2 = cos;
 var clampF = /* @__PURE__ */ __name(function(x) {
@@ -1491,14 +1491,14 @@ var fsTrack = /* @__PURE__ */ __name(function(params) {
       ;
       return vec3(0)(0)(0);
     })();
-    var kerbStripe = fract(floor2(v.s * 340) * 0.5) > 0.25;
+    var kerbStripe = fract(floor3(v.s * 340) * 0.5) > 0.25;
     var halfV = normalize3(add3(sDir)(viewDir));
     var ndoth = maxF(dot3(n)(halfV))(0);
     var g2 = fract(v.worldPos.value0 * 0.739 - v.worldPos.value2 * 0.293);
     var g1 = fract(v.worldPos.value0 * 0.371 + v.worldPos.value2 * 0.523);
     var grain = fract((g1 + g2) * (g1 * 17.3 + g2 * 13.7 + 1));
-    var chkV = floor2((v.lat + 12) * 0.95);
-    var chkU = floor2(sStartDist * 0.95);
+    var chkV = floor3((v.lat + 12) * 0.95);
+    var chkU = floor3(sStartDist * 0.95);
     var chkParity = fract((chkU + chkV) * 0.5);
     var ambCol = ambientForTime(params.timeOfDay);
     var absLat = abs2(v.lat);
@@ -1518,7 +1518,7 @@ var fsTrack = /* @__PURE__ */ __name(function(params) {
       ;
       var $339 = v.kind === 2 || v.kind === 3;
       if ($339) {
-        var panel = fract(floor2(v.s * 180) * 0.3333);
+        var panel = fract(floor3(v.s * 180) * 0.3333);
         var pCol = (function() {
           var $340 = panel < 0.33;
           if ($340) {

@@ -71,6 +71,7 @@ type CGState =
   , emittedFns :: Array WgslFn
   , visiting :: Set FnKey
   , usedFnNames :: Set String
+  , fnUsedNames :: Set String
   , nextTemp :: Int
   , needSafeNorm2 :: Boolean
   , needSafeNorm3 :: Boolean
@@ -146,6 +147,7 @@ compileToWgsl cfg rawTypes newtypes modules = do
       , emittedFns: []
       , visiting: Set.empty
       , usedFnNames: Set.fromFoldable [ "main", "vs_main", "fs_main" ]
+      , fnUsedNames: Set.empty
       , nextTemp: 0
       , needSafeNorm2: false
       , needSafeNorm3: false
@@ -254,6 +256,13 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
           [ arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
             _ <- registerNamedRecordCG cfg.itemName inItemTy
             pure [ Tuple 0 "buf_in" ]
+          [ paramsTy, coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.itemName sig.ret
+            pure []
+          [ coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
+            _ <- registerNamedRecordCG cfg.itemName sig.ret
+            pure []
           [ paramsTy, itemTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName itemTy
@@ -329,19 +338,24 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
 
   Nothing, Nothing, Just fragName -> do
     let qFrag = Qualified (Just cfg.mainModule) (Ident fragName)
-    -- Pre-register nice struct name for fragment Params record from TAST!
+    -- Pre-register nice struct name for fragment Params record and detect Texture/Sampler handles.
     st0 <- get
-    case Map.lookup qFrag st0.globalTypes of
+    initFragBindings <- case Map.lookup qFrag st0.globalTypes of
       Just rawSig -> do
         let sig = extractFuncSignature rawSig
         case sig.args of
+          [ paramsTy, texTy, smpTy, _uvTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            pure [ Tuple 1 "tex_0", Tuple 2 "smp_0" ]
+          [ texTy, smpTy, _uvTy ] | isTextureExprType texTy && isSamplerExprType smpTy ->
+            pure [ Tuple 0 "tex_0", Tuple 1 "smp_0" ]
           [ paramsTy, _uvTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            pure unit
-          _ -> pure unit
-      Nothing -> pure unit
+            pure []
+          _ -> pure []
+      Nothing -> pure []
 
-    fnSig <- ensureFunction qFrag
+    fnSig <- ensureFunctionSpec qFrag initFragBindings
     buildFragmentEntrypoints fnSig
 
   Nothing, Just _, Nothing ->
@@ -371,6 +385,23 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
           , shaderMeta: Nothing
           }
 
+isGridCoordExprType :: ExprType -> Boolean
+isGridCoordExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Vec.Vec2i" _ _ -> true
+  ADT "Purwgsl.Vec.Vec3i" _ _ -> true
+  _ -> false
+
+isTextureExprType :: ExprType -> Boolean
+isTextureExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Texture.Texture2D" _ _ -> true
+  ADT "Purwgsl.Texture.Texture3D" _ _ -> true
+  _ -> false
+
+isSamplerExprType :: ExprType -> Boolean
+isSamplerExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Texture.Sampler" _ _ -> true
+  _ -> false
+
 isConstructorExpr :: NeutralExpr -> Boolean
 isConstructorExpr (NeutralExpr syn) = case syn of
   Typed _ inner -> isConstructorExpr inner
@@ -388,8 +419,10 @@ buildComputeEntrypoint cfg sig =
   let
     wg1D = cfg.workgroupSize
     wg2D = if cfg.explicitWorkgroupSize then cfg.workgroupSize else { x: 8, y: 8, z: 1 }
+    wg3D = if cfg.explicitWorkgroupSize then cfg.workgroupSize else { x: 4, y: 4, z: 4 }
     wgAttr = formatWorkgroupAttr wg1D
     wgAttr2D = formatWorkgroupAttr wg2D
+    wgAttr3D = formatWorkgroupAttr wg3D
     gidParam = { name: "gid", ty: TStruct "vec3<u32>", builtin: Just "global_invocation_id" }
     guardStmt = SIf
       (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_items") ]))
@@ -412,6 +445,34 @@ buildComputeEntrypoint cfg sig =
     dims2DExpr = ECall "vec2<i32>"
       [ ECall "i32" [ EField (EVar "u_grid") "x" ]
       , ECall "i32" [ EField (EVar "u_grid") "y" ]
+      ]
+    guardStmt3D = SIf
+      (EBinOp "||"
+        (EBinOp "||"
+          (EBinOp ">=" (EField (EVar "gid") "x") (EField (EVar "u_grid") "x"))
+          (EBinOp ">=" (EField (EVar "gid") "y") (EField (EVar "u_grid") "y"))
+        )
+        (EBinOp ">=" (EField (EVar "gid") "z") (EField (EVar "u_grid") "z"))
+      )
+      [ SReturn Nothing ]
+      []
+    idxStmt3D = SLet "idx" (Just TU32)
+      (EBinOp "+"
+        (EBinOp "*"
+          (EBinOp "+" (EBinOp "*" (EField (EVar "gid") "z") (EField (EVar "u_grid") "y")) (EField (EVar "gid") "y"))
+          (EField (EVar "u_grid") "x")
+        )
+        (EField (EVar "gid") "x")
+      )
+    coord3DExpr = ECall "vec3<i32>"
+      [ ECall "i32" [ EField (EVar "gid") "x" ]
+      , ECall "i32" [ EField (EVar "gid") "y" ]
+      , ECall "i32" [ EField (EVar "gid") "z" ]
+      ]
+    dims3DExpr = ECall "vec3<i32>"
+      [ ECall "i32" [ EField (EVar "u_grid") "x" ]
+      , ECall "i32" [ EField (EVar "u_grid") "y" ]
+      , ECall "i32" [ EField (EVar "u_grid") "z" ]
       ]
   in
     case sig.params of
@@ -670,6 +731,220 @@ buildComputeEntrypoint cfg sig =
             }
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
 
+      [ paramsTy, TVec2i, TVec2i ] -> do
+        let
+          outItemTy = sig.ret
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt2D
+                , idxStmt2D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", coord2DExpr, dims2DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: Nothing
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Just 2
+            , pingPong: false
+            , mode: "generate-2d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TVec2i, TVec2i ] -> do
+        let
+          outItemTy = sig.ret
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 1, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr2D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt2D
+                , idxStmt2D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ coord2DExpr, dims2DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: Nothing
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg2D
+            , dimensions: 2
+            , gridBinding: Just 1
+            , pingPong: false
+            , mode: "generate-2d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
+      [ paramsTy, TArray inItemTy Nothing, TVec3i, TVec3i ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 3, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr3D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt3D
+                , idxStmt3D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", coord3DExpr, dims3DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg3D
+            , dimensions: 3
+            , gridBinding: Just 3
+            , pingPong
+            , mode: if pingPong then "ping-pong-3d" else "map-3d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TArray inItemTy Nothing, TVec3i, TVec3i ] -> do
+        let
+          outItemTy = sig.ret
+          pingPong = inItemTy == outItemTy
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr3D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt3D
+                , idxStmt3D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ coord3DExpr, dims3DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: structNameOf inItemTy
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg3D
+            , dimensions: 3
+            , gridBinding: Just 2
+            , pingPong
+            , mode: if pingPong then "ping-pong-3d" else "map-3d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
+      [ paramsTy, TVec3i, TVec3i ] -> do
+        let
+          outItemTy = sig.ret
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 2, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr3D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt3D
+                , idxStmt3D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ EVar "u_params", coord3DExpr, dims3DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , inItemStruct: Nothing
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg3D
+            , dimensions: 3
+            , gridBinding: Just 2
+            , pingPong: false
+            , mode: "generate-3d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+
+      [ TVec3i, TVec3i ] -> do
+        let
+          outItemTy = sig.ret
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+            , { group: 0, binding: 1, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" }
+            ]
+          entryFn =
+            { attrs: [ wgAttr3D ]
+            , name: "main"
+            , params: [ gidParam ]
+            , ret: TVoid
+            , retAttr: Nothing
+            , body:
+                [ guardStmt3D
+                , idxStmt3D
+                , SAssign
+                    (EIndex (EVar "buf_out") (EVar "idx"))
+                    (ECall sig.wgslName [ coord3DExpr, dims3DExpr ])
+                ]
+            }
+          shaderMeta = Just $ ComputeShaderMeta
+            { paramsStruct: Nothing
+            , inItemStruct: Nothing
+            , itemStruct: structNameOf outItemTy
+            , workgroup: wg3D
+            , dimensions: 3
+            , gridBinding: Just 1
+            , pingPong: false
+            , mode: "generate-3d"
+            }
+        pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
+
       _ ->
         failCG
           ( "Kernel '" <> sig.wgslName
@@ -722,6 +997,56 @@ buildFragmentEntrypoints sig =
       }
   in
     case sig.params, sig.ret of
+      [ paramsTy, texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
+        let
+          uniformNames = case paramsTy of
+            TStruct n -> Set.singleton n
+            _ -> Set.empty
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: texTy }
+            , { group: 0, binding: 2, addrSpace: Handle, name: "smp_0", ty: TSampler }
+            ]
+          fsFn = mkFsFn (ECall sig.wgslName [ EVar "u_params", EField (EVar "vs_in") "uv" ])
+          shaderMeta = Just $ FragmentShaderMeta
+            { paramsStruct: structNameOf paramsTy
+            , vertexEntryPoint: "vs_main"
+            , fragmentEntryPoint: "fs_main"
+            , textureBinding: Just 1
+            , textureDimension: Just (if texTy == TTexture3D then "3d" else "2d")
+            , samplerBinding: Just 2
+            }
+        pure
+          { extraStructs: [ vsOutStruct ]
+          , bindings
+          , entrypoints: [ vsFn, fsFn ]
+          , uniformStructs: uniformNames
+          , shaderMeta
+          }
+
+      [ texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
+        let
+          bindings =
+            [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: texTy }
+            , { group: 0, binding: 1, addrSpace: Handle, name: "smp_0", ty: TSampler }
+            ]
+          fsFn = mkFsFn (ECall sig.wgslName [ EField (EVar "vs_in") "uv" ])
+          shaderMeta = Just $ FragmentShaderMeta
+            { paramsStruct: Nothing
+            , vertexEntryPoint: "vs_main"
+            , fragmentEntryPoint: "fs_main"
+            , textureBinding: Just 0
+            , textureDimension: Just (if texTy == TTexture3D then "3d" else "2d")
+            , samplerBinding: Just 1
+            }
+        pure
+          { extraStructs: [ vsOutStruct ]
+          , bindings
+          , entrypoints: [ vsFn, fsFn ]
+          , uniformStructs: Set.empty
+          , shaderMeta
+          }
+
       [ paramsTy, TVec2 ], TVec4 -> do
         let
           uniformNames = case paramsTy of
@@ -734,6 +1059,9 @@ buildFragmentEntrypoints sig =
             { paramsStruct: structNameOf paramsTy
             , vertexEntryPoint: "vs_main"
             , fragmentEntryPoint: "fs_main"
+            , textureBinding: Nothing
+            , textureDimension: Nothing
+            , samplerBinding: Nothing
             }
         pure
           { extraStructs: [ vsOutStruct ]
@@ -750,6 +1078,9 @@ buildFragmentEntrypoints sig =
             { paramsStruct: Nothing
             , vertexEntryPoint: "vs_main"
             , fragmentEntryPoint: "fs_main"
+            , textureBinding: Nothing
+            , textureDimension: Nothing
+            , samplerBinding: Nothing
             }
         pure
           { extraStructs: [ vsOutStruct ]
@@ -762,7 +1093,7 @@ buildFragmentEntrypoints sig =
       _, _ ->
         failCG
           ( "Fragment shader '" <> sig.wgslName
-              <> "' must have signature `Vec2 -> Vec4` or `Params -> Vec2 -> Vec4`."
+              <> "' must have signature `(Params ->) (Texture2D/3D -> Sampler ->) Vec2 -> Vec4`."
           )
 
 -- | Emit a complete dual-stage `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
@@ -972,6 +1303,8 @@ isIntegerWgslType = case _ of
   TU32 -> true
   TVec2i -> true
   TVec2u -> true
+  TVec3i -> true
+  TVec3u -> true
   _ -> false
 
 showWgslTypeErr :: WgslType -> String
@@ -1030,48 +1363,61 @@ ensureFunctionSpec qIdent storageBindings = do
       retWgslType <- resolveTypeCG retExprType
 
       let storageMap = Map.fromFoldable storageBindings
-      -- Verify every runtime-sized storage array parameter is bound to a module storage var
+      -- Verify every runtime-sized storage array or texture/sampler handle is bound to a module var
       _ <- traverse
         (\(Tuple idx ty) -> case ty of
           TArray _ Nothing ->
             case Map.lookup idx storageMap of
               Just _ -> pure unit
               Nothing -> failCG ("Runtime-sized Array parameter #" <> show idx <> " of '" <> showQual qIdent <> "' must be bound to a GPU storage buffer.")
+          TTexture2D ->
+            case Map.lookup idx storageMap of
+              Just _ -> pure unit
+              Nothing -> failCG ("Texture2D parameter #" <> show idx <> " of '" <> showQual qIdent <> "' must be bound to a GPU texture handle.")
+          TTexture3D ->
+            case Map.lookup idx storageMap of
+              Just _ -> pure unit
+              Nothing -> failCG ("Texture3D parameter #" <> show idx <> " of '" <> showQual qIdent <> "' must be bound to a GPU texture handle.")
+          TSampler ->
+            case Map.lookup idx storageMap of
+              Just _ -> pure unit
+              Nothing -> failCG ("Sampler parameter #" <> show idx <> " of '" <> showQual qIdent <> "' must be bound to a GPU sampler handle.")
           _ -> pure unit
         )
         (Array.mapWithIndex Tuple paramWgslTypes)
 
       wgslName <- allocateFnName qIdent
       let sig = { wgslName, params: paramWgslTypes, ret: retWgslType }
-      modify_ (\s -> s { visiting = Set.insert key s.visiting, fnSigs = Map.insert key sig s.fnSigs })
+      savedFnUsedNames <- gets _.fnUsedNames
+      modify_ (\s -> s { visiting = Set.insert key s.visiting, fnSigs = Map.insert key sig s.fnSigs, fnUsedNames = Set.empty })
 
-      let
-        initScopeAndParams = foldl
-          (\acc (Tuple idx (Tuple (Tuple mbIdent lvl) ty)) ->
-            case Map.lookup idx storageMap of
-              Just bindingName ->
-                let
-                  scope' = acc.scope
-                    { locals = Map.insert lvl { name: bindingName, ty, isStorageBinding: true } acc.scope.locals
-                    }
-                in
-                  { scope: scope', params: acc.params }
-              Nothing ->
-                let
-                  rawBase = case mbIdent of
-                    Just (Ident n) -> sanitizeIdent n
-                    Nothing -> "arg"
-                  uniqueName = freshLocalName rawBase acc.scope.usedNames
-                  param = { name: uniqueName, ty, builtin: Nothing }
-                  scope' = acc.scope
-                    { locals = Map.insert lvl { name: uniqueName, ty, isStorageBinding: false } acc.scope.locals
-                    , usedNames = Set.insert uniqueName acc.scope.usedNames
-                    }
-                in
-                  { scope: scope', params: Array.snoc acc.params param }
-          )
-          { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [] }
-          (Array.mapWithIndex Tuple (Array.zip peeled.params paramWgslTypes))
+      initScopeAndParams <- foldl
+        (\accM (Tuple idx (Tuple (Tuple mbIdent lvl) ty)) -> do
+          acc <- accM
+          case Map.lookup idx storageMap of
+            Just bindingName ->
+              let
+                scope' = acc.scope
+                  { locals = Map.insert lvl { name: bindingName, ty, isStorageBinding: true } acc.scope.locals
+                  }
+              in
+                pure { scope: scope', params: acc.params }
+            Nothing -> do
+              let
+                rawBase = case mbIdent of
+                  Just (Ident n) -> sanitizeIdent n
+                  Nothing -> "arg"
+              uniqueName <- allocLocalName rawBase
+              let
+                param = { name: uniqueName, ty, builtin: Nothing }
+                scope' = acc.scope
+                  { locals = Map.insert lvl { name: uniqueName, ty, isStorageBinding: false } acc.scope.locals
+                  , usedNames = Set.insert uniqueName acc.scope.usedNames
+                  }
+              pure { scope: scope', params: Array.snoc acc.params param }
+        )
+        (pure { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [] })
+        (Array.mapWithIndex Tuple (Array.zip peeled.params paramWgslTypes))
 
       bodyStmts <- lowerReturn initScopeAndParams.scope (Just retWgslType) peeled.body
 
@@ -1088,6 +1434,7 @@ ensureFunctionSpec qIdent storageBindings = do
       modify_ (\s -> s
         { visiting = Set.delete key s.visiting
         , emittedFns = Array.snoc s.emittedFns fn
+        , fnUsedNames = savedFnUsedNames
         })
       pure sig
 
@@ -1112,6 +1459,13 @@ allocateFnName (Qualified mbMod (Ident ident)) = do
     go n =
       let cand = base <> "_" <> show n
       in if not (Set.member cand used) then cand else go (n + 1)
+
+allocLocalName :: String -> CG String
+allocLocalName base = do
+  used <- gets _.fnUsedNames
+  let name = freshLocalName base used
+  modify_ (\s -> s { fnUsedNames = Set.insert name s.fnUsedNames })
+  pure name
 
 freshLocalName :: String -> Set String -> String
 freshLocalName base used =
@@ -1232,7 +1586,7 @@ lowerLet scope mbIdent lvl valExpr cont =
         rawBase = case mbIdent of
           Just (Ident n) -> sanitizeIdent n
           Nothing -> "tmp"
-        varName = freshLocalName rawBase scope.usedNames
+      varName <- allocLocalName rawBase
       if needsStatements valExpr then do
         valTy <- inferExprWgslType scope valExpr
         let assignScope = scope { usedNames = Set.insert varName scope.usedNames }
@@ -1320,33 +1674,34 @@ lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
           when (Array.length initArgExprs /= Array.length peeled.params) $
             failCG "Loop argument count mismatch in LetRec."
           initLowered <- traverse (\a -> Tuple (lookupStorageBinding scope a) <$> lowerExpr scope Nothing a) initArgExprs
+          let preStmts = Array.concatMap (\(Tuple _ l) -> l.stmts) initLowered
+          setup <- foldl
+            (\accM (Tuple (Tuple mbIdent lvl) (Tuple mbStorage lowered)) -> do
+              acc <- accM
+              case mbStorage of
+                Just storageInfo ->
+                  let
+                    scope' = acc.scope
+                      { locals = Map.insert lvl storageInfo acc.scope.locals }
+                  in
+                    pure { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
+                Nothing -> do
+                  let
+                    base = case mbIdent of
+                      Just (Ident n) -> sanitizeIdent n
+                      Nothing -> "loop_v"
+                  vName <- allocLocalName base
+                  let
+                    scope' = acc.scope
+                      { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false } acc.scope.locals
+                      , usedNames = Set.insert vName acc.scope.usedNames
+                      }
+                    decl = SVar vName (Just lowered.ty) (Just lowered.expr)
+                  pure { scope: scope', vars: Array.snoc acc.vars (Just vName), decls: Array.snoc acc.decls decl }
+            )
+            (pure { scope, vars: [], decls: [] })
+            (Array.zip peeled.params initLowered)
           let
-            preStmts = Array.concatMap (\(Tuple _ l) -> l.stmts) initLowered
-            setup = foldl
-              (\acc (Tuple (Tuple mbIdent lvl) (Tuple mbStorage lowered)) ->
-                case mbStorage of
-                  Just storageInfo ->
-                    let
-                      scope' = acc.scope
-                        { locals = Map.insert lvl storageInfo acc.scope.locals }
-                    in
-                      { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
-                  Nothing ->
-                    let
-                      base = case mbIdent of
-                        Just (Ident n) -> sanitizeIdent n
-                        Nothing -> "loop_v"
-                      vName = freshLocalName base acc.scope.usedNames
-                      scope' = acc.scope
-                        { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false } acc.scope.locals
-                        , usedNames = Set.insert vName acc.scope.usedNames
-                        }
-                      decl = SVar vName (Just lowered.ty) (Just lowered.expr)
-                    in
-                      { scope: scope', vars: Array.snoc acc.vars (Just vName), decls: Array.snoc acc.decls decl }
-              )
-              { scope, vars: [], decls: [] }
-              (Array.zip peeled.params initLowered)
             loopScope = setup.scope
               { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: mbTargetVar } }
           case mbTargetVar of
@@ -1569,6 +1924,8 @@ wgslToApproxExprType = case _ of
   TVec4 -> ADT "Purwgsl.Vec.Vec4" [ "Purwgsl", "Vec", "Vec4" ] []
   TVec2i -> ADT "Purwgsl.Vec.Vec2i" [ "Purwgsl", "Vec", "Vec2i" ] []
   TVec2u -> ADT "Purwgsl.Vec.Vec2u" [ "Purwgsl", "Vec", "Vec2u" ] []
+  TVec3i -> ADT "Purwgsl.Vec.Vec3i" [ "Purwgsl", "Vec", "Vec3i" ] []
+  TVec3u -> ADT "Purwgsl.Vec.Vec3u" [ "Purwgsl", "Vec", "Vec3u" ] []
   TMat3 -> ADT "Purwgsl.Mat.Mat3" [ "Purwgsl", "Mat", "Mat3" ] []
   TMat4 -> ADT "Purwgsl.Mat.Mat4" [ "Purwgsl", "Mat", "Mat4" ] []
   _ -> Number
@@ -1741,6 +2098,24 @@ lowerBuiltinCall scope lowering argExprs = do
       [ a, b ] -> pure { stmts: preStmts, expr: ECall "vec2<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ] ], ty: TVec2u }
       _ -> failCG "WGSL vec2u expected 2 arguments."
 
+    BuiltinVec3uCtor -> case es of
+      [ a, b, c ] -> pure { stmts: preStmts, expr: ECall "vec3<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ], ECall "u32" [ c ] ], ty: TVec3u }
+      _ -> failCG "WGSL vec3u expected 3 arguments."
+
+    BuiltinPack4x8Unorm -> case es of
+      [ v ] -> pure { stmts: preStmts, expr: ECall "bitcast<i32>" [ ECall "pack4x8unorm" [ v ] ], ty: TI32 }
+      _ -> failCG "WGSL pack4x8unorm expected 1 Vec4 argument."
+
+    BuiltinSampleLevel -> case es of
+      [ tex, smp, coord ] -> pure { stmts: preStmts, expr: ECall "textureSampleLevel" [ tex, smp, coord, ELitF32 0.0 ], ty: TVec4 }
+      _ -> failCG "WGSL Purwgsl.Texture.sample2D/3D expected 3 arguments (texture, sampler, coord)."
+
+    BuiltinTexDims dim -> case es of
+      [ tex ] ->
+        if dim == 2 then pure { stmts: preStmts, expr: ECall "vec2<i32>" [ ECall "textureDimensions" [ tex ] ], ty: TVec2i }
+        else pure { stmts: preStmts, expr: ECall "vec3<i32>" [ ECall "textureDimensions" [ tex ] ], ty: TVec3i }
+      _ -> failCG "WGSL Purwgsl.Texture.dimensions expected 1 texture argument."
+
     BuiltinSafeNormalize n -> case es of
       [ v ] -> do
         if n == 2 then do
@@ -1798,6 +2173,10 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
     "Purwgsl.Vec.Vec2u" -> case argExprs of
       [ a, b ] -> pure { stmts: preStmts, expr: ECall "vec2<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ] ], ty: TVec2u }
       _ -> failCG "Purwgsl.Vec.Vec2u expected 2 arguments."
+    "Purwgsl.Vec.Vec3i" -> pure { stmts: preStmts, expr: ECall "vec3<i32>" argExprs, ty: TVec3i }
+    "Purwgsl.Vec.Vec3u" -> case argExprs of
+      [ a, b, c ] -> pure { stmts: preStmts, expr: ECall "vec3<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ], ECall "u32" [ c ] ], ty: TVec3u }
+      _ -> failCG "Purwgsl.Vec.Vec3u expected 3 arguments."
     "Purwgsl.Mat.Mat3" -> pure { stmts: preStmts, expr: ECall "mat3x3<f32>" argExprs, ty: TMat3 }
     "Purwgsl.Mat.Mat4" -> pure { stmts: preStmts, expr: ECall "mat4x4<f32>" argExprs, ty: TMat4 }
     _ -> do
@@ -1895,6 +2274,12 @@ lowerAccessor scope _ targetExpr acc = do
         TVec2u -> case Array.index [ "x", "y" ] fieldIdx of
           Just axis -> pure { stmts: target.stmts, expr: ECall "i32" [ EField target.expr axis ], ty: TI32 }
           Nothing -> failCG ("Vec2u component index out of bounds: " <> show fieldIdx)
+        TVec3i -> case Array.index [ "x", "y", "z" ] fieldIdx of
+          Just axis -> pure { stmts: target.stmts, expr: EField target.expr axis, ty: TI32 }
+          Nothing -> failCG ("Vec3i component index out of bounds: " <> show fieldIdx)
+        TVec3u -> case Array.index [ "x", "y", "z" ] fieldIdx of
+          Just axis -> pure { stmts: target.stmts, expr: ECall "i32" [ EField target.expr axis ], ty: TI32 }
+          Nothing -> failCG ("Vec3u component index out of bounds: " <> show fieldIdx)
         TStruct sName -> do
           reg <- gets _.registry
           case lookupStruct sName reg of

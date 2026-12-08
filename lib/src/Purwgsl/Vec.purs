@@ -64,6 +64,23 @@ module Purwgsl.Vec
   , add2u
   , sub2u
   , mul2u
+  , Vec3i(..)
+  , vec3i
+  , vec3iX
+  , vec3iY
+  , vec3iZ
+  , add3i
+  , sub3i
+  , mul3i
+  , scale3i
+  , Vec3u(..)
+  , vec3u
+  , vec3uX
+  , vec3uY
+  , vec3uZ
+  , add3u
+  , sub3u
+  , mul3u
   ) where
 
 import Prelude
@@ -294,3 +311,58 @@ sub2u (Vec2u x1 y1) (Vec2u x2 y2) = Vec2u (x1 - x2) (y1 - y2)
 
 mul2u :: Vec2u -> Vec2u -> Vec2u
 mul2u (Vec2u x1 y1) (Vec2u x2 y2) = Vec2u (x1 * x2) (y1 * y2)
+
+-- | 3D signed integer vector. Compiles to native WGSL `vec3<i32>` on GPU.
+data Vec3i = Vec3i Int Int Int
+
+derive instance Eq Vec3i
+
+vec3i :: Int -> Int -> Int -> Vec3i
+vec3i = Vec3i
+
+vec3iX :: Vec3i -> Int
+vec3iX (Vec3i x _ _) = x
+
+vec3iY :: Vec3i -> Int
+vec3iY (Vec3i _ y _) = y
+
+vec3iZ :: Vec3i -> Int
+vec3iZ (Vec3i _ _ z) = z
+
+add3i :: Vec3i -> Vec3i -> Vec3i
+add3i (Vec3i x1 y1 z1) (Vec3i x2 y2 z2) = Vec3i (x1 + x2) (y1 + y2) (z1 + z2)
+
+sub3i :: Vec3i -> Vec3i -> Vec3i
+sub3i (Vec3i x1 y1 z1) (Vec3i x2 y2 z2) = Vec3i (x1 - x2) (y1 - y2) (z1 - z2)
+
+mul3i :: Vec3i -> Vec3i -> Vec3i
+mul3i (Vec3i x1 y1 z1) (Vec3i x2 y2 z2) = Vec3i (x1 * x2) (y1 * y2) (z1 * z2)
+
+scale3i :: Int -> Vec3i -> Vec3i
+scale3i s (Vec3i x y z) = Vec3i (x * s) (y * s) (z * s)
+
+-- | 3D unsigned integer vector. Compiles to native WGSL `vec3<u32>` on GPU.
+data Vec3u = Vec3u Int Int Int
+
+derive instance Eq Vec3u
+
+vec3u :: Int -> Int -> Int -> Vec3u
+vec3u = Vec3u
+
+vec3uX :: Vec3u -> Int
+vec3uX (Vec3u x _ _) = x
+
+vec3uY :: Vec3u -> Int
+vec3uY (Vec3u _ y _) = y
+
+vec3uZ :: Vec3u -> Int
+vec3uZ (Vec3u _ _ z) = z
+
+add3u :: Vec3u -> Vec3u -> Vec3u
+add3u (Vec3u x1 y1 z1) (Vec3u x2 y2 z2) = Vec3u (x1 + x2) (y1 + y2) (z1 + z2)
+
+sub3u :: Vec3u -> Vec3u -> Vec3u
+sub3u (Vec3u x1 y1 z1) (Vec3u x2 y2 z2) = Vec3u (x1 - x2) (y1 - y2) (z1 - z2)
+
+mul3u :: Vec3u -> Vec3u -> Vec3u
+mul3u (Vec3u x1 y1 z1) (Vec3u x2 y2 z2) = Vec3u (x1 * x2) (y1 * y2) (z1 * z2)

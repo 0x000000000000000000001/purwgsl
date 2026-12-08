@@ -143,8 +143,13 @@ wgslTypeKey = case _ of
   TVec4 -> "vec4f"
   TVec2i -> "vec2i"
   TVec2u -> "vec2u"
+  TVec3i -> "vec3i"
+  TVec3u -> "vec3u"
   TMat3 -> "mat3f"
   TMat4 -> "mat4f"
+  TTexture2D -> "tex2d"
+  TTexture3D -> "tex3d"
+  TSampler -> "smp"
   TStruct name -> "S_" <> name
   TArray elem Nothing -> "Arr_" <> wgslTypeKey elem
   TArray elem (Just n) -> "Arr" <> show n <> "_" <> wgslTypeKey elem
@@ -202,8 +207,13 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Vec.Vec4" _ _ -> Right (Tuple TVec4 reg)
   ADT "Purwgsl.Vec.Vec2i" _ _ -> Right (Tuple TVec2i reg)
   ADT "Purwgsl.Vec.Vec2u" _ _ -> Right (Tuple TVec2u reg)
+  ADT "Purwgsl.Vec.Vec3i" _ _ -> Right (Tuple TVec3i reg)
+  ADT "Purwgsl.Vec.Vec3u" _ _ -> Right (Tuple TVec3u reg)
   ADT "Purwgsl.Mat.Mat3" _ _ -> Right (Tuple TMat3 reg)
   ADT "Purwgsl.Mat.Mat4" _ _ -> Right (Tuple TMat4 reg)
+  ADT "Purwgsl.Texture.Texture2D" _ _ -> Right (Tuple TTexture2D reg)
+  ADT "Purwgsl.Texture.Texture3D" _ _ -> Right (Tuple TTexture3D reg)
+  ADT "Purwgsl.Texture.Sampler" _ _ -> Right (Tuple TSampler reg)
   ADT "Prim.Number" _ _ -> Right (Tuple TF32 reg)
   ADT "Prim.Int" _ _ -> Right (Tuple TI32 reg)
   ADT "Prim.Boolean" _ _ -> Right (Tuple TBool reg)

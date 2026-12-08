@@ -74,6 +74,9 @@ data ShaderMeta
       { paramsStruct :: Maybe String
       , vertexEntryPoint :: String
       , fragmentEntryPoint :: String
+      , textureBinding :: Maybe Int
+      , textureDimension :: Maybe String
+      , samplerBinding :: Maybe Int
       }
   | GraphicsShaderMeta
       { paramsStruct :: Maybe String
@@ -144,8 +147,13 @@ typeAlignAndSize layouts = case _ of
   TVec4 -> { align: 16, size: 16 }
   TVec2i -> { align: 8, size: 8 }
   TVec2u -> { align: 8, size: 8 }
+  TVec3i -> { align: 16, size: 12 }
+  TVec3u -> { align: 16, size: 12 }
   TMat3 -> { align: 16, size: 48 }
   TMat4 -> { align: 16, size: 64 }
+  TTexture2D -> { align: 4, size: 4 }
+  TTexture3D -> { align: 4, size: 4 }
+  TSampler -> { align: 4, size: 4 }
   TStruct name -> case Map.lookup name layouts of
     Just l -> { align: l.align, size: l.size }
     Nothing -> { align: 4, size: 4 }
@@ -295,7 +303,14 @@ emitLayoutJs moduleName mbMeta bundle reg =
         , "  stage: \"fragment\","
         , "  vertexEntryPoint: \"" <> f.vertexEntryPoint <> "\","
         , "  fragmentEntryPoint: \"" <> f.fragmentEntryPoint <> "\","
-        , "  paramsStruct: " <> maybeJsonStr f.paramsStruct
+        , "  paramsStruct: " <> maybeJsonStr f.paramsStruct <> ","
+        , "  textureBinding: " <> (case f.textureBinding of
+            Just b -> show b
+            Nothing -> "null") <> ","
+        , "  textureDimension: " <> maybeJsonStr f.textureDimension <> ","
+        , "  samplerBinding: " <> (case f.samplerBinding of
+            Just b -> show b
+            Nothing -> "null")
         , "};"
         , ""
         ]
@@ -420,8 +435,13 @@ showWgslTypeShort = case _ of
   TVec4 -> "vec4<f32>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
+  TVec3i -> "vec3<i32>"
+  TVec3u -> "vec3<u32>"
   TMat3 -> "mat3x3<f32>"
   TMat4 -> "mat4x4<f32>"
+  TTexture2D -> "texture_2d<f32>"
+  TTexture3D -> "texture_3d<f32>"
+  TSampler -> "sampler"
   TStruct n -> n
   TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
   TArray t (Just n) -> "array<" <> showWgslTypeShort t <> ", " <> show n <> ">"
@@ -540,10 +560,17 @@ emitWriteField _ expr f =
       [ "  { const _v = readVec2(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); }" ]
     TVec2u ->
       [ "  { const _v = readVec2(" <> expr <> "); view.setUint32(" <> off <> ", _v[0] >>> 0, true); view.setUint32(" <> off <> " + 4, _v[1] >>> 0, true); }" ]
+    TVec3i ->
+      [ "  { const _v = readVec3(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); view.setInt32(" <> off <> " + 8, _v[2], true); }" ]
+    TVec3u ->
+      [ "  { const _v = readVec3(" <> expr <> "); view.setUint32(" <> off <> ", _v[0] >>> 0, true); view.setUint32(" <> off <> " + 4, _v[1] >>> 0, true); view.setUint32(" <> off <> " + 8, _v[2] >>> 0, true); }" ]
     TMat3 ->
       [ "  { const _m = readMat3(" <> expr <> "); for (let _c = 0; _c < 3; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); } }" ]
     TMat4 ->
       [ "  { const _m = readMat4(" <> expr <> "); for (let _c = 0; _c < 4; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }" ]
+    TTexture2D -> []
+    TTexture3D -> []
+    TSampler -> []
     TStruct childName ->
       [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
     TArray _ _ -> []
@@ -564,7 +591,12 @@ emitReadField f =
     TVec4 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }"
     TVec2i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true) }"
     TVec2u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true) }"
+    TVec3i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true), value2: view.getInt32(" <> off <> " + 8, true) }"
+    TVec3u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true), value2: view.getUint32(" <> off <> " + 8, true) }"
     TMat3 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true) } }"
     TMat4 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true), value3: view.getFloat32(" <> off <> " + 28, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true), value3: view.getFloat32(" <> off <> " + 44, true) }, value3: { value0: view.getFloat32(" <> off <> " + 48, true), value1: view.getFloat32(" <> off <> " + 52, true), value2: view.getFloat32(" <> off <> " + 56, true), value3: view.getFloat32(" <> off <> " + 60, true) } }"
+    TTexture2D -> "null"
+    TTexture3D -> "null"
+    TSampler -> "null"
     TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
     TArray _ _ -> "[]"

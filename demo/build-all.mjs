@@ -39,6 +39,15 @@ const demos = [
       'formula1.cpu.js', 'Formula1.purs', 'mesh.js',
     ],
   },
+  {
+    slug: 'cloud-flight',
+    files: [
+      'cloud-vol.wgsl', 'cloud-vol.layout.js',
+      'cloud-sky.wgsl', 'cloud-sky.layout.js',
+      'cloud-jet.wgsl', 'cloud-jet.layout.js',
+      'cloudflight.cpu.js', 'CloudFlight.purs', 'mesh.js',
+    ],
+  },
 ];
 
 for (const demo of demos) {

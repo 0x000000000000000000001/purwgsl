@@ -30,9 +30,13 @@ data BuiltinLowering
   | BuiltinIntField String
   | BuiltinUintFieldToInt String
   | BuiltinVec2uCtor
+  | BuiltinVec3uCtor
   | BuiltinSafeNormalize Int -- vecN safe normalize (guards length == 0)
   | BuiltinCast String -- e.g. f32(x) or i32(floor(x))
   | BuiltinFloorToInt
+  | BuiltinPack4x8Unorm
+  | BuiltinSampleLevel
+  | BuiltinTexDims Int
   | BuiltinArrayLength
   | BuiltinArrayIndex
 
@@ -134,6 +138,27 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Vec" "sub2u") (BuiltinBinOp "-")
   , Tuple (qIdent "Purwgsl.Vec" "mul2u") (BuiltinBinOp "*")
 
+  -- Purwgsl.Vec (Vec3i)
+  , Tuple (qIdent "Purwgsl.Vec" "vec3i") (BuiltinFn "vec3<i32>" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "Vec3i") (BuiltinFn "vec3<i32>" 3)
+  , Tuple (qIdent "Purwgsl.Vec" "vec3iX") (BuiltinIntField "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3iY") (BuiltinIntField "y")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3iZ") (BuiltinIntField "z")
+  , Tuple (qIdent "Purwgsl.Vec" "add3i") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub3i") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul3i") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Vec" "scale3i") BuiltinScale
+
+  -- Purwgsl.Vec (Vec3u)
+  , Tuple (qIdent "Purwgsl.Vec" "vec3u") BuiltinVec3uCtor
+  , Tuple (qIdent "Purwgsl.Vec" "Vec3u") BuiltinVec3uCtor
+  , Tuple (qIdent "Purwgsl.Vec" "vec3uX") (BuiltinUintFieldToInt "x")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3uY") (BuiltinUintFieldToInt "y")
+  , Tuple (qIdent "Purwgsl.Vec" "vec3uZ") (BuiltinUintFieldToInt "z")
+  , Tuple (qIdent "Purwgsl.Vec" "add3u") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Vec" "sub3u") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Vec" "mul3u") (BuiltinBinOp "*")
+
   -- Purwgsl.Math
   , Tuple (qIdent "Purwgsl.Math" "sqrt") (BuiltinFn "sqrt" 1)
   , Tuple (qIdent "Purwgsl.Math" "sin") (BuiltinFn "sin" 1)
@@ -155,6 +180,7 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Math" "sign") (BuiltinFn "sign" 1)
   , Tuple (qIdent "Purwgsl.Math" "step") (BuiltinFn "step" 2)
   , Tuple (qIdent "Purwgsl.Math" "saturate") (BuiltinFn "saturate" 1)
+  , Tuple (qIdent "Purwgsl.Math" "pack4x8unorm") BuiltinPack4x8Unorm
 
   -- Data.Number direct interop
   , Tuple (qIdent "Data.Number" "sqrt") (BuiltinFn "sqrt" 1)
@@ -188,6 +214,12 @@ builtinMap = Map.fromFoldable
   -- Purwgsl.Buffer (read-only storage buffers)
   , Tuple (qIdent "Purwgsl.Buffer" "length") BuiltinArrayLength
   , Tuple (qIdent "Purwgsl.Buffer" "index") BuiltinArrayIndex
+
+  -- Purwgsl.Texture (2D & 3D hardware-sampled textures)
+  , Tuple (qIdent "Purwgsl.Texture" "sample2D") BuiltinSampleLevel
+  , Tuple (qIdent "Purwgsl.Texture" "sample3D") BuiltinSampleLevel
+  , Tuple (qIdent "Purwgsl.Texture" "dimensions2D") (BuiltinTexDims 2)
+  , Tuple (qIdent "Purwgsl.Texture" "dimensions3D") (BuiltinTexDims 3)
   ]
 
 -- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to

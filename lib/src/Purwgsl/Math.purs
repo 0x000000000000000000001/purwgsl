@@ -20,13 +20,17 @@ module Purwgsl.Math
   , step
   , saturate
   , modF
+  , pack4x8unorm
   , pi
   , tau
   ) where
 
 import Prelude
 
+import Data.Int as Int
+import Data.Int.Bits as Bits
 import Data.Number as Number
+import Purwgsl.Vec (Vec4(..))
 
 sqrt :: Number -> Number
 sqrt = Number.sqrt
@@ -96,6 +100,19 @@ saturate x = clampF x 0.0 1.0
 
 modF :: Number -> Number -> Number
 modF x y = x - y * Number.floor (x / y)
+
+-- | Pack normalized RGBA float4 in `[0, 1]` into 4 little-endian 8-bit unsigned bytes
+-- | (`rgba8unorm` layout). Compiles to native WGSL `bitcast<i32>(pack4x8unorm(v))`.
+pack4x8unorm :: Vec4 -> Int
+pack4x8unorm (Vec4 r g b a) =
+  let
+    q x = Int.floor (clampF x 0.0 1.0 * 255.0 + 0.5)
+    r8 = Bits.and (q r) 255
+    g8 = Bits.and (q g) 255
+    b8 = Bits.and (q b) 255
+    a8 = Bits.and (q a) 255
+  in
+    Bits.or r8 (Bits.or (Bits.shl g8 8) (Bits.or (Bits.shl b8 16) (Bits.shl a8 24)))
 
 pi :: Number
 pi = Number.pi

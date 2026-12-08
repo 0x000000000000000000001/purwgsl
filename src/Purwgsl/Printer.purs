@@ -51,14 +51,18 @@ printField f =
     "  " <> ioPrefix <> alignAttr <> sizeAttr <> f.name <> ": " <> printType f.ty <> ","
 
 printBinding :: WgslBinding -> String
-printBinding b =
-  let
-    addr = case b.addrSpace of
-      Uniform -> "uniform"
-      StorageRead -> "storage, read"
-      StorageReadWrite -> "storage, read_write"
-  in
-    "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var<" <> addr <> "> " <> b.name <> ": " <> printType b.ty <> ";"
+printBinding b = case b.addrSpace of
+  Handle ->
+    "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var " <> b.name <> ": " <> printType b.ty <> ";"
+  other ->
+    let
+      addr = case other of
+        Uniform -> "uniform"
+        StorageRead -> "storage, read"
+        StorageReadWrite -> "storage, read_write"
+        Handle -> ""
+    in
+      "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var<" <> addr <> "> " <> b.name <> ": " <> printType b.ty <> ";"
 
 printFn :: WgslFn -> String
 printFn fn =
@@ -101,8 +105,13 @@ printType = case _ of
   TVec4 -> "vec4<f32>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
+  TVec3i -> "vec3<i32>"
+  TVec3u -> "vec3<u32>"
   TMat3 -> "mat3x3<f32>"
   TMat4 -> "mat4x4<f32>"
+  TTexture2D -> "texture_2d<f32>"
+  TTexture3D -> "texture_3d<f32>"
+  TSampler -> "sampler"
   TStruct name -> name
   TArray elem Nothing -> "array<" <> printType elem <> ">"
   TArray elem (Just n) -> "array<" <> printType elem <> ", " <> show n <> ">"

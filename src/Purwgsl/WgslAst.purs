@@ -34,8 +34,13 @@ data WgslType
   | TVec4
   | TVec2i
   | TVec2u
+  | TVec3i
+  | TVec3u
   | TMat3
   | TMat4
+  | TTexture2D
+  | TTexture3D
+  | TSampler
   | TStruct String
   | TArray WgslType (Maybe Int)
 
@@ -60,6 +65,7 @@ data WgslAddrSpace
   = Uniform
   | StorageRead
   | StorageReadWrite
+  | Handle
 
 derive instance Eq WgslAddrSpace
 
@@ -140,8 +146,13 @@ zeroExprForType = case _ of
   TVec4 -> ECall "vec4<f32>" [ ELitF32 0.0, ELitF32 0.0, ELitF32 0.0, ELitF32 0.0 ]
   TVec2i -> ECall "vec2<i32>" [ ELitI32 0, ELitI32 0 ]
   TVec2u -> ECall "vec2<u32>" [ ELitU32 0, ELitU32 0 ]
+  TVec3i -> ECall "vec3<i32>" [ ELitI32 0, ELitI32 0, ELitI32 0 ]
+  TVec3u -> ECall "vec3<u32>" [ ELitU32 0, ELitU32 0, ELitU32 0 ]
   TMat3 -> ECall "mat3x3<f32>" []
   TMat4 -> ECall "mat4x4<f32>" []
+  TTexture2D -> EVar "tex_0"
+  TTexture3D -> EVar "tex_0"
+  TSampler -> EVar "smp_0"
   TStruct name -> ECall name []
   TArray _ _ -> ECall "array" []
 

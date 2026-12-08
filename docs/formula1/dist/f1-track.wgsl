@@ -233,15 +233,15 @@ fn fsTrack(params: RenderParams, v: TrackVaryings) -> vec4<f32> {
     } else {
       _val2 = vec3<f32>(0.08, 0.26, 0.62);
     }
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val2 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.35))));
-    return vec4<f32>(col.x, col.y, col.z, 1.0);
+    let col_1: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val2 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.35))));
+    return vec4<f32>(col_1.x, col_1.y, col_1.z, 1.0);
   } else if (v.kind == 1i) {
     if (absLat < 18.5) {
-      let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.44, 0.41, 0.36), vec3<f32>(0.32, 0.3, 0.26), grain) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.05))));
-      return vec4<f32>(col.x, col.y, col.z, 1.0);
+      let col_2: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.44, 0.41, 0.36), vec3<f32>(0.32, 0.3, 0.26), grain) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.05))));
+      return vec4<f32>(col_2.x, col_2.y, col_2.z, 1.0);
     } else {
-      let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.055, 0.165, 0.045), vec3<f32>(0.085, 0.225, 0.062), ((0.5 + (0.5 * sin(v.s * 565.486677))) * 0.6) + (grain * 0.4)) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.04))));
-      return vec4<f32>(col.x, col.y, col.z, 1.0);
+      let col_3: vec3<f32> = toneMap(applyFog(params, v.worldPos, (mix(vec3<f32>(0.055, 0.165, 0.045), vec3<f32>(0.085, 0.225, 0.062), ((0.5 + (0.5 * sin(v.s * 565.486677))) * 0.6) + (grain * 0.4)) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.04))));
+      return vec4<f32>(col_3.x, col_3.y, col_3.z, 1.0);
     }
   } else if (isCheckered) {
     var _val3: vec3<f32>;
@@ -250,8 +250,8 @@ fn fsTrack(params: RenderParams, v: TrackVaryings) -> vec4<f32> {
     } else {
       _val3 = vec3<f32>(0.04, 0.04, 0.05);
     }
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val3 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.25))));
-    return vec4<f32>(col.x, col.y, col.z, 1.0);
+    let col_4: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val3 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.25))));
+    return vec4<f32>(col_4.x, col_4.y, col_4.z, 1.0);
   } else if (isKerb) {
     var _val4: vec3<f32>;
     if (kerbStripe) {
@@ -259,11 +259,11 @@ fn fsTrack(params: RenderParams, v: TrackVaryings) -> vec4<f32> {
     } else {
       _val4 = vec3<f32>(0.94, 0.95, 0.97);
     }
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val4 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.22))));
-    return vec4<f32>(col.x, col.y, col.z, 1.0);
+    let col_5: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val4 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.22))));
+    return vec4<f32>(col_5.x, col_5.y, col_5.z, 1.0);
   } else if (isWhiteLine) {
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (vec3<f32>(0.92, 0.94, 0.96) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.24))));
-    return vec4<f32>(col.x, col.y, col.z, 1.0);
+    let col_6: vec3<f32> = toneMap(applyFog(params, v.worldPos, (vec3<f32>(0.92, 0.94, 0.96) * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.24))));
+    return vec4<f32>(col_6.x, col_6.y, col_6.z, 1.0);
   } else {
     let groove: f32 = exp(-(abs(absLat - 3.6) * 0.65)) * 0.22;
     let baseAsphalt: vec3<f32> = vec3<f32>((0.085 - (groove * 0.12)) + (grain * 0.018), (0.09 - (groove * 0.12)) + (grain * 0.018), (0.1 - (groove * 0.12)) + (grain * 0.02));
@@ -273,8 +273,8 @@ fn fsTrack(params: RenderParams, v: TrackVaryings) -> vec4<f32> {
     } else {
       _val5 = baseAsphalt;
     }
-    let col: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val5 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.38))));
-    return vec4<f32>(col.x, col.y, col.z, 1.0);
+    let col_7: vec3<f32> = toneMap(applyFog(params, v.worldPos, (_val5 * ((sCol * max(dot(n, sDir), 0.0)) + (ambientForTime(params.timeOfDay) + nightBoost))) + ((sCol + nightBoost) * (pow(max(dot(n, purwgsl_normalize3(sDir + purwgsl_normalize3(params.cameraPos - v.worldPos))), 0.0), 28.0) * 0.38))));
+    return vec4<f32>(col_7.x, col_7.y, col_7.z, 1.0);
   }
 }
 

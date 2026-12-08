@@ -63,8 +63,8 @@ var mix = /* @__PURE__ */ __name(function(a) {
 }, "mix");
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -73,8 +73,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;
@@ -84,7 +84,7 @@ var maxF = /* @__PURE__ */ __name(function(a) {
 var fract = /* @__PURE__ */ __name(function(x) {
   return x - floor(x);
 }, "fract");
-var floor2 = floor;
+var floor3 = floor;
 var exp2 = exp;
 var cos2 = cos;
 var clampF = /* @__PURE__ */ __name(function(x) {
@@ -195,22 +195,22 @@ var mix3 = /* @__PURE__ */ __name(function(v) {
 var min3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $342 = v.value0 < v1.value0;
-      if ($342) {
+      var $456 = v.value0 < v1.value0;
+      if ($456) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $343 = v.value1 < v1.value1;
-      if ($343) {
+      var $457 = v.value1 < v1.value1;
+      if ($457) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $344 = v.value2 < v1.value2;
-      if ($344) {
+      var $458 = v.value2 < v1.value2;
+      if ($458) {
         return v.value2;
       }
       ;
@@ -221,22 +221,22 @@ var min3 = /* @__PURE__ */ __name(function(v) {
 var max3 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3((function() {
-      var $361 = v.value0 > v1.value0;
-      if ($361) {
+      var $475 = v.value0 > v1.value0;
+      if ($475) {
         return v.value0;
       }
       ;
       return v1.value0;
     })(), (function() {
-      var $362 = v.value1 > v1.value1;
-      if ($362) {
+      var $476 = v.value1 > v1.value1;
+      if ($476) {
         return v.value1;
       }
       ;
       return v1.value1;
     })(), (function() {
-      var $363 = v.value2 > v1.value2;
-      if ($363) {
+      var $477 = v.value2 > v1.value2;
+      if ($477) {
         return v.value2;
       }
       ;
@@ -249,8 +249,8 @@ var length3 = /* @__PURE__ */ __name(function(v) {
 }, "length3");
 var normalize3 = /* @__PURE__ */ __name(function(v) {
   var len = length3(v);
-  var $388 = len === 0;
-  if ($388) {
+  var $502 = len === 0;
+  if ($502) {
     return new Vec3(0, 0, 0);
   }
   ;
@@ -551,8 +551,8 @@ var floorAlbedo = /* @__PURE__ */ __name(function(params) {
     var gz = abs2(fract(p.value2 * 1.25 + 0.5) - 0.5);
     var gx = abs2(fract(p.value0 * 1.25 + 0.5) - 0.5);
     var gridLine = 1 - smoothstep(0)(0.045)(minF(gx)(gz));
-    var fz = floor2(p.value2 * 1.25);
-    var fx = floor2(p.value0 * 1.25);
+    var fz = floor3(p.value2 * 1.25);
+    var fx = floor3(p.value0 * 1.25);
     var checker = modF(fx + fz)(2);
     if (params.look instanceof CyberNeon) {
       return add3(mix3(vec3(0.025)(0.03)(0.06))(vec3(0.05)(0.06)(0.11))(checker))(scale3(gridLine * 0.55)(params.look.value1));

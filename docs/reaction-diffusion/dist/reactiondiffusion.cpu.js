@@ -22,8 +22,8 @@ var index = /* @__PURE__ */ __name((arr) => (i) => arr[i], "index");
 var sqrt2 = sqrt;
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -32,8 +32,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;

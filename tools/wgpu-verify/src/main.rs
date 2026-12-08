@@ -1594,6 +1594,494 @@ fn run_render_instanced(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_gen_3d(
+    wgsl_path: &str,
+    wg_x: u32,
+    wg_y: u32,
+    wg_z: u32,
+    width: u32,
+    height: u32,
+    depth: u32,
+    item_stride: usize,
+    params_path: &str,
+    out_path: &str,
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    let total_bytes = (width as usize) * (height as usize) * (depth as usize) * item_stride;
+    if total_bytes == 0 {
+        return Err("3D volume size must be > 0".to_string());
+    }
+    let params_bytes = if params_path == "-" {
+        None
+    } else {
+        Some(fs::read(params_path).map_err(|e| format!("Failed to read params {params_path}: {e}"))?)
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("purwgsl-gen-3d"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+
+        let out_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_out"),
+            size: total_bytes as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback-3d"),
+            size: total_bytes as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut grid_raw = [0u8; 16];
+        grid_raw[0..4].copy_from_slice(&width.to_le_bytes());
+        grid_raw[4..8].copy_from_slice(&height.to_le_bytes());
+        grid_raw[8..12].copy_from_slice(&depth.to_le_bytes());
+        let grid_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("u_grid"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&grid_buf, 0, &grid_raw);
+
+        let params_buf = params_bytes.as_ref().map(|bytes| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("u_params"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
+
+        let bg = if let Some(ref pb) = params_buf {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-gen-3d"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pb.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: out_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: grid_buf.as_entire_binding() },
+                ],
+            })
+        } else {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-gen-3d"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: out_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: grid_buf.as_entire_binding() },
+                ],
+            })
+        };
+
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gen3d-enc") });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups(
+                (width + wg_x - 1) / wg_x,
+                (height + wg_y - 1) / wg_y,
+                (depth + wg_z - 1) / wg_z,
+            );
+        }
+        queue.submit(Some(enc.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("copy-gen3d") });
+        cenc.copy_buffer_to_buffer(&out_buf, 0, &readback_buf, 0, total_bytes as u64);
+        queue.submit(Some(cenc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+        let data = slice.get_mapped_range();
+        fs::write(out_path, &data).map_err(|e| format!("Failed to write {out_path}: {e}"))?;
+        drop(data);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"depth\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, depth, gpu_ms
+        );
+        Ok(())
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_render_volumetric(
+    clouds_wgsl_path: &str,
+    width: u32,
+    height: u32,
+    vol_w: u32,
+    vol_h: u32,
+    vol_d: u32,
+    vol_path: &str,
+    params_bg_path: &str,
+    rgba_out_path: &str,
+    jet_spec: Option<(&str, &str, &str, u32, &str, &str, u64, &str, &str)>,
+) -> Result<(), String> {
+    let clouds_src = validate_wgsl(clouds_wgsl_path)?;
+    let vol_bytes = fs::read(vol_path).map_err(|e| format!("Failed to read volume {vol_path}: {e}"))?;
+    let params_bg_bytes = fs::read(params_bg_path).map_err(|e| format!("Failed to read params {params_bg_path}: {e}"))?;
+
+    let jet_loaded = match jet_spec {
+        Some((j_wgsl, j_p, j_inst, j_cnt, j_v, j_i, j_stride, j_attrs, fg_p)) => {
+            let src = validate_wgsl(j_wgsl)?;
+            let pb = fs::read(j_p).map_err(|e| format!("Failed to read {j_p}: {e}"))?;
+            let instb = fs::read(j_inst).map_err(|e| format!("Failed to read {j_inst}: {e}"))?;
+            let vb = fs::read(j_v).map_err(|e| format!("Failed to read {j_v}: {e}"))?;
+            let ib = fs::read(j_i).map_err(|e| format!("Failed to read {j_i}: {e}"))?;
+            let attrs = parse_attr_spec(j_attrs)?;
+            let fgb = fs::read(fg_p).map_err(|e| format!("Failed to read {fg_p}: {e}"))?;
+            Some((src, pb, instb, j_cnt, vb, ib, j_stride, attrs, fgb))
+        }
+        None => None,
+    };
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let color_format = wgpu::TextureFormat::Rgba8Unorm;
+        let depth_format = wgpu::TextureFormat::Depth24Plus;
+
+        // Upload 3D Rgba8Unorm noise volume texture + linear repeat sampler
+        let vol_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("cloud-vol-3d"),
+            size: wgpu::Extent3d { width: vol_w, height: vol_h, depth_or_array_layers: vol_d },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &vol_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &vol_bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(vol_w * 4),
+                rows_per_image: Some(vol_h),
+            },
+            wgpu::Extent3d { width: vol_w, height: vol_h, depth_or_array_layers: vol_d },
+        );
+        let vol_view = vol_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("cloud-sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let clouds_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(clouds_wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(clouds_src.into()),
+        });
+        let bg_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("clouds-bg-pipe"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &clouds_mod, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &clouds_mod,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let fg_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("clouds-fg-pipe"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &clouds_mod, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &clouds_mod,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let bg_pbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("u_params_bg"),
+            size: params_bg_bytes.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&bg_pbuf, 0, &params_bg_bytes);
+        let bg_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bg-clouds-bg"),
+            layout: &bg_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: bg_pbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&vol_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
+
+        let jet_gpu = jet_loaded.as_ref().map(|(src, pb, instb, j_cnt, vb, ib, stride, attrs, fgb)| {
+            let jm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("jet-shader"),
+                source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
+            });
+            let jp = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("jet-pipeline"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &jm,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: *stride,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: attrs,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &jm,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
+            let j_pbuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("jet-p"), size: pb.len() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&j_pbuf, 0, pb);
+            let j_ibuf_inst = device.create_buffer(&wgpu::BufferDescriptor { label: Some("jet-inst"), size: instb.len() as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&j_ibuf_inst, 0, instb);
+            let j_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("jet-bg"),
+                layout: &jp.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: j_pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: j_ibuf_inst.as_entire_binding() },
+                ],
+            });
+            let j_vb = device.create_buffer(&wgpu::BufferDescriptor { label: Some("jet-vb"), size: vb.len() as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&j_vb, 0, vb);
+            let j_ib = device.create_buffer(&wgpu::BufferDescriptor { label: Some("jet-ib"), size: ib.len() as u64, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&j_ib, 0, ib);
+            let fg_pbuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("u_params_fg"), size: fgb.len() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&fg_pbuf, 0, fgb);
+            let fg_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg-clouds-fg"),
+                layout: &fg_pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: fg_pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&vol_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            });
+            (jp, j_bg, j_vb, j_ib, (ib.len() / 4) as u32, *j_cnt, fg_group)
+        });
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vol-color"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: color_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vol-depth"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: depth_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = ((unpadded_row + align - 1) / align) * align;
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback-vol"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        device.poll(wgpu::Maintain::Wait);
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("vol-enc") });
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("vol-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &tex_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&bg_pipeline);
+            pass.set_bind_group(0, &bg_group, &[]);
+            pass.draw(0..3, 0..1);
+            if let Some((ref jp, ref j_bg, ref j_vb, ref j_ib, idx_cnt, inst_cnt, ref fg_group)) = jet_gpu {
+                pass.set_pipeline(jp);
+                pass.set_bind_group(0, j_bg, &[]);
+                pass.set_vertex_buffer(0, j_vb.slice(..));
+                pass.set_index_buffer(j_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..idx_cnt, 0, 0..inst_cnt);
+
+                pass.set_pipeline(&fg_pipeline);
+                pass.set_bind_group(0, fg_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        queue.submit(Some(enc.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("copy-vol") });
+        cenc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(cenc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight).map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -1677,6 +2165,42 @@ fn main() {
                     &args[2], width, height, &args[5], &args[6], inst_count,
                     &args[8], &args[9], stride, &args[11], &args[12], sky_path, track_spec,
                 )
+            }
+        }
+        "gen-3d" => {
+            if args.len() < 12 {
+                Err("Missing arguments for `gen-3d`".to_string())
+            } else {
+                let wg_x: u32 = args[3].parse().unwrap_or(4);
+                let wg_y: u32 = args[4].parse().unwrap_or(4);
+                let wg_z: u32 = args[5].parse().unwrap_or(4);
+                let w: u32 = args[6].parse().unwrap_or(0);
+                let h: u32 = args[7].parse().unwrap_or(0);
+                let d: u32 = args[8].parse().unwrap_or(0);
+                let stride: usize = args[9].parse().unwrap_or(4);
+                run_gen_3d(&args[2], wg_x, wg_y, wg_z, w, h, d, stride, &args[10], &args[11])
+            }
+        }
+        "render-volumetric" => {
+            if args.len() < 11 {
+                Err("Missing arguments for `render-volumetric`".to_string())
+            } else {
+                let w: u32 = args[3].parse().unwrap_or(0);
+                let h: u32 = args[4].parse().unwrap_or(0);
+                let vw: u32 = args[5].parse().unwrap_or(0);
+                let vh: u32 = args[6].parse().unwrap_or(0);
+                let vd: u32 = args[7].parse().unwrap_or(0);
+                let jet_spec = if args.len() >= 20 {
+                    let j_cnt: u32 = args[14].parse().unwrap_or(1);
+                    let j_stride: u64 = args[17].parse().unwrap_or(0);
+                    Some((
+                        args[11].as_str(), args[12].as_str(), args[13].as_str(), j_cnt,
+                        args[15].as_str(), args[16].as_str(), j_stride, args[18].as_str(), args[19].as_str(),
+                    ))
+                } else {
+                    None
+                };
+                run_render_volumetric(&args[2], w, h, vw, vh, vd, &args[8], &args[9], &args[10], jet_spec)
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

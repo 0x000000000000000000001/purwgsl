@@ -272,22 +272,22 @@ fn stepRacer(params: SimParams, idx: i32) -> Racer {
       aiDrs = 0.0;
     }
     let spdErr: f32 = (min(modeCfg.limitSpd, (((clamp(95.0 - (absCurv * 5200.0), 44.0, 95.0) * (0.86 + (driverHash(fi * 1.37) * 0.24))) * modeCfg.paceScale) + (traffic.draft * 9.0)) + (aiDrs * 6.5)) * (1.0 - (traffic.brakeAvoid * 0.32))) - me.speed;
-    var res: Rec_speed_lat_heading_steer_drs;
+    var res_1: Rec_speed_lat_heading_steer_drs;
     var accelLim: f32;
     if (spdErr >= 0.0) {
       accelLim = 22.0;
     } else {
       accelLim = 42.0;
     }
-    res = Rec_speed_lat_heading_steer_drs(clamp(me.speed + (clamp(spdErr * 2.8, -accelLim, accelLim) * dt), 18.0, 105.0), clamp(me.lat + (latStep * dt), -13.6, 13.6), clamp(latStep * 0.014, -0.22, 0.22), clamp(latStep * 0.035, -0.36, 0.36), aiDrs);
-    let sUnwrapped: f32 = me.s + ((res.speed * dt) / frame.arcLen);
+    res_1 = Rec_speed_lat_heading_steer_drs(clamp(me.speed + (clamp(spdErr * 2.8, -accelLim, accelLim) * dt), 18.0, 105.0), clamp(me.lat + (latStep * dt), -13.6, 13.6), clamp(latStep * 0.014, -0.22, 0.22), clamp(latStep * 0.035, -0.36, 0.36), aiDrs);
+    let sUnwrapped_1: f32 = me.s + ((res_1.speed * dt) / frame.arcLen);
     var _val22: i32;
-    if (sUnwrapped >= 1.0) {
+    if (sUnwrapped_1 >= 1.0) {
       _val22 = me.lap + 1i;
     } else {
       _val22 = me.lap;
     }
-    return Racer(fract(sUnwrapped), res.lat, res.speed, res.heading, res.steer, res.drs, me.team, _val22);
+    return Racer(fract(sUnwrapped_1), res_1.lat, res_1.speed, res_1.heading, res_1.steer, res_1.drs, me.team, _val22);
   }
 }
 

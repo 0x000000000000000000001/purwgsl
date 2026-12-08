@@ -146,12 +146,12 @@ fn vsScenery(params: RenderParams, iid: i32, v: SceneryVertex) -> SceneryVarying
       } else {
         _val3 = 15.9;
       }
-      let worldPos: vec3<f32> = frame.pos + ((frame.right * (_val3 + (v.pos.x * legW))) + ((frame.up * (4.2 + (v.pos.y * 8.6))) + (frame.fwd * (v.pos.z * legW))));
-      return SceneryVaryings(params.viewProj * vec4<f32>(worldPos.x, worldPos.y, worldPos.z, 1.0), worldPos, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 3i, s);
+      let worldPos_1: vec3<f32> = frame.pos + ((frame.right * (_val3 + (v.pos.x * legW))) + ((frame.up * (4.2 + (v.pos.y * 8.6))) + (frame.fwd * (v.pos.z * legW))));
+      return SceneryVaryings(params.viewProj * vec4<f32>(worldPos_1.x, worldPos_1.y, worldPos_1.z, 1.0), worldPos_1, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 3i, s);
     }
   } else {
-    let worldPos: vec3<f32> = frame.pos + ((frame.right * ((outSide * 24.0) + (v.pos.x * 8.0))) + ((frame.up * (3.0 + (v.pos.y * 6.0))) + (frame.fwd * (v.pos.z * 16.0))));
-    return SceneryVaryings(params.viewProj * vec4<f32>(worldPos.x, worldPos.y, worldPos.z, 1.0), worldPos, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 2i, s);
+    let worldPos_2: vec3<f32> = frame.pos + ((frame.right * ((outSide * 24.0) + (v.pos.x * 8.0))) + ((frame.up * (3.0 + (v.pos.y * 6.0))) + (frame.fwd * (v.pos.z * 16.0))));
+    return SceneryVaryings(params.viewProj * vec4<f32>(worldPos_2.x, worldPos_2.y, worldPos_2.z, 1.0), worldPos_2, purwgsl_normalize3((frame.right * v.normal.x) + ((frame.up * v.normal.y) + (frame.fwd * v.normal.z))), 2i, s);
   }
 }
 

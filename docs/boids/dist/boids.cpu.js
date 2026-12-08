@@ -30,8 +30,8 @@ var mix = /* @__PURE__ */ __name(function(a) {
 }, "mix");
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -40,8 +40,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;
@@ -89,8 +89,8 @@ var length2 = /* @__PURE__ */ __name(function(v) {
 }, "length2");
 var normalize2 = /* @__PURE__ */ __name(function(v) {
   var len = length2(v);
-  var $396 = len === 0;
-  if ($396) {
+  var $510 = len === 0;
+  if ($510) {
     return new Vec2(0, 0);
   }
   ;

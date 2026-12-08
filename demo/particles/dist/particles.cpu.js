@@ -1,25 +1,25 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
-// demo/particles/output/Data.Number/foreign.js
-var abs = Math.abs;
-var cos = Math.cos;
-var sin = Math.sin;
-var sqrt = Math.sqrt;
-
 // demo/particles/output/Data.Bounded/foreign.js
 var topChar = String.fromCharCode(65535);
 var bottomChar = String.fromCharCode(0);
 var topNumber = Number.POSITIVE_INFINITY;
 var bottomNumber = Number.NEGATIVE_INFINITY;
 
+// demo/particles/output/Data.Number/foreign.js
+var abs = Math.abs;
+var cos = Math.cos;
+var sin = Math.sin;
+var sqrt = Math.sqrt;
+
 // demo/particles/output/Purwgsl.Math/index.js
 var sqrt2 = sqrt;
 var sin2 = sin;
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $3 = a < b;
-    if ($3) {
+    var $4 = a < b;
+    if ($4) {
       return a;
     }
     ;
@@ -28,8 +28,8 @@ var minF = /* @__PURE__ */ __name(function(a) {
 }, "minF");
 var maxF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
-    var $4 = a > b;
-    if ($4) {
+    var $5 = a > b;
+    if ($5) {
       return a;
     }
     ;

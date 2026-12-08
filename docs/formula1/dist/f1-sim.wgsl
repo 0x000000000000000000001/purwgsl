@@ -90,7 +90,7 @@ fn scanTraffic(selfIdx: i32, myS: f32, myLat: f32, mySpeed: f32) -> Rec_draft_st
   var _res0: Rec_draft_steerAvoid_brakeAvoid_pushLat;
   loop {
     if (i >= n) {
-      _res0 = Rec_draft_steerAvoid_brakeAvoid_pushLat(clamp(draft, 0.0, 1.0), clamp(steerAv, -1.0, 1.0), clamp(brakeAv, 0.0, 1.0), clamp(push, -12.0, 12.0));
+      _res0 = Rec_draft_steerAvoid_brakeAvoid_pushLat(clamp(draft, 0.0, 1.0), clamp(steerAv, -1.0, 1.0), clamp(brakeAv, 0.0, 1.0), clamp(push, -6.5, 6.5));
       break;
     } else if (i == selfIdx) {
       let _next1: i32 = i + 1i;
@@ -116,48 +116,43 @@ fn scanTraffic(selfIdx: i32, myS: f32, myLat: f32, mySpeed: f32) -> Rec_draft_st
         longMeters = tmp * 1520.0;
       }
       let dLat: f32 = other.lat - myLat;
-      var pushDir: f32;
-      if (dLat >= 0.0) {
-        pushDir = -1.0;
-      } else {
-        pushDir = 1.0;
-      }
       let absLat: f32 = abs(dLat);
+      let sidePen: f32 = 1.0 - smoothstep(0.0, 2.75, absLat);
       var _val6: f32;
       if ((longMeters > 4.0) && ((longMeters < 28.0) && (absLat < 2.4))) {
-        _val6 = draft + ((1.0 - ((longMeters - 4.0) / 24.0)) * 0.65);
+        _val6 = draft + (((1.0 - ((longMeters - 4.0) / 24.0)) * (1.0 - (absLat / 2.4))) * 0.65);
       } else {
         _val6 = draft + 0.0;
       }
       var _val7: f32;
-      if (dLat >= 0.0) {
+      if (other.lat >= 0.0) {
         _val7 = -1.0;
       } else {
         _val7 = 1.0;
       }
       var _val8: f32;
-      if ((longMeters > 2.0) && ((longMeters < 20.0) && ((absLat < 3.4) && (mySpeed > (other.speed - 2.0))))) {
-        _val8 = (1.0 - (longMeters / 20.0)) * 0.95;
+      if ((longMeters > 1.5) && (longMeters < 24.0)) {
+        _val8 = smoothstep(1.5, 4.5, longMeters) * (1.0 - smoothstep(8.0, 24.0, longMeters));
       } else {
         _val8 = 0.0;
       }
       var _val9: f32;
-      if ((longMeters > 2.0) && ((longMeters < 7.5) && ((absLat < 1.9) && (mySpeed > other.speed)))) {
-        _val9 = brakeAv + 0.65;
+      if ((longMeters > 0.5) && (longMeters < 9.5)) {
+        _val9 = 1.0 - smoothstep(3.8, 9.5, longMeters);
       } else {
-        _val9 = brakeAv + 0.0;
+        _val9 = 0.0;
       }
       var _val10: f32;
-      if ((abs(longMeters) < 4.6) && (absLat < 2.15)) {
-        _val10 = push + ((pushDir * (2.15 - absLat)) * 9.0);
+      if (selfIdx < i) {
+        _val10 = -1.0;
       } else {
-        _val10 = push + 0.0;
+        _val10 = 1.0;
       }
       let _next11: i32 = i + 1i;
       let _next12: f32 = _val6;
-      let _next13: f32 = steerAv + (_val7 * _val8);
-      let _next14: f32 = _val9;
-      let _next15: f32 = _val10;
+      let _next13: f32 = steerAv + ((((mix(_val7, -clamp(dLat / 1.4, -1.0, 1.0), smoothstep(0.4, 1.8, absLat)) * _val8) * (1.0 - smoothstep(0.8, 3.6, absLat))) * smoothstep(-3.5, 5.0, mySpeed - other.speed)) * 0.92);
+      let _next14: f32 = brakeAv + (((_val9 * (1.0 - smoothstep(0.9, 2.35, absLat))) * smoothstep(-1.5, 6.0, mySpeed - other.speed)) * 0.78);
+      let _next15: f32 = push + ((((mix(_val10, -clamp(dLat / 0.85, -1.0, 1.0), smoothstep(0.05, 0.65, absLat)) * sidePen) * sidePen) * (1.0 - smoothstep(3.0, 5.8, abs(longMeters)))) * 7.2);
       i = _next11;
       draft = _next12;
       steerAv = _next13;
@@ -250,48 +245,59 @@ fn stepRacer(params: SimParams, idx: i32) -> Racer {
     }
     let spd1: f32 = clamp(me.speed + ((((_val16 - (params.brake * 48.0)) - ((me.speed * me.speed) * _val17)) - _val18) * dt), 0.0, (_val19 + (drsOpen * 12.5)) + (traffic.draft * 8.5));
     var res: Rec_speed_lat_heading_steer_drs;
-    let latRaw: f32 = me.lat + ((((steerNorm * (0.65 + (0.35 * clamp(spd1 / 38.0, 0.0, 1.0)))) * min(23.0, spd1 * 0.36)) + traffic.pushLat) * dt);
+    let latScale: f32 = max(26.0, spd1 * 0.72);
+    let heading1: f32 = mix(me.heading, clamp((((steerNorm * (0.65 + (0.35 * clamp(spd1 / 38.0, 0.0, 1.0)))) * min(22.0, spd1 * 0.36)) + (traffic.pushLat * 0.85)) / latScale, -0.24, 0.24), min(1.0, dt * 12.5));
+    let latRaw: f32 = me.lat + ((heading1 * latScale) * dt);
+    let hitWall: bool = abs(latRaw) > 14.2;
     var _val20: f32;
-    if (abs(latRaw) > 14.2) {
+    if (hitWall) {
       _val20 = spd1 * 0.84;
     } else {
       _val20 = spd1;
     }
-    res = Rec_speed_lat_heading_steer_drs(_val20, clamp(latRaw, -14.2, 14.2), clamp(steerNorm * 0.16, -0.28, 0.28), steerNorm * 0.38, drsOpen);
-    let sUnwrapped: f32 = me.s + ((res.speed * dt) / frame.arcLen);
-    var _val21: i32;
-    if (sUnwrapped >= 1.0) {
-      _val21 = me.lap + 1i;
+    var _val21: f32;
+    if (hitWall) {
+      _val21 = heading1 * 0.3;
     } else {
-      _val21 = me.lap;
+      _val21 = heading1;
     }
-    return Racer(fract(sUnwrapped), res.lat, res.speed, res.heading, res.steer, res.drs, me.team, _val21);
+    res = Rec_speed_lat_heading_steer_drs(_val20, clamp(latRaw, -14.2, 14.2), _val21, mix(me.steer, steerNorm * 0.38, min(1.0, dt * 14.0)), drsOpen);
+    let sUnwrapped: f32 = me.s + ((res.speed * dt) / frame.arcLen);
+    var _val22: i32;
+    if (sUnwrapped >= 1.0) {
+      _val22 = me.lap + 1i;
+    } else {
+      _val22 = me.lap;
+    }
+    return Racer(fract(sUnwrapped), res.lat, res.speed, res.heading, res.steer, res.drs, me.team, _val22);
   } else {
     let fi: f32 = f32(idx);
-    let latStep: f32 = clamp((((clamp((((((driverHash((fi * 3.11) + 5.0) * 2.0) - 1.0) * 3.276) + (clamp(frame.curvature * -1250.0, -8.2, 8.2) * 0.58)) + ((sin((params.time * (0.45 + (driverHash(fi * 2.1) * 0.4))) + fi) * 1.4) * modeCfg.aggr)) + (traffic.steerAvoid * 5.8), -9.6, 9.6) - me.lat) * 2.2) * modeCfg.aggr) + traffic.pushLat, -15.0, 15.0);
     var aiDrs: f32;
     if ((absCurv < 0.0022) && ((traffic.brakeAvoid < 0.1) && (modeCfg.limitSpd > 70.0))) {
       aiDrs = 1.0;
     } else {
       aiDrs = 0.0;
     }
-    let spdErr: f32 = (min(modeCfg.limitSpd, (((clamp(95.0 - (absCurv * 5200.0), 44.0, 95.0) * (0.86 + (driverHash(fi * 1.37) * 0.24))) * modeCfg.paceScale) + (traffic.draft * 9.0)) + (aiDrs * 6.5)) * (1.0 - (traffic.brakeAvoid * 0.32))) - me.speed;
-    var res_1: Rec_speed_lat_heading_steer_drs;
+    let spdErr: f32 = (min(modeCfg.limitSpd, (((clamp(95.0 - (absCurv * 5200.0), 44.0, 95.0) * (0.86 + (driverHash(fi * 1.37) * 0.24))) * modeCfg.paceScale) + (traffic.draft * 9.0)) + (aiDrs * 6.5)) * (1.0 - (traffic.brakeAvoid * 0.36))) - me.speed;
     var accelLim: f32;
     if (spdErr >= 0.0) {
       accelLim = 22.0;
     } else {
       accelLim = 42.0;
     }
-    res_1 = Rec_speed_lat_heading_steer_drs(clamp(me.speed + (clamp(spdErr * 2.8, -accelLim, accelLim) * dt), 18.0, 105.0), clamp(me.lat + (latStep * dt), -13.6, 13.6), clamp(latStep * 0.014, -0.22, 0.22), clamp(latStep * 0.035, -0.36, 0.36), aiDrs);
+    var res_1: Rec_speed_lat_heading_steer_drs;
+    let spd1_1: f32 = clamp(me.speed + (clamp(spdErr * 2.8, -accelLim, accelLim) * dt), 18.0, 105.0);
+    let latScale_1: f32 = max(32.0, spd1_1 * 0.68);
+    let heading1_1: f32 = mix(me.heading, clamp(clamp((((clamp((((((driverHash((fi * 3.11) + 5.0) * 2.0) - 1.0) * 3.276) + (clamp(frame.curvature * -1250.0, -8.2, 8.2) * 0.58)) + ((sin((params.time * (0.45 + (driverHash(fi * 2.1) * 0.4))) + fi) * 1.2) * modeCfg.aggr)) + (traffic.steerAvoid * 4.8), -9.6, 9.6) - me.lat) * 1.55) * modeCfg.aggr) + traffic.pushLat, -9.5, 9.5) / latScale_1, -0.19, 0.19), min(1.0, dt * 5.8));
+    res_1 = Rec_speed_lat_heading_steer_drs(spd1_1, clamp(me.lat + ((heading1_1 * latScale_1) * dt), -13.4, 13.4), heading1_1, mix(me.steer, clamp(heading1_1 * 1.9, -0.34, 0.34), min(1.0, dt * 8.0)), aiDrs);
     let sUnwrapped_1: f32 = me.s + ((res_1.speed * dt) / frame.arcLen);
-    var _val22: i32;
+    var _val23: i32;
     if (sUnwrapped_1 >= 1.0) {
-      _val22 = me.lap + 1i;
+      _val23 = me.lap + 1i;
     } else {
-      _val22 = me.lap;
+      _val23 = me.lap;
     }
-    return Racer(fract(sUnwrapped_1), res_1.lat, res_1.speed, res_1.heading, res_1.steer, res_1.drs, me.team, _val22);
+    return Racer(fract(sUnwrapped_1), res_1.lat, res_1.speed, res_1.heading, res_1.steer, res_1.drs, me.team, _val23);
   }
 }
 

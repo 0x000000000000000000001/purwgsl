@@ -248,7 +248,7 @@ driverHash x =
     Math.fract (q * (p + 0.1731))
 
 -- | Scan all other racers in `buf_in` to compute aerodynamic slipstream draft,
--- | overtake steering cues, and wheel-to-wheel collision repulsion.
+-- | smooth overtake steering cues, and C1-continuous wheel-to-wheel separation.
 scanTraffic
   :: Array Racer
   -> Int
@@ -265,7 +265,7 @@ scanTraffic racers selfIdx myS myLat mySpeed =
         { draft: Math.clampF draft 0.0 1.0
         , steerAvoid: Math.clampF steerAv (-1.0) 1.0
         , brakeAvoid: Math.clampF brakeAv 0.0 1.0
-        , pushLat: Math.clampF push (-12.0) 12.0
+        , pushLat: Math.clampF push (-6.5) 6.5
         }
       else if i == selfIdx then
         go (i + 1) draft steerAv brakeAv push
@@ -277,23 +277,47 @@ scanTraffic racers selfIdx myS myLat mySpeed =
           ospd = case other.speed of SpeedMs v -> v
           ds = wrapDeltaS (os - myS)
           longMeters = ds * 1520.0
+          absLong = Math.abs longMeters
           dLat = olat - myLat
           absLat = Math.abs dLat
-          -- Slipstream towing zone: 4m to 28m directly behind another F1 car
+
+          -- Slipstream towing zone: smooth envelope 4m to 28m directly behind another F1 car
           inDraft = longMeters > 4.0 && longMeters < 28.0 && absLat < 2.4
-          draftAdd = if inDraft then (1.0 - (longMeters - 4.0) / 24.0) * 0.65 else 0.0
-          -- Look-ahead overtake avoidance when closing fast on a car ahead
-          closing = longMeters > 2.0 && longMeters < 20.0 && absLat < 3.4 && mySpeed > (ospd - 2.0)
-          avoidDir = if dLat >= 0.0 then (-1.0) else 1.0
-          avoidW = if closing then (1.0 - longMeters / 20.0) * 0.95 else 0.0
-          brakeAdd = if longMeters > 2.0 && longMeters < 7.5 && absLat < 1.9 && mySpeed > ospd then 0.65 else 0.0
-          -- Soft wheel-to-wheel side collision deflection
-          closeLong = Math.abs longMeters < 4.6
-          closeSide = absLat < 2.15
-          pushDir = if dLat >= 0.0 then (-1.0) else 1.0
-          pushAdd = if closeLong && closeSide then pushDir * (2.15 - absLat) * 9.0 else 0.0
+          draftAdd = if inDraft then (1.0 - (longMeters - 4.0) / 24.0) * (1.0 - absLat / 2.4) * 0.65 else 0.0
+
+          -- Smooth C1 look-ahead overtake avoidance: commit to the side of the track with more room
+          -- (avoids left-right oscillation when `dLat` crosses 0 behind a weaving rival)
+          aheadLongW =
+            if longMeters > 1.5 && longMeters < 24.0 then
+              Math.smoothstep 1.5 4.5 longMeters * (1.0 - Math.smoothstep 8.0 24.0 longMeters)
+            else
+              0.0
+          aheadLatW = 1.0 - Math.smoothstep 0.8 3.6 absLat
+          closingW = Math.smoothstep (-3.5) 5.0 (mySpeed - ospd)
+          -- Blend smoothly from track-room preference near dLat=0 to away-from-rival when offset
+          roomDir = if olat >= 0.0 then (-1.0) else 1.0
+          offsetDir = negate (Math.clampF (dLat / 1.4) (-1.0) 1.0)
+          avoidDir = Math.mix roomDir offsetDir (Math.smoothstep 0.4 1.8 absLat)
+          avoidAdd = avoidDir * aheadLongW * aheadLatW * closingW * 0.92
+
+          -- Smooth nose-to-tail speed matching so cars never clip into a slower rival's rear wing
+          brakeLongW =
+            if longMeters > 0.5 && longMeters < 9.5 then
+              1.0 - Math.smoothstep 3.8 9.5 longMeters
+            else
+              0.0
+          brakeLatW = 1.0 - Math.smoothstep 0.9 2.35 absLat
+          brakeAdd = brakeLongW * brakeLatW * Math.smoothstep (-1.5) 6.0 (mySpeed - ospd) * 0.78
+
+          -- C1-continuous quadratic side-by-side separation (zero binary cliffs, deterministic tie-breaker)
+          longContactW = 1.0 - Math.smoothstep 3.0 5.8 absLong
+          sidePen = 1.0 - Math.smoothstep 0.0 2.75 absLat
+          tieDir = if selfIdx < i then (-1.0) else 1.0
+          awayDir = negate (Math.clampF (dLat / 0.85) (-1.0) 1.0)
+          sepDir = Math.mix tieDir awayDir (Math.smoothstep 0.05 0.65 absLat)
+          pushAdd = sepDir * sidePen * sidePen * longContactW * 7.2
         in
-          go (i + 1) (draft + draftAdd) (steerAv + avoidDir * avoidW) (brakeAv + brakeAdd) (push + pushAdd)
+          go (i + 1) (draft + draftAdd) (steerAv + avoidAdd) (brakeAv + brakeAdd) (push + pushAdd)
   in
     go 0 0.0 0.0 0.0 0.0
 
@@ -329,42 +353,49 @@ stepRacer params racers idx =
           aeroDrag = spd0 * spd0 * (if onGravel then 0.0055 else 0.00165)
           rollDrag = 2.6 + (if onGravel then 10.0 else 0.0)
           spd1 = Math.clampF (spd0 + (accel - braking - aeroDrag - rollDrag) * dt) 0.0 topSpeed
-          -- Responsive speed-sensitive F1 steering
+          -- Responsive speed-sensitive F1 steering with smooth chassis yaw inertia
           steerNorm = Math.clampF params.steerInput (-1.0) 1.0
           steerEff = steerNorm * (0.65 + 0.35 * Math.clampF (spd1 / 38.0) 0.0 1.0)
-          latVel = steerEff * Math.minF 23.0 (spd1 * 0.36) + traffic.pushLat
-          latRaw = lat0 + latVel * dt
+          latScale = Math.maxF 26.0 (spd1 * 0.72)
+          desiredLatVel = steerEff * Math.minF 22.0 (spd1 * 0.36) + traffic.pushLat * 0.85
+          targetHead = Math.clampF (desiredLatVel / latScale) (-0.24) 0.24
+          heading1 = Math.mix me.heading targetHead (Math.minF 1.0 (dt * 12.5))
+          latRaw = lat0 + heading1 * latScale * dt
           hitWall = Math.abs latRaw > 14.2
           lat1 = Math.clampF latRaw (-14.2) 14.2
           spdFinal = if hitWall then spd1 * 0.84 else spd1
-          steerVis = steerNorm * 0.38
-          headingVis = Math.clampF (steerNorm * 0.16) (-0.28) 0.28
+          steer1 = Math.mix me.steer (steerNorm * 0.38) (Math.minF 1.0 (dt * 14.0))
         in
-          { speed: spdFinal, lat: lat1, heading: headingVis, steer: steerVis, drs: drsOpen }
+          { speed: spdFinal, lat: lat1, heading: if hitWall then heading1 * 0.3 else heading1, steer: steer1, drs: drsOpen }
       else
         let
           fi = Int.toNumber idx
           skill = 0.86 + driverHash (fi * 1.37) * 0.24
           prefLane = (driverHash (fi * 3.11 + 5.0) * 2.0 - 1.0) * 7.8
-          -- Hug inside apex in corners, weave to overtake traffic on straights
+          -- Hug inside apex in corners, weave gently to overtake traffic on straights
           apexLine = Math.clampF (frame.curvature * (-1250.0)) (-8.2) 8.2
-          weave = Math.sin (params.time * (0.45 + driverHash (fi * 2.1) * 0.4) + fi) * 1.4 * modeCfg.aggr
-          targetLat = Math.clampF (prefLane * 0.42 + apexLine * 0.58 + weave + traffic.steerAvoid * 5.8) (-9.6) 9.6
+          weave = Math.sin (params.time * (0.45 + driverHash (fi * 2.1) * 0.4) + fi) * 1.2 * modeCfg.aggr
+          targetLat = Math.clampF (prefLane * 0.42 + apexLine * 0.58 + weave + traffic.steerAvoid * 4.8) (-9.6) 9.6
           latErr = targetLat - lat0
-          latStep = Math.clampF (latErr * (2.2 * modeCfg.aggr) + traffic.pushLat) (-15.0) 15.0
-          lat1 = Math.clampF (lat0 + latStep * dt) (-13.6) 13.6
-          -- Brake smoothly for tighter corners, open DRS on fast straights
+          -- Brake smoothly for tighter corners & traffic ahead, open DRS on fast straights
           cornerTarget = Math.clampF (95.0 - absCurv * 5200.0) 44.0 95.0
           aiDrs = if absCurv < 0.0022 && traffic.brakeAvoid < 0.1 && modeCfg.limitSpd > 70.0 then 1.0 else 0.0
           baseTarget = Math.minF modeCfg.limitSpd (cornerTarget * skill * modeCfg.paceScale + traffic.draft * 9.0 + aiDrs * 6.5)
-          desiredSpd = baseTarget * (1.0 - traffic.brakeAvoid * 0.32)
+          desiredSpd = baseTarget * (1.0 - traffic.brakeAvoid * 0.36)
           spdErr = desiredSpd - spd0
           accelLim = if spdErr >= 0.0 then 22.0 else 42.0
           spd1 = Math.clampF (spd0 + Math.clampF (spdErr * 2.8) (negate accelLim) accelLim * dt) 18.0 105.0
-          steerVis = Math.clampF (latStep * 0.035) (-0.36) 0.36
-          headingVis = Math.clampF (latStep * 0.014) (-0.22) 0.22
+          -- Critically-damped yaw inertia: lateral motion integrates smoothed `heading1`, eliminating all contact trembling!
+          latScale = Math.maxF 32.0 (spd1 * 0.68)
+          desiredLatVel = Math.clampF (latErr * (1.55 * modeCfg.aggr) + traffic.pushLat) (-9.5) 9.5
+          targetHead = Math.clampF (desiredLatVel / latScale) (-0.19) 0.19
+          heading1 = Math.mix me.heading targetHead (Math.minF 1.0 (dt * 5.8))
+          latRaw = lat0 + heading1 * latScale * dt
+          lat1 = Math.clampF latRaw (-13.4) 13.4
+          steerTarget = Math.clampF (heading1 * 1.9) (-0.34) 0.34
+          steer1 = Math.mix me.steer steerTarget (Math.minF 1.0 (dt * 8.0))
         in
-          { speed: spd1, lat: lat1, heading: headingVis, steer: steerVis, drs: aiDrs }
+          { speed: spd1, lat: lat1, heading: heading1, steer: steer1, drs: aiDrs }
 
     ds = (res.speed * dt) / frame.arcLen
     sUnwrapped = s0 + ds

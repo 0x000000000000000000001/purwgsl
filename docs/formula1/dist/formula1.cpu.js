@@ -540,6 +540,13 @@ var mat3 = /* @__PURE__ */ (function() {
 var sqrt2 = sqrt;
 var sin2 = sin;
 var pow4 = pow;
+var mix = /* @__PURE__ */ __name(function(a) {
+  return function(b) {
+    return function(t) {
+      return a + (b - a) * t;
+    };
+  };
+}, "mix");
 var minF = /* @__PURE__ */ __name(function(a) {
   return function(b) {
     var $4 = a < b;
@@ -1135,7 +1142,7 @@ var sunDirForTime = /* @__PURE__ */ __name(function(v) {
     return normalize3(vec3(-0.22)(0.48)(-0.85));
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 387, column 17 - line 390, column 54): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 418, column 17 - line 421, column 54): " + [v.constructor.name]);
 }, "sunDirForTime");
 var sunColorForTime = /* @__PURE__ */ __name(function(v) {
   if (v instanceof SunnyGP) {
@@ -1150,7 +1157,7 @@ var sunColorForTime = /* @__PURE__ */ __name(function(v) {
     return vec3(0.55)(0.72)(1.05);
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 393, column 19 - line 396, column 35): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 424, column 19 - line 427, column 35): " + [v.constructor.name]);
 }, "sunColorForTime");
 var skyColorForDir = /* @__PURE__ */ __name(function(tod) {
   return function(time) {
@@ -1182,7 +1189,7 @@ var skyColorForDir = /* @__PURE__ */ __name(function(tod) {
         return add3(add3(base)(cityGlow))(moon);
       }
       ;
-      throw new Error("Failed pattern match at Formula1 (line 417, column 5 - line 438, column 41): " + [tod.constructor.name]);
+      throw new Error("Failed pattern match at Formula1 (line 448, column 5 - line 469, column 41): " + [tod.constructor.name]);
     };
   };
 }, "skyColorForDir");
@@ -1223,7 +1230,7 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                           draft: clampF(draft)(0)(1),
                           steerAvoid: clampF(steerAv)(-1)(1),
                           brakeAvoid: clampF(brakeAv)(0)(1),
-                          pushLat: clampF(push)(-12)(12)
+                          pushLat: clampF(push)(-6.5)(6.5)
                         };
                       }
                       ;
@@ -1237,64 +1244,67 @@ var scanTraffic = /* @__PURE__ */ __name(function(racers) {
                         return;
                       }
                       ;
-                      var other = index(racers)(i);
-                      var ds = wrapDeltaS(other.s - myS);
-                      var longMeters = ds * 1520;
-                      var dLat = other.lat - myLat;
-                      var pushDir = (function() {
-                        var $192 = dLat >= 0;
-                        if ($192) {
+                      var tieDir = (function() {
+                        var $189 = selfIdx < i;
+                        if ($189) {
                           return -1;
                         }
                         ;
                         return 1;
                       })();
-                      var closeLong = abs2(longMeters) < 4.6;
-                      var avoidDir = (function() {
-                        var $193 = dLat >= 0;
+                      var other = index(racers)(i);
+                      var roomDir = (function() {
+                        var $193 = other.lat >= 0;
                         if ($193) {
                           return -1;
                         }
                         ;
                         return 1;
                       })();
-                      var absLat = abs2(dLat);
-                      var brakeAdd = (function() {
-                        var $194 = longMeters > 2 && (longMeters < 7.5 && (absLat < 1.9 && mySpeed > other.speed));
+                      var ds = wrapDeltaS(other.s - myS);
+                      var longMeters = ds * 1520;
+                      var dLat = other.lat - myLat;
+                      var offsetDir = -clampF(dLat / 1.4)(-1)(1);
+                      var closingW = smoothstep(-3.5)(5)(mySpeed - other.speed);
+                      var brakeLongW = (function() {
+                        var $194 = longMeters > 0.5 && longMeters < 9.5;
                         if ($194) {
-                          return 0.65;
+                          return 1 - smoothstep(3.8)(9.5)(longMeters);
                         }
                         ;
                         return 0;
                       })();
-                      var closeSide = absLat < 2.15;
-                      var closing = longMeters > 2 && (longMeters < 20 && (absLat < 3.4 && mySpeed > other.speed - 2));
-                      var avoidW = (function() {
-                        if (closing) {
-                          return (1 - longMeters / 20) * 0.95;
+                      var awayDir = -clampF(dLat / 0.85)(-1)(1);
+                      var aheadLongW = (function() {
+                        var $195 = longMeters > 1.5 && longMeters < 24;
+                        if ($195) {
+                          return smoothstep(1.5)(4.5)(longMeters) * (1 - smoothstep(8)(24)(longMeters));
                         }
                         ;
                         return 0;
                       })();
+                      var absLong = abs2(longMeters);
+                      var longContactW = 1 - smoothstep(3)(5.8)(absLong);
+                      var absLat = abs2(dLat);
+                      var aheadLatW = 1 - smoothstep(0.8)(3.6)(absLat);
+                      var avoidDir = mix(roomDir)(offsetDir)(smoothstep(0.4)(1.8)(absLat));
+                      var avoidAdd = avoidDir * aheadLongW * aheadLatW * closingW * 0.92;
+                      var brakeLatW = 1 - smoothstep(0.9)(2.35)(absLat);
+                      var brakeAdd = brakeLongW * brakeLatW * smoothstep(-1.5)(6)(mySpeed - other.speed) * 0.78;
                       var inDraft = longMeters > 4 && (longMeters < 28 && absLat < 2.4);
                       var draftAdd = (function() {
                         if (inDraft) {
-                          return (1 - (longMeters - 4) / 24) * 0.65;
+                          return (1 - (longMeters - 4) / 24) * (1 - absLat / 2.4) * 0.65;
                         }
                         ;
                         return 0;
                       })();
-                      var pushAdd = (function() {
-                        var $197 = closeLong && closeSide;
-                        if ($197) {
-                          return pushDir * (2.15 - absLat) * 9;
-                        }
-                        ;
-                        return 0;
-                      })();
+                      var sepDir = mix(tieDir)(awayDir)(smoothstep(0.05)(0.65)(absLat));
+                      var sidePen = 1 - smoothstep(0)(2.75)(absLat);
+                      var pushAdd = sepDir * sidePen * sidePen * longContactW * 7.2;
                       $tco_var_i = i + 1 | 0;
                       $tco_var_draft = draft + draftAdd;
-                      $tco_var_steerAv = steerAv + avoidDir * avoidW;
+                      $tco_var_steerAv = steerAv + avoidAdd;
                       $tco_var_brakeAv = brakeAv + brakeAdd;
                       $copy_push = push + pushAdd;
                       return;
@@ -1372,7 +1382,7 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           };
         }
         ;
-        throw new Error("Failed pattern match at Formula1 (line 314, column 15 - line 317, column 82): " + [params.mode.constructor.name]);
+        throw new Error("Failed pattern match at Formula1 (line 338, column 15 - line 341, column 82): " + [params.mode.constructor.name]);
       })();
       var me = index(racers)(idx);
       var traffic = scanTraffic(racers)(idx)(me.s)(me.lat)(me.speed);
@@ -1383,7 +1393,7 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
       var res = (function() {
         if (isHuman) {
           var steerNorm = clampF(params.steerInput)(-1)(1);
-          var steerVis = steerNorm * 0.38;
+          var steer1 = mix(me.steer)(steerNorm * 0.38)(minF(1)(dt * 14));
           var onGravel = abs2(me.lat) > 11.4;
           var rollDrag = 2.6 + (function() {
             if (onGravel) {
@@ -1392,10 +1402,9 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
             ;
             return 0;
           })();
-          var headingVis = clampF(steerNorm * 0.16)(-0.28)(0.28);
           var drsOpen = (function() {
-            var $222 = params.drsInput > 0.5 && (params.brake < 0.1 && !onGravel);
-            if ($222) {
+            var $221 = params.drsInput > 0.5 && (params.brake < 0.1 && !onGravel);
+            if ($221) {
               return 1;
             }
             ;
@@ -1424,9 +1433,12 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
             return 28 + drsOpen * 6.5;
           })();
           var spd1 = clampF(me.speed + (accel - braking - aeroDrag - rollDrag) * dt)(0)(topSpeed);
+          var latScale = maxF(26)(spd1 * 0.72);
           var steerEff = steerNorm * (0.65 + 0.35 * clampF(spd1 / 38)(0)(1));
-          var latVel = steerEff * minF(23)(spd1 * 0.36) + traffic.pushLat;
-          var latRaw = me.lat + latVel * dt;
+          var desiredLatVel = steerEff * minF(22)(spd1 * 0.36) + traffic.pushLat * 0.85;
+          var targetHead = clampF(desiredLatVel / latScale)(-0.24)(0.24);
+          var heading1 = mix(me.heading)(targetHead)(minF(1)(dt * 12.5));
+          var latRaw = me.lat + heading1 * latScale * dt;
           var hitWall = abs2(latRaw) > 14.2;
           var spdFinal = (function() {
             if (hitWall) {
@@ -1439,8 +1451,14 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           return {
             speed: spdFinal,
             lat: lat1,
-            heading: headingVis,
-            steer: steerVis,
+            heading: (function() {
+              if (hitWall) {
+                return heading1 * 0.3;
+              }
+              ;
+              return heading1;
+            })(),
+            steer: steer1,
             drs: drsOpen
           };
         }
@@ -1448,15 +1466,12 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
         var fi = toNumber(idx);
         var prefLane = (driverHash(fi * 3.11 + 5) * 2 - 1) * 7.8;
         var skill = 0.86 + driverHash(fi * 1.37) * 0.24;
-        var weave = sin2(params.time * (0.45 + driverHash(fi * 2.1) * 0.4) + fi) * 1.4 * modeCfg.aggr;
+        var weave = sin2(params.time * (0.45 + driverHash(fi * 2.1) * 0.4) + fi) * 1.2 * modeCfg.aggr;
         var cornerTarget = clampF(95 - absCurv * 5200)(44)(95);
         var apexLine = clampF(frame.curvature * -1250)(-8.2)(8.2);
-        var targetLat = clampF(prefLane * 0.42 + apexLine * 0.58 + weave + traffic.steerAvoid * 5.8)(-9.6)(9.6);
+        var targetLat = clampF(prefLane * 0.42 + apexLine * 0.58 + weave + traffic.steerAvoid * 4.8)(-9.6)(9.6);
         var latErr = targetLat - me.lat;
-        var latStep = clampF(latErr * (2.2 * modeCfg.aggr) + traffic.pushLat)(-15)(15);
-        var headingVis = clampF(latStep * 0.014)(-0.22)(0.22);
-        var lat1 = clampF(me.lat + latStep * dt)(-13.6)(13.6);
-        var steerVis = clampF(latStep * 0.035)(-0.36)(0.36);
+        var desiredLatVel = clampF(latErr * (1.55 * modeCfg.aggr) + traffic.pushLat)(-9.5)(9.5);
         var aiDrs = (function() {
           var $227 = absCurv < 22e-4 && (traffic.brakeAvoid < 0.1 && modeCfg.limitSpd > 70);
           if ($227) {
@@ -1466,7 +1481,7 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           return 0;
         })();
         var baseTarget = minF(modeCfg.limitSpd)(cornerTarget * skill * modeCfg.paceScale + traffic.draft * 9 + aiDrs * 6.5);
-        var desiredSpd = baseTarget * (1 - traffic.brakeAvoid * 0.32);
+        var desiredSpd = baseTarget * (1 - traffic.brakeAvoid * 0.36);
         var spdErr = desiredSpd - me.speed;
         var accelLim = (function() {
           var $228 = spdErr >= 0;
@@ -1477,11 +1492,18 @@ var stepRacer = /* @__PURE__ */ __name(function(params) {
           return 42;
         })();
         var spd1 = clampF(me.speed + clampF(spdErr * 2.8)(-accelLim)(accelLim) * dt)(18)(105);
+        var latScale = maxF(32)(spd1 * 0.68);
+        var targetHead = clampF(desiredLatVel / latScale)(-0.19)(0.19);
+        var heading1 = mix(me.heading)(targetHead)(minF(1)(dt * 5.8));
+        var latRaw = me.lat + heading1 * latScale * dt;
+        var lat1 = clampF(latRaw)(-13.4)(13.4);
+        var steerTarget = clampF(heading1 * 1.9)(-0.34)(0.34);
+        var steer1 = mix(me.steer)(steerTarget)(minF(1)(dt * 8));
         return {
           speed: spd1,
           lat: lat1,
-          heading: headingVis,
-          steer: steerVis,
+          heading: heading1,
+          steer: steer1,
           drs: aiDrs
         };
       })();
@@ -1640,7 +1662,7 @@ var ambientForTime = /* @__PURE__ */ __name(function(v) {
     return vec3(0.08)(0.12)(0.2);
   }
   ;
-  throw new Error("Failed pattern match at Formula1 (line 399, column 18 - line 402, column 35): " + [v.constructor.name]);
+  throw new Error("Failed pattern match at Formula1 (line 430, column 18 - line 433, column 35): " + [v.constructor.name]);
 }, "ambientForTime");
 var fsCar = /* @__PURE__ */ __name(function(params) {
   return function(v) {

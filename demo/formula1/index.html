@@ -346,6 +346,7 @@
       <div class="ctrl-group">
         <span class="ctrl-label">Instanced Grid</span>
         <div class="pill-row" id="grid-pills">
+          <button class="pill" data-cars="1">Solo</button>
           <button class="pill active" data-cars="20">20</button>
           <button class="pill" data-cars="64">64</button>
           <button class="pill" data-cars="256">256</button>
@@ -591,10 +592,10 @@
       const arr = new Array(n);
       const spacing = n <= 20 ? 0.0046 : Math.min(0.0042, 0.85 / n);
       for (let i = 0; i < n; i++) {
-        // Player Car #0 starts in P6 of the front pack for immediate wheel-to-wheel overtakes!
-        const gridSlot = i === 0 ? 5 : (i <= 5 ? i - 1 : i);
+        // Solo starts cleanly on center line; Grand Prix starts Player #0 in P6 of the pack
+        const gridSlot = n === 1 ? 0 : (i === 0 ? 5 : (i <= 5 ? i - 1 : i));
         const s = (0.985 - gridSlot * spacing + 2.0) % 1.0;
-        const rowSide = (gridSlot % 2 === 0 ? -1 : 1) * 3.4;
+        const rowSide = n === 1 ? 0.0 : (gridSlot % 2 === 0 ? -1 : 1) * 3.4;
         const jitter = n > 20 ? (((i * 7) % 5) - 2) * 1.15 : 0;
         arr[i] = {
           s,
@@ -1426,13 +1427,27 @@
             const stride = SimLayout.LAYOUT.Racer.stride;
             const nSnap = state.numCars;
             const rb = state.readbackBuf;
+            const shadowAtKick = { ...state.playerShadow };
             rb.mapAsync(GPUMapMode.READ).then(() => {
               if (rb === state.readbackBuf && nSnap === state.numCars) {
                 const view = new DataView(rb.getMappedRange());
                 const snap = new Array(nSnap);
                 for (let i = 0; i < nSnap; i++) snap[i] = SimLayout.unpackRacer(view, i * stride);
                 state.racersSnapshot = snap;
-                state.playerShadow = { ...snap[0] };
+                // Reconcile against shadowAtKick (same frame) so async readback latency NEVER snaps the camera backward!
+                let errS = snap[0].s - shadowAtKick.s;
+                if (errS > 0.5) errS -= 1.0;
+                else if (errS < -0.5) errS += 1.0;
+                const blend = 0.35;
+                state.playerShadow = {
+                  ...state.playerShadow,
+                  s: (state.playerShadow.s + errS * blend + 1.0) % 1.0,
+                  lat: state.playerShadow.lat + (snap[0].lat - shadowAtKick.lat) * blend,
+                  speed: state.playerShadow.speed + (snap[0].speed - shadowAtKick.speed) * blend,
+                  heading: state.playerShadow.heading + (snap[0].heading - shadowAtKick.heading) * blend,
+                  steer: state.playerShadow.steer + (snap[0].steer - shadowAtKick.steer) * blend,
+                  lap: snap[0].lap,
+                };
                 rb.unmap();
                 state.readbackBusy = false;
               }

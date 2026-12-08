@@ -1,12 +1,74 @@
-// Sculptural Ghibli-inspired 3D meshes for Sky Sanctuary (Floating Garden Above the Clouds):
-// 1. `buildSanctuaryIslandMesh()`:
-//    - Tapered craggy floating rock island with ancient Laputa stone ring ribs & hanging vines
-//    - Lush rolling sunlit emerald meadow with wildflowers & tranquil sky-mirror pond
-//    - Graceful weathered stone archway, curved mossy terrace parapet & stepping stones
-//    - Monumental gnarled sanctuary tree with sweeping branches & ~140 airy layered foliage/blossom clusters
-//    - Subtle glowing aquamarine levitation crystal cradled beneath the hanging roots
-// 2. `buildSpiritMesh()`:
-//    - Graceful swept-wing dove / rounded petal / golden light orb mesh reshaped per-instance in `vsSpirit`.
+// 3D meshes & CC0 binary scene decoder for Sky Sanctuary (Floating Garden Above the Clouds):
+// 1. `decodeSanctuaryScene(arrayBuffer)`:
+//    - Unpacks `sanctuary-scene.bin` baked from CC0 Poly Haven photogrammetry models
+//      (`island_tree_02`, `rock_moss_set_01`, `painted_wooden_bench`, `wooden_lantern_01`)
+//      matched to the 1024x1024 CC0 PBR albedo atlas (`sanctuary-atlas.jpg`).
+// 2. `buildSanctuaryIslandMesh()`:
+//    - Procedural fallback mesh matching `IslandVertex` (with UVs) if binary assets are unavailable.
+// 3. `buildSpiritMesh()`:
+//    - Sculpted multi-segment 3D soaring white dove (cambered 2-segment wings, tapered chest/torso,
+//      fanned tail) also smoothly reshaped per-instance for petals and golden light motes in `vsSpirit`.
+
+export function decodeSanctuaryScene(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const magic =
+    String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'PWSN') {
+    throw new Error(`Invalid sanctuary-scene.bin magic: ${magic}`);
+  }
+  const vertCount = dv.getUint32(4, true);
+  const idxCount = dv.getUint32(8, true);
+  const flags = dv.getUint32(12, true);
+  const minX = dv.getFloat32(16, true);
+  const minY = dv.getFloat32(20, true);
+  const minZ = dv.getFloat32(24, true);
+  const maxX = dv.getFloat32(28, true);
+  const maxY = dv.getFloat32(32, true);
+  const maxZ = dv.getFloat32(36, true);
+  const sx = (maxX - minX) / 65535.0;
+  const sy = (maxY - minY) / 65535.0;
+  const sz = (maxZ - minZ) / 65535.0;
+  const invU16 = 1.0 / 65535.0;
+  const invTint = 1.5 / 255.0;
+
+  const verts = new Array(vertCount);
+  let off = 40;
+  for (let i = 0; i < vertCount; i++) {
+    const px = minX + dv.getUint16(off, true) * sx;
+    const py = minY + dv.getUint16(off + 2, true) * sy;
+    const pz = minZ + dv.getUint16(off + 4, true) * sz;
+    const u = dv.getUint16(off + 6, true) * invU16;
+    const v = dv.getUint16(off + 8, true) * invU16;
+    const nx = dv.getInt8(off + 10) / 127.0;
+    const ny = dv.getInt8(off + 11) / 127.0;
+    const nz = dv.getInt8(off + 12) / 127.0;
+    const partId = dv.getUint8(off + 13);
+    const tr = dv.getUint8(off + 14) * invTint;
+    const tg = dv.getUint8(off + 15) * invTint;
+    const tb = dv.getUint8(off + 16) * invTint;
+    verts[i] = {
+      pos: [px, py, pz],
+      normal: [nx, ny, nz],
+      uv: [u, v],
+      tint: [tr, tg, tb],
+      partId,
+    };
+    off += 18;
+  }
+  if (off % 4 !== 0) off += 4 - (off % 4);
+
+  const indices = new Uint32Array(idxCount);
+  if (flags === 0) {
+    for (let i = 0; i < idxCount; i++) {
+      indices[i] = dv.getUint16(off + i * 2, true);
+    }
+  } else {
+    for (let i = 0; i < idxCount; i++) {
+      indices[i] = dv.getUint32(off + i * 4, true);
+    }
+  }
+  return { verts, indices };
+}
 
 function seededRng(seed) {
   let s = seed | 0;
@@ -88,7 +150,7 @@ function addOrganicBlob(verts, indices, cx, cy, cz, rx, ry, rz, segU, segV, wobb
       const pz = cz + dz * rz * disp;
       const hBlend = clamp(dy * 0.55 + 0.52 + n1 * 0.16, 0, 1);
       const tint = mix3(tintBot, tintTop, hBlend);
-      verts.push({ pos: [px, py, pz], normal: [dx, dy, dz], tint, partId });
+      verts.push({ pos: [px, py, pz], normal: [dx, dy, dz], uv: [0.62, 0.62], tint, partId });
     }
   }
   const stride = segU + 1;
@@ -137,6 +199,7 @@ function addTube(verts, indices, pts, radii, sides, tintStart, tintEnd, partId) 
       verts.push({
         pos: [p[0] + nx * rad * barkRipple, p[1] + ny * rad * barkRipple, p[2] + nz * rad * barkRipple],
         normal: [nx, ny, nz],
+        uv: [0.25, 0.25],
         tint,
         partId,
       });
@@ -172,7 +235,7 @@ function addStoneBox(verts, indices, cx, cy, cz, hx, hy, hz, yaw, tint, partId) 
     const n = nf(f.n[0], f.n[1], f.n[2]);
     const c = [clamp(tint[0] * f.shade, 0, 1), clamp(tint[1] * f.shade, 0, 1), clamp(tint[2] * f.shade, 0, 1)];
     for (const p of f.pts) {
-      verts.push({ pos: xf(p[0], p[1], p[2]), normal: n, tint: c, partId });
+      verts.push({ pos: xf(p[0], p[1], p[2]), normal: n, uv: [0.25, 0.65], tint: c, partId });
     }
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -223,7 +286,7 @@ export function buildSanctuaryIslandMesh() {
         const tint = v < 0.18
           ? mix3(colMoss, colWarmCliff, v / 0.18)
           : mix3(colWarmCliff, colDeepStone, (v - 0.18) / 0.82);
-        verts.push({ pos: [px, rimY, pz], normal: [ca, -0.45, sa], tint, partId: 0 });
+        verts.push({ pos: [px, rimY, pz], normal: [ca, -0.45, sa], uv: [0.25, 0.65], tint, partId: 0 });
       }
     }
     const stride = segU + 1;
@@ -304,7 +367,7 @@ export function buildSanctuaryIslandMesh() {
         const tint = patch > 0.62
           ? mix3(grassLush, grassSun, (patch - 0.62) / 0.38)
           : mix3(grassDeep, grassLush, patch / 0.62);
-        verts.push({ pos: [px, py, pz], normal: [0, 1, 0], tint, partId: 1 });
+        verts.push({ pos: [px, py, pz], normal: [0, 1, 0], uv: [0.62, 0.62], tint, partId: 1 });
       }
     }
     const stride = segU + 1;
@@ -384,13 +447,14 @@ export function buildSanctuaryIslandMesh() {
     const pondCx = 4.6, pondCz = 3.6, pondY = 1.44;
     const startVert = verts.length;
     const segU = 32;
-    verts.push({ pos: [pondCx, pondY, pondCz], normal: [0, 1, 0], tint: [0.18, 0.58, 0.82], partId: 5 });
+    verts.push({ pos: [pondCx, pondY, pondCz], normal: [0, 1, 0], uv: [0.5, 0.5], tint: [0.18, 0.58, 0.82], partId: 5 });
     for (let i = 0; i <= segU; i++) {
       const a = (i / segU) * Math.PI * 2;
       const r = 3.75 + 0.36 * Math.sin(a * 3.0);
       verts.push({
         pos: [pondCx + Math.cos(a) * r * 1.08, pondY, pondCz + Math.sin(a) * r * 0.86],
         normal: [0, 1, 0],
+        uv: [0.5, 0.5],
         tint: [0.28, 0.68, 0.88],
         partId: 5,
       });
@@ -551,24 +615,46 @@ export function buildSanctuaryIslandMesh() {
   return { verts, indices: new Uint32Array(indices) };
 }
 
-// Sculpted 3D origami bird / petal / light orb geometry shared zero-copy by all 2,048 spirits
+// Sculpted 3D soaring white dove (cambered 2-segment wings, slender torso, fanned tail)
+// shared zero-copy by all 2,048 spirits (petals & golden motes remap cleanly via pos + uv).
 export function buildSpiritMesh() {
   const verts = [
-    { pos: [0.0, 0.04, 0.95], normal: [0, 1, 0], uv: [0.5, 1.0] },
-    { pos: [0.0, -0.05, 0.05], normal: [0, 1, 0], uv: [0.5, 0.5] },
-    { pos: [0.0, 0.05, -0.95], normal: [0, 1, 0], uv: [0.5, 0.0] },
-    { pos: [-0.48, 0.07, 0.22], normal: [-0.15, 0.98, 0], uv: [0.22, 0.62] },
-    { pos: [-1.35, 0.00, -0.22], normal: [-0.25, 0.96, 0], uv: [0.0, 0.45] },
-    { pos: [0.48, 0.07, 0.22], normal: [0.15, 0.98, 0], uv: [0.78, 0.62] },
-    { pos: [1.35, 0.00, -0.22], normal: [0.25, 0.96, 0], uv: [1.0, 0.45] },
+    // 0: beak tip, 1: head crown, 2: chest keel, 3: back ridge, 4: tail base
+    { pos: [0.0, 0.04, 1.02], normal: [0.0, 0.35, 0.94], uv: [0.50, 1.00] },
+    { pos: [0.0, 0.14, 0.68], normal: [0.0, 0.96, 0.28], uv: [0.50, 0.84] },
+    { pos: [0.0, -0.14, 0.28], normal: [0.0, -0.95, 0.30], uv: [0.50, 0.62] },
+    { pos: [0.0, 0.12, 0.05], normal: [0.0, 1.00, 0.00], uv: [0.50, 0.52] },
+    { pos: [0.0, 0.03, -0.45], normal: [0.0, 0.96, -0.28], uv: [0.50, 0.26] },
+    // 5..7: gracefully fanned dove tail feathers
+    { pos: [-0.32, 0.06, -0.96], normal: [-0.15, 0.98, -0.12], uv: [0.36, 0.02] },
+    { pos: [0.0, 0.08, -1.02], normal: [0.0, 0.99, -0.12], uv: [0.50, 0.00] },
+    { pos: [0.32, 0.06, -0.96], normal: [0.15, 0.98, -0.12], uv: [0.64, 0.02] },
+    // 8..11: left cambered 2-segment wing (shoulder lead, mid-wing cambered spar, trailing inner, swept wingtip)
+    { pos: [-0.16, 0.04, 0.44], normal: [-0.25, 0.94, 0.22], uv: [0.42, 0.72] },
+    { pos: [-0.72, 0.13, 0.30], normal: [-0.18, 0.97, 0.14], uv: [0.22, 0.64] },
+    { pos: [-0.66, 0.02, -0.24], normal: [-0.15, 0.98, -0.12], uv: [0.24, 0.38] },
+    { pos: [-1.42, 0.02, -0.18], normal: [-0.24, 0.96, -0.06], uv: [0.00, 0.44] },
+    // 12..15: right cambered 2-segment wing
+    { pos: [0.16, 0.04, 0.44], normal: [0.25, 0.94, 0.22], uv: [0.58, 0.72] },
+    { pos: [0.72, 0.13, 0.30], normal: [0.18, 0.97, 0.14], uv: [0.78, 0.64] },
+    { pos: [0.66, 0.02, -0.24], normal: [0.15, 0.98, -0.12], uv: [0.76, 0.38] },
+    { pos: [1.42, 0.02, -0.18], normal: [0.24, 0.96, -0.06], uv: [1.00, 0.44] },
   ];
   const indices = new Uint32Array([
-    0, 3, 1,
-    3, 4, 1,
-    1, 4, 2,
-    0, 1, 5,
-    5, 1, 6,
-    1, 2, 6,
+    // Sculpted upper/lower body & head
+    0, 8, 1,   0, 1, 12,
+    0, 2, 8,   0, 12, 2,
+    1, 8, 3,   1, 3, 12,
+    2, 4, 8,   2, 12, 4,
+    8, 4, 3,   3, 4, 12,
+    // Fanned tail
+    4, 5, 6,   4, 6, 7,
+    // Left cambered gull wing (inner + outer primary feathers)
+    8, 9, 3,   3, 9, 10,   3, 10, 4,
+    9, 11, 10,
+    // Right cambered gull wing
+    12, 3, 13,  3, 14, 13,  3, 4, 14,
+    13, 14, 15,
   ]);
   return { verts, indices };
 }

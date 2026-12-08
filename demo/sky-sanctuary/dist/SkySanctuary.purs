@@ -27,7 +27,7 @@ import Purwgsl.Buffer as Buffer
 import Purwgsl.Mat (Mat4, mulMat4Vec4)
 import Purwgsl.Math as Math
 import Purwgsl.Random (hash3i, pcgHash, rand01, randVec3)
-import Purwgsl.Texture (Sampler(..), Texture3D(..), sample3D)
+import Purwgsl.Texture (Sampler(..), Texture2D(..), Texture3D(..), sample2D, sample3D)
 import Purwgsl.Vec
   ( Vec2(..)
   , Vec3(..)
@@ -85,6 +85,7 @@ type IslandParams =
 type IslandVertex =
   { pos :: Vec3
   , normal :: Vec3
+  , uv :: Vec2
   , tint :: Vec3
   , partId :: Int
   }
@@ -93,6 +94,7 @@ type IslandVaryings =
   { clipPos :: Vec4
   , worldPos :: Vec3
   , normal :: Vec3
+  , uv :: Vec2
   , tint :: Vec3
   , partId :: Int
   }
@@ -338,8 +340,8 @@ moodPalette = case _ of
     , cloudBright: vec3 0.26 0.35 0.56
     , cloudShadow: vec3 0.025 0.042 0.115
     , rayCol: vec3 1.32 1.10 0.62
-    , foliageSun: vec3 0.64 0.70 0.92
-    , skyBounce: vec3 0.10 0.18 0.42
+    , foliageSun: vec3 0.34 0.44 0.70
+    , skyBounce: vec3 0.08 0.16 0.38
     , starVis: 1.0
     }
 
@@ -625,8 +627,9 @@ vsIsland params v =
     -- Peaceful buoyant hover of the entire floating island
     bobY = Math.sin (params.time * 0.52) * 0.34
 
-    -- Soft warm sky breeze gently swaying blossoms & meadow wildflowers (`partId == 4`)
-    swayAmp = if v.partId == 4 then Math.clampF ((py0 - 1.5) * 0.022) 0.02 0.28 else 0.0
+    -- Soft warm sky breeze gently swaying 3D leaves (`partId == 4`) & blossoms/wildflowers (`partId == 7`)
+    isFoliage = v.partId == 4 || v.partId == 7
+    swayAmp = if isFoliage then Math.clampF ((py0 - 1.5) * 0.018) 0.015 0.22 else 0.0
     swayX = Math.sin (params.time * 1.35 + px0 * 0.42 + py0 * 0.28) * swayAmp
     swayZ = Math.cos (params.time * 1.10 + pz0 * 0.38 - py0 * 0.22) * swayAmp * 0.8
     swayY = Math.sin (params.time * 1.75 + px0 * 0.5 + pz0 * 0.5) * swayAmp * 0.25
@@ -640,14 +643,16 @@ vsIsland params v =
     { clipPos
     , worldPos
     , normal: v.normal
+    , uv: v.uv
     , tint: v.tint
     , partId: v.partId
     }
 
--- | Painterly Studio Ghibli island shader: warm sunlit highlights, cool sky-lavender shadows,
--- | translucent backlit sakura blossoms, rippling sky-mirror pond, and glowing crystal heart.
-fsIsland :: IslandParams -> IslandVaryings -> Vec4
-fsIsland params v =
+-- | Painterly Studio Ghibli island shader with CC0 PBR albedo atlas (`Texture2D` + `Sampler`):
+-- | photogrammetry bark, 3D backlit botanical leaves, mossy boulders, wooden bench & lantern,
+-- | pearlescent sakura blossoms, rippling sky-mirror pond, and warm candle/crystal glow.
+fsIsland :: IslandParams -> Texture2D -> Sampler -> IslandVaryings -> Vec4
+fsIsland params atlas smp v =
   let
     pal = moodPalette params.mood
     sDir = sunDirForMood params.mood
@@ -656,27 +661,45 @@ fsIsland params v =
     wpY = case v.worldPos of Vec3 _ y _ -> y
     wpZ = case v.worldPos of Vec3 _ _ z -> z
 
+    -- Sample CC0 PBR albedo atlas and decode sRGB -> linear for crisp filmic contrast
+    texS = sample2D atlas smp v.uv
+    tr = case texS of Vec4 xr _ _ _ -> xr
+    tg = case texS of Vec4 _ xg _ _ -> xg
+    tb = case texS of Vec4 _ _ xb _ -> xb
+    texLin = pow3 (clamp3 (vec3 tr tg tb) (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 2.2 2.2 2.2)
+
+    -- Subtle warm candlelight pool radiating from the wooden garden lantern beside the bench!
+    lanPos = vec3 3.55 (2.45 + Math.sin (params.time * 0.52) * 0.34) 7.15
+    toLan = sub3 lanPos v.worldPos
+    lanDist2 = dot3 toLan toLan
+    lanFlicker = 0.90 + 0.10 * Math.sin (params.time * 5.3) * Math.cos (params.time * 3.1)
+    lanStrength = (0.38 + pal.starVis * 1.15) * lanFlicker / (1.0 + lanDist2 * 0.16)
+    lanLight = scale3 lanStrength (vec3 1.45 0.78 0.24)
+
     -- Gentle concentric ripples on the tranquil sky-mirror garden pond (`partId == 5`)
-    n =
-      if v.partId == 5 then
+    rawN = normalize3 v.normal
+    twoSidedN = if dot3 rawN viewDir < 0.0 then scale3 (-1.0) rawN else rawN
+    n = case v.partId of
+      5 ->
         let
-          rx = wpX - 4.8
+          rx = wpX - 4.6
           rz = wpZ - 3.6
           rDist = Math.sqrt (rx * rx + rz * rz)
           rip = Math.cos (rDist * 4.5 - params.time * 1.8) * 0.035 + Math.sin (wpX * 2.3 + params.time * 1.2) * 0.015
         in
           normalize3 (vec3 (rip * 0.9) 1.0 (rip * 0.7))
-      else
-        normalize3 v.normal
+      4 -> twoSidedN
+      7 -> twoSidedN
+      _ -> rawN
 
     ny = case n of Vec3 _ y _ -> y
     ndotl = dot3 n sDir
     ndotv = Math.maxF (dot3 n viewDir) 0.0
     fresnel = Math.pow (1.0 - ndotv) 3.5
 
-    lit =
-      if v.partId == 5 then
-        -- Tranquil sky-mirror garden pond reflecting the sky dome & warm sunlight
+    lit = case v.partId of
+      5 ->
+        -- Tranquil sky-mirror garden pond reflecting the sky dome, warm sunlight & lantern sparkle
         let
           reflDir = reflect3 (scale3 (-1.0) viewDir) n
           skyRefl = skyBackdrop params.mood params.time reflDir
@@ -684,44 +707,69 @@ fsIsland params v =
           spec = scale3 (Math.pow (Math.maxF (dot3 n halfV) 0.0) 140.0 * 1.4) pal.sunCol
           waterBase = mul3 v.tint (add3 (scale3 0.55 pal.foliageSun) (scale3 0.45 pal.skyBounce))
         in
-          add3 (mix3 waterBase skyRefl (0.45 + 0.48 * fresnel)) spec
-      else if v.partId == 6 then
-        -- Gentle glowing cerulean Laputa levitation crystal beneath the roots
+          add3 (add3 (mix3 waterBase skyRefl (0.45 + 0.48 * fresnel)) spec) (scale3 0.25 lanLight)
+      6 ->
+        -- Warm glowing lantern candle glass & cerulean Laputa levitation crystal
         let
-          pulse = 0.82 + 0.25 * Math.sin (params.time * 2.1)
-          glow = scale3 (pulse * (1.25 + fresnel * 1.4)) v.tint
+          pulse = 0.88 + 0.16 * Math.sin (params.time * 2.6 + wpX)
+          nightBoost = 0.92 + pal.starVis * 0.58
+          glow = scale3 (pulse * nightBoost * (1.10 + fresnel * 0.95)) v.tint
         in
-          add3 glow (scale3 0.35 pal.skyBounce)
-      else if v.partId == 4 then
-        -- Lush blossoms & sunlit foliage with hand-painted leaf dapple, warm translucency & rim
+          add3 glow (scale3 0.14 pal.skyBounce)
+      4 ->
+        -- Real 3D botanical leaves (`island_tree_02`): textured albedo + warm sun translucency & sky bounce
         let
-          dapple = 0.88 + 0.14 * Math.sin (wpX * 2.9 + wpY * 2.3) * Math.cos (wpZ * 3.1 - wpY * 1.9)
-          sunStep = Math.smoothstep (-0.18) 0.72 ndotl
-          backlit = Math.pow (Math.maxF (dot3 viewDir (scale3 (-1.0) sDir)) 0.0) 3.0
+          leafAlbedo = mul3 texLin v.tint
+          sunStep = Math.smoothstep (-0.30) 0.78 ndotl
+          backlit = Math.pow (Math.maxF (dot3 viewDir (scale3 (-1.0) sDir)) 0.0) 2.5
           hemi = mix3 pal.cloudShadow pal.skyBounce (Math.clampF (ny * 0.5 + 0.5) 0.0 1.0)
-          direct = scale3 ((sunStep * 0.96 + 0.10) * dapple) pal.foliageSun
-          ambient = scale3 0.36 hemi
-          translucency = scale3 (backlit * 0.36) pal.sunCol
-          rim = scale3 (fresnel * (0.22 + 0.24 * Math.maxF 0.0 ndotl)) pal.cloudBright
+          direct = scale3 (sunStep * 1.35 + 0.22) pal.foliageSun
+          ambient = scale3 0.52 hemi
+          translucency = scale3 (backlit * 0.62) pal.sunCol
+          rim = scale3 (fresnel * (0.20 + 0.22 * Math.maxF 0.0 ndotl)) pal.cloudBright
         in
-          add3 (mul3 v.tint (add3 (add3 direct ambient) translucency)) rim
-      else
-        -- Meadow grass (1), ancient warm garden stone (2), tree bark (3), mossy cliffs (0)
+          add3 (mul3 leafAlbedo (add3 (add3 (add3 direct ambient) translucency) (scale3 0.45 lanLight))) rim
+      7 ->
+        -- Delicate 3D sakura blossom sprigs & meadow wildflowers (pure pearlescent petals)
         let
-          sunStep = Math.smoothstep (-0.15) 0.78 ndotl
+          petalLin = pow3 (clamp3 v.tint (vec3 0.0 0.0 0.0) (vec3 1.5 1.5 1.5)) (vec3 1.8 1.8 1.8)
+          sunStep = Math.smoothstep (-0.25) 0.74 ndotl
+          backlit = Math.pow (Math.maxF (dot3 viewDir (scale3 (-1.0) sDir)) 0.0) 2.6
           hemi = mix3 pal.cloudShadow pal.skyBounce (Math.clampF (ny * 0.5 + 0.5) 0.0 1.0)
-          -- Painterly rock strata & subtle grass/bark texture variation
-          strata =
-            if v.partId == 0 then 0.84 + 0.18 * Math.sin (wpY * 1.65 + Math.sin (wpX * 0.6 + wpZ * 0.6) * 1.2)
-            else if v.partId == 1 then 0.92 + 0.09 * Math.sin (wpX * 1.8) * Math.cos (wpZ * 1.8)
-            else if v.partId == 3 then 0.86 + 0.14 * Math.sin (wpX * 3.5 + wpZ * 3.5 + wpY * 0.8)
-            else 1.0
-          cliffAo = if v.partId == 0 then Math.smoothstep (-18.5) 1.5 wpY * 0.52 + 0.48 else 1.0
-          direct = scale3 ((sunStep * 0.94 + 0.08) * strata) pal.foliageSun
-          ambient = scale3 (0.34 * cliffAo) hemi
-          rim = scale3 (fresnel * 0.12 * Math.maxF 0.0 (ny * 0.5 + 0.5)) pal.cloudBright
+          direct = scale3 (sunStep * 1.15 + 0.18) pal.foliageSun
+          ambient = scale3 0.46 hemi
+          translucency = scale3 (backlit * 0.48) pal.sunCol
+          rim = scale3 (fresnel * 0.22) pal.cloudBright
         in
-          add3 (mul3 v.tint (add3 direct ambient)) rim
+          add3 (mul3 petalLin (add3 (add3 (add3 direct ambient) translucency) (scale3 0.6 lanLight))) rim
+      8 ->
+        -- Weathered pale Laputa limestone garden archway, plinth & stepping stones (desaturated stone grain)
+        let
+          luma = dot3 texLin (vec3 0.30 0.58 0.12)
+          stoneTex = mix3 (vec3 luma luma luma) texLin 0.22
+          stoneGrain = add3 (scale3 0.72 stoneTex) (vec3 0.24 0.23 0.20)
+          albedo = mul3 stoneGrain v.tint
+          sunStep = Math.smoothstep (-0.18) 0.80 ndotl
+          hemi = mix3 pal.cloudShadow pal.skyBounce (Math.clampF (ny * 0.5 + 0.5) 0.0 1.0)
+          direct = scale3 (sunStep * 1.15 + 0.14) pal.foliageSun
+          ambient = scale3 0.44 hemi
+          rim = scale3 (fresnel * 0.14 * Math.maxF 0.0 (ny * 0.5 + 0.5)) pal.cloudBright
+        in
+          add3 (mul3 albedo (add3 (add3 direct ambient) lanLight)) rim
+      _ ->
+        -- Textured photogrammetry cliff/boulders (0), meadow grass (1), bench/lantern (2), bark/branches (3)
+        let
+          albedo = mul3 texLin v.tint
+          sunStep = Math.smoothstep (-0.18) 0.80 ndotl
+          hemi = mix3 pal.cloudShadow pal.skyBounce (Math.clampF (ny * 0.5 + 0.5) 0.0 1.0)
+          cliffAo = case v.partId of
+            0 -> Math.smoothstep (-18.5) 1.5 wpY * 0.52 + 0.48
+            _ -> 1.0
+          direct = scale3 (sunStep * 1.28 + 0.14) pal.foliageSun
+          ambient = scale3 (0.48 * cliffAo) hemi
+          rim = scale3 (fresnel * 0.14 * Math.maxF 0.0 (ny * 0.5 + 0.5)) pal.cloudBright
+        in
+          add3 (mul3 albedo (add3 (add3 direct ambient) lanLight)) rim
 
     -- Subtle warm aerial integration (keeps island crisp & vibrant in foreground)
     camDist = length3 (sub3 v.worldPos params.cameraPos)

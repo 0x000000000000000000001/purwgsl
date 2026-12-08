@@ -173,7 +173,7 @@ fn moodPalette(v: SanctuaryMood) -> Rec_skyZenith_skyMid_skyHorizon_sunCol_cloud
       return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.045, 0.145, 0.5), vec3<f32>(0.28, 0.4, 0.76), vec3<f32>(1.02, 0.56, 0.68), vec3<f32>(2.15, 1.48, 1.42), vec3<f32>(1.54, 1.28, 1.34), vec3<f32>(0.28, 0.3, 0.62), vec3<f32>(1.48, 1.12, 1.2), vec3<f32>(1.32, 1.08, 1.1), vec3<f32>(0.4, 0.42, 0.76), 0.12);
     }
     default: {
-      return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.003, 0.008, 0.048), vec3<f32>(0.012, 0.034, 0.135), vec3<f32>(0.055, 0.105, 0.265), vec3<f32>(1.45, 1.26, 0.92), vec3<f32>(0.26, 0.35, 0.56), vec3<f32>(0.025, 0.042, 0.115), vec3<f32>(1.32, 1.1, 0.62), vec3<f32>(0.64, 0.7, 0.92), vec3<f32>(0.1, 0.18, 0.42), 1.0);
+      return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.003, 0.008, 0.048), vec3<f32>(0.012, 0.034, 0.135), vec3<f32>(0.055, 0.105, 0.265), vec3<f32>(1.45, 1.26, 0.92), vec3<f32>(0.26, 0.35, 0.56), vec3<f32>(0.025, 0.042, 0.115), vec3<f32>(1.32, 1.1, 0.62), vec3<f32>(0.34, 0.44, 0.7), vec3<f32>(0.08, 0.16, 0.38), 1.0);
     }
   }
 }

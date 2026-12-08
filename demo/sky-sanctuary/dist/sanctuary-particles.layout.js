@@ -123,7 +123,10 @@ export const SHADER = {
   varyingsStruct: "SpiritVaryings",
   instanced: true,
   instanceStruct: "Spirit",
-  instanceBinding: 1
+  instanceBinding: 1,
+  textureBinding: null,
+  textureDimension: null,
+  samplerBinding: null
 };
 
 export const VERTEX_LAYOUT = {

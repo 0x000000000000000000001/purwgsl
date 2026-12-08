@@ -18,19 +18,21 @@ struct IslandParams {
   time: f32,
 }
 
-// PureScript record { pos, normal, tint, partId }
+// PureScript record { pos, normal, uv, tint, partId }
 struct IslandVertex {
   pos: vec3<f32>,
   normal: vec3<f32>,
+  uv: vec2<f32>,
   tint: vec3<f32>,
   partId: i32,
 }
 
-// PureScript record { clipPos, worldPos, normal, tint, partId }
+// PureScript record { clipPos, worldPos, normal, uv, tint, partId }
 struct IslandVaryings {
   clipPos: vec4<f32>,
   worldPos: vec3<f32>,
   normal: vec3<f32>,
+  uv: vec2<f32>,
   tint: vec3<f32>,
   partId: i32,
 }
@@ -53,8 +55,9 @@ struct Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_fol
 struct PurwgslVsIn {
   @location(0) pos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) tint: vec3<f32>,
-  @location(3) partId: i32,
+  @location(2) uv: vec2<f32>,
+  @location(3) tint: vec3<f32>,
+  @location(4) partId: i32,
 }
 
 // Vertex-to-fragment interpolants derived from IslandVaryings
@@ -62,11 +65,14 @@ struct PurwgslVsOut {
   @builtin(position) clipPos: vec4<f32>,
   @location(0) worldPos: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  @location(2) tint: vec3<f32>,
-  @location(3) @interpolate(flat) partId: i32,
+  @location(2) uv: vec2<f32>,
+  @location(3) tint: vec3<f32>,
+  @location(4) @interpolate(flat) partId: i32,
 }
 
 @group(0) @binding(0) var<uniform> u_params: IslandParams;
+@group(0) @binding(1) var tex_0: texture_2d<f32>;
+@group(0) @binding(2) var smp_0: sampler;
 
 fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
   let len: f32 = length(v);
@@ -79,15 +85,15 @@ fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
 
 fn vsIsland(params: IslandParams, v: IslandVertex) -> IslandVaryings {
   var swayAmp: f32;
-  if (v.partId == 4i) {
-    swayAmp = clamp((v.pos.y - 1.5) * 0.022, 0.02, 0.28);
+  if ((v.partId == 4i) || (v.partId == 7i)) {
+    swayAmp = clamp((v.pos.y - 1.5) * 0.018, 0.015, 0.22);
   } else {
     swayAmp = 0.0;
   }
-  let wz: f32 = v.pos.z + ((cos(((params.time * 1.1) + (v.pos.z * 0.38)) - (v.pos.y * 0.22)) * swayAmp) * 0.8);
   let wx: f32 = v.pos.x + (sin(((params.time * 1.35) + (v.pos.x * 0.42)) + (v.pos.y * 0.28)) * swayAmp);
+  let wz: f32 = v.pos.z + ((cos(((params.time * 1.1) + (v.pos.z * 0.38)) - (v.pos.y * 0.22)) * swayAmp) * 0.8);
   let wy: f32 = (v.pos.y + (sin(params.time * 0.52) * 0.34)) + ((sin(((params.time * 1.75) + (v.pos.x * 0.5)) + (v.pos.z * 0.5)) * swayAmp) * 0.25);
-  return IslandVaryings(params.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec3<f32>(wx, wy, wz), v.normal, v.tint, v.partId);
+  return IslandVaryings(params.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec3<f32>(wx, wy, wz), v.normal, v.uv, v.tint, v.partId);
 }
 
 fn sunDirForMood(v: SanctuaryMood) -> vec3<f32> {
@@ -119,7 +125,7 @@ fn moodPalette(v: SanctuaryMood) -> Rec_skyZenith_skyMid_skyHorizon_sunCol_cloud
       return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.045, 0.145, 0.5), vec3<f32>(0.28, 0.4, 0.76), vec3<f32>(1.02, 0.56, 0.68), vec3<f32>(2.15, 1.48, 1.42), vec3<f32>(1.54, 1.28, 1.34), vec3<f32>(0.28, 0.3, 0.62), vec3<f32>(1.48, 1.12, 1.2), vec3<f32>(1.32, 1.08, 1.1), vec3<f32>(0.4, 0.42, 0.76), 0.12);
     }
     default: {
-      return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.003, 0.008, 0.048), vec3<f32>(0.012, 0.034, 0.135), vec3<f32>(0.055, 0.105, 0.265), vec3<f32>(1.45, 1.26, 0.92), vec3<f32>(0.26, 0.35, 0.56), vec3<f32>(0.025, 0.042, 0.115), vec3<f32>(1.32, 1.1, 0.62), vec3<f32>(0.64, 0.7, 0.92), vec3<f32>(0.1, 0.18, 0.42), 1.0);
+      return Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis(vec3<f32>(0.003, 0.008, 0.048), vec3<f32>(0.012, 0.034, 0.135), vec3<f32>(0.055, 0.105, 0.265), vec3<f32>(1.45, 1.26, 0.92), vec3<f32>(0.26, 0.35, 0.56), vec3<f32>(0.025, 0.042, 0.115), vec3<f32>(1.32, 1.1, 0.62), vec3<f32>(0.34, 0.44, 0.7), vec3<f32>(0.08, 0.16, 0.38), 1.0);
     }
   }
 }
@@ -181,44 +187,54 @@ fn skyBackdrop(mood: SanctuaryMood, time: f32, rd: vec3<f32>) -> vec3<f32> {
 
 fn fsIsland(params: IslandParams, v: IslandVaryings) -> vec4<f32> {
   let viewDir: vec3<f32> = purwgsl_normalize3(params.cameraPos - v.worldPos);
+  let texS: vec4<f32> = textureSampleLevel(tex_0, smp_0, v.uv, 0.0);
+  let texLin: vec3<f32> = pow(clamp(vec3<f32>(texS.x, texS.y, texS.z), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(2.2, 2.2, 2.2));
   let sDir: vec3<f32> = sunDirForMood(params.mood);
+  let rawN: vec3<f32> = purwgsl_normalize3(v.normal);
+  var twoSidedN: vec3<f32>;
+  if (dot(rawN, viewDir) < 0.0) {
+    twoSidedN = rawN * -1.0;
+  } else {
+    twoSidedN = rawN;
+  }
   let pal: Rec_skyZenith_skyMid_skyHorizon_sunCol_cloudBright_cloudShadow_rayCol_foliageSun_skyBounce_starVis = moodPalette(params.mood);
   var n: vec3<f32>;
   if (v.partId == 5i) {
     let rz: f32 = v.worldPos.z - 3.6;
-    let rx: f32 = v.worldPos.x - 4.8;
+    let rx: f32 = v.worldPos.x - 4.6;
     let rip: f32 = (cos((sqrt((rx * rx) + (rz * rz)) * 4.5) - (params.time * 1.8)) * 0.035) + (sin((v.worldPos.x * 2.3) + (params.time * 1.2)) * 0.015);
     n = purwgsl_normalize3(vec3<f32>(rip * 0.9, 1.0, rip * 0.7));
+  } else if (v.partId == 4i) {
+    n = twoSidedN;
+  } else if (v.partId == 7i) {
+    n = twoSidedN;
   } else {
-    n = purwgsl_normalize3(v.normal);
+    n = rawN;
   }
   let ndotl: f32 = dot(n, sDir);
+  let toLan: vec3<f32> = vec3<f32>(3.55, 2.45 + (sin(params.time * 0.52) * 0.34), 7.15) - v.worldPos;
+  let lanLight: vec3<f32> = vec3<f32>(1.45, 0.78, 0.24) * (((0.38 + (pal.starVis * 1.15)) * (0.9 + ((0.1 * sin(params.time * 5.3)) * cos(params.time * 3.1)))) / (1.0 + (dot(toLan, toLan) * 0.16)));
   let fresnel: f32 = pow(1.0 - max(dot(n, viewDir), 0.0), 3.5);
   var _val0: vec3<f32>;
   if (v.partId == 5i) {
-    _val0 = mix(v.tint * ((pal.foliageSun * 0.55) + (pal.skyBounce * 0.45)), skyBackdrop(params.mood, params.time, reflect(viewDir * -1.0, n)), 0.45 + (0.48 * fresnel)) + (pal.sunCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 140.0) * 1.4));
+    _val0 = (mix(v.tint * ((pal.foliageSun * 0.55) + (pal.skyBounce * 0.45)), skyBackdrop(params.mood, params.time, reflect(viewDir * -1.0, n)), 0.45 + (0.48 * fresnel)) + (pal.sunCol * (pow(max(dot(n, purwgsl_normalize3(sDir + viewDir)), 0.0), 140.0) * 1.4))) + (lanLight * 0.25);
   } else if (v.partId == 6i) {
-    _val0 = (v.tint * ((0.82 + (0.25 * sin(params.time * 2.1))) * (1.25 + (fresnel * 1.4)))) + (pal.skyBounce * 0.35);
+    _val0 = (v.tint * (((0.88 + (0.16 * sin((params.time * 2.6) + v.worldPos.x))) * (0.92 + (pal.starVis * 0.58))) * (1.1 + (fresnel * 0.95)))) + (pal.skyBounce * 0.14);
   } else if (v.partId == 4i) {
-    _val0 = (v.tint * (((pal.foliageSun * (((smoothstep(-0.18, 0.72, ndotl) * 0.96) + 0.1) * (0.88 + ((0.14 * sin((v.worldPos.x * 2.9) + (v.worldPos.y * 2.3))) * cos((v.worldPos.z * 3.1) - (v.worldPos.y * 1.9)))))) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * 0.36)) + (pal.sunCol * (pow(max(dot(viewDir, sDir * -1.0), 0.0), 3.0) * 0.36)))) + (pal.cloudBright * (fresnel * (0.22 + (0.24 * max(0.0, ndotl)))));
+    _val0 = ((texLin * v.tint) * ((((pal.foliageSun * ((smoothstep(-0.3, 0.78, ndotl) * 1.35) + 0.22)) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * 0.52)) + (pal.sunCol * (pow(max(dot(viewDir, sDir * -1.0), 0.0), 2.5) * 0.62))) + (lanLight * 0.45))) + (pal.cloudBright * (fresnel * (0.2 + (0.22 * max(0.0, ndotl)))));
+  } else if (v.partId == 7i) {
+    _val0 = (pow(clamp(v.tint, vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.5, 1.5, 1.5)), vec3<f32>(1.8, 1.8, 1.8)) * ((((pal.foliageSun * ((smoothstep(-0.25, 0.74, ndotl) * 1.15) + 0.18)) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * 0.46)) + (pal.sunCol * (pow(max(dot(viewDir, sDir * -1.0), 0.0), 2.6) * 0.48))) + (lanLight * 0.6))) + (pal.cloudBright * (fresnel * 0.22));
+  } else if (v.partId == 8i) {
+    let luma: f32 = dot(texLin, vec3<f32>(0.3, 0.58, 0.12));
+    _val0 = ((((mix(vec3<f32>(luma, luma, luma), texLin, 0.22) * 0.72) + vec3<f32>(0.24, 0.23, 0.2)) * v.tint) * (((pal.foliageSun * ((smoothstep(-0.18, 0.8, ndotl) * 1.15) + 0.14)) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * 0.44)) + lanLight)) + (pal.cloudBright * ((fresnel * 0.14) * max(0.0, (n.y * 0.5) + 0.5)));
   } else {
     var _val4: f32;
     if (v.partId == 0i) {
-      _val4 = 0.84 + (0.18 * sin((v.worldPos.y * 1.65) + (sin((v.worldPos.x * 0.6) + (v.worldPos.z * 0.6)) * 1.2)));
-    } else if (v.partId == 1i) {
-      _val4 = 0.92 + ((0.09 * sin(v.worldPos.x * 1.8)) * cos(v.worldPos.z * 1.8));
-    } else if (v.partId == 3i) {
-      _val4 = 0.86 + (0.14 * sin(((v.worldPos.x * 3.5) + (v.worldPos.z * 3.5)) + (v.worldPos.y * 0.8)));
+      _val4 = 0.48 * ((smoothstep(-18.5, 1.5, v.worldPos.y) * 0.52) + 0.48);
     } else {
-      _val4 = 1.0;
+      _val4 = 0.48;
     }
-    var _val5: f32;
-    if (v.partId == 0i) {
-      _val5 = 0.34 * ((smoothstep(-18.5, 1.5, v.worldPos.y) * 0.52) + 0.48);
-    } else {
-      _val5 = 0.34;
-    }
-    _val0 = (v.tint * ((pal.foliageSun * (((smoothstep(-0.15, 0.78, ndotl) * 0.94) + 0.08) * _val4)) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * _val5))) + (pal.cloudBright * ((fresnel * 0.12) * max(0.0, (n.y * 0.5) + 0.5)));
+    _val0 = ((texLin * v.tint) * (((pal.foliageSun * ((smoothstep(-0.18, 0.8, ndotl) * 1.28) + 0.14)) + (mix(pal.cloudShadow, pal.skyBounce, clamp((n.y * 0.5) + 0.5, 0.0, 1.0)) * _val4)) + lanLight)) + (pal.cloudBright * ((fresnel * 0.14) * max(0.0, (n.y * 0.5) + 0.5)));
   }
   let col: vec3<f32> = softToneMap(mix(_val0, pal.skyHorizon, clamp(1.0 - exp(-(max(0.0, length(v.worldPos - params.cameraPos) - 42.0) * 0.0035)), 0.0, 0.18)));
   return vec4<f32>(col.x, col.y, col.z, 1.0);
@@ -226,11 +242,11 @@ fn fsIsland(params: IslandParams, v: IslandVaryings) -> vec4<f32> {
 
 @vertex
 fn vs_main(vs_in: PurwgslVsIn) -> PurwgslVsOut {
-  let _v: IslandVaryings = vsIsland(u_params, IslandVertex(vs_in.pos, vs_in.normal, vs_in.tint, vs_in.partId));
-  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.tint, _v.partId);
+  let _v: IslandVaryings = vsIsland(u_params, IslandVertex(vs_in.pos, vs_in.normal, vs_in.uv, vs_in.tint, vs_in.partId));
+  return PurwgslVsOut(_v.clipPos, _v.worldPos, _v.normal, _v.uv, _v.tint, _v.partId);
 }
 
 @fragment
 fn fs_main(vs_in: PurwgslVsOut) -> @location(0) vec4<f32> {
-  return fsIsland(u_params, IslandVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.tint, vs_in.partId));
+  return fsIsland(u_params, IslandVaryings(vs_in.clipPos, vs_in.worldPos, vs_in.normal, vs_in.uv, vs_in.tint, vs_in.partId));
 }

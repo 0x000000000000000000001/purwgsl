@@ -1754,7 +1754,7 @@ fn run_render_volumetric(
     params_bg_path: &str,
     rgba_out_path: &str,
     jet_spec: Option<(&str, &str, &str, u32, &str, &str, u64, &str, &str)>,
-    base_mesh_spec: Option<(&str, &str, &str, &str, u64, &str)>,
+    base_mesh_spec: Option<(&str, &str, &str, &str, u64, &str, Option<(&str, u32, u32)>)>,
 ) -> Result<(), String> {
     let clouds_src = validate_wgsl(clouds_wgsl_path)?;
     let vol_bytes = fs::read(vol_path).map_err(|e| format!("Failed to read volume {vol_path}: {e}"))?;
@@ -1762,13 +1762,17 @@ fn run_render_volumetric(
     let inst_alpha_blend = base_mesh_spec.is_some();
 
     let base_loaded = match base_mesh_spec {
-        Some((b_wgsl, b_p, b_v, b_i, b_stride, b_attrs)) => {
+        Some((b_wgsl, b_p, b_v, b_i, b_stride, b_attrs, b_tex)) => {
             let src = validate_wgsl(b_wgsl)?;
             let pb = fs::read(b_p).map_err(|e| format!("Failed to read {b_p}: {e}"))?;
             let vb = fs::read(b_v).map_err(|e| format!("Failed to read {b_v}: {e}"))?;
             let ib = fs::read(b_i).map_err(|e| format!("Failed to read {b_i}: {e}"))?;
             let attrs = parse_attr_spec(b_attrs)?;
-            Some((src, pb, vb, ib, b_stride, attrs))
+            let tex_loaded = match b_tex {
+                Some((tp, tw, th)) => Some((fs::read(tp).map_err(|e| format!("Failed to read {tp}: {e}"))?, tw, th)),
+                None => None,
+            };
+            Some((src, pb, vb, ib, b_stride, attrs, tex_loaded))
         }
         None => None,
     };
@@ -1925,7 +1929,7 @@ fn run_render_volumetric(
             ],
         });
 
-        let base_gpu = base_loaded.as_ref().map(|(src, pb, vb, ib, stride, attrs)| {
+        let base_gpu = base_loaded.as_ref().map(|(src, pb, vb, ib, stride, attrs, tex_loaded)| {
             let bm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("base-mesh-shader"),
                 source: wgpu::ShaderSource::Wgsl(src.as_str().into()),
@@ -1963,11 +1967,48 @@ fn run_render_volumetric(
             });
             let b_pbuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-p"), size: pb.len() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             queue.write_buffer(&b_pbuf, 0, pb);
-            let b_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("base-bg"),
-                layout: &bp.get_bind_group_layout(0),
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: b_pbuf.as_entire_binding() }],
-            });
+            let b_bg = if let Some((ref tbytes, tw, th)) = tex_loaded {
+                let tex2d = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("base-atlas-2d"),
+                    size: wgpu::Extent3d { width: *tw, height: *th, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &tex2d, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    tbytes,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(*tw * 4), rows_per_image: Some(*th) },
+                    wgpu::Extent3d { width: *tw, height: *th, depth_or_array_layers: 1 },
+                );
+                let tv2d = tex2d.create_view(&wgpu::TextureViewDescriptor::default());
+                let smp2d = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("base-smp-2d"),
+                    address_mode_u: wgpu::AddressMode::ClampToEdge,
+                    address_mode_v: wgpu::AddressMode::ClampToEdge,
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    ..Default::default()
+                });
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("base-bg-tex"),
+                    layout: &bp.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: b_pbuf.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&tv2d) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&smp2d) },
+                    ],
+                })
+            } else {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("base-bg"),
+                    layout: &bp.get_bind_group_layout(0),
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: b_pbuf.as_entire_binding() }],
+                })
+            };
             let b_vb = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-vb"), size: vb.len() as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             queue.write_buffer(&b_vb, 0, vb);
             let b_ib = device.create_buffer(&wgpu::BufferDescriptor { label: Some("base-ib"), size: ib.len() as u64, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -2278,7 +2319,14 @@ fn main() {
                 };
                 let base_spec = if args.len() >= 26 {
                     let b_stride: u64 = args[24].parse().unwrap_or(0);
-                    Some((args[20].as_str(), args[21].as_str(), args[22].as_str(), args[23].as_str(), b_stride, args[25].as_str()))
+                    let b_tex = if args.len() >= 29 {
+                        let tw: u32 = args[27].parse().unwrap_or(0);
+                        let th: u32 = args[28].parse().unwrap_or(0);
+                        Some((args[26].as_str(), tw, th))
+                    } else {
+                        None
+                    };
+                    Some((args[20].as_str(), args[21].as_str(), args[22].as_str(), args[23].as_str(), b_stride, args[25].as_str(), b_tex))
                 } else {
                     None
                 };

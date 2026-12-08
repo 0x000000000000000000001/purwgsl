@@ -78,7 +78,10 @@ export const SHADER = {
   varyingsStruct: "TrackVaryings",
   instanced: false,
   instanceStruct: null,
-  instanceBinding: null
+  instanceBinding: null,
+  textureBinding: null,
+  textureDimension: null,
+  samplerBinding: null
 };
 
 export const VERTEX_LAYOUT = {

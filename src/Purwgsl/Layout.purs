@@ -89,6 +89,9 @@ data ShaderMeta
       , instanced :: Boolean
       , instanceStruct :: Maybe String
       , instanceBinding :: Maybe Int
+      , textureBinding :: Maybe Int
+      , textureDimension :: Maybe String
+      , samplerBinding :: Maybe Int
       }
 
 roundUp :: Int -> Int -> Int
@@ -345,9 +348,16 @@ emitLayoutJs moduleName mbMeta bundle reg =
           , "  varyingsStruct: \"" <> g.varyingsStruct <> "\","
           , "  instanced: " <> (if g.instanced then "true" else "false") <> ","
           , "  instanceStruct: " <> maybeJsonStr g.instanceStruct <> ","
-          , "  instanceBinding: " <> case g.instanceBinding of
+          , "  instanceBinding: " <> (case g.instanceBinding of
               Just b -> show b
-              Nothing -> "null"
+              Nothing -> "null") <> ","
+          , "  textureBinding: " <> (case g.textureBinding of
+              Just b -> show b
+              Nothing -> "null") <> ","
+          , "  textureDimension: " <> maybeJsonStr g.textureDimension <> ","
+          , "  samplerBinding: " <> (case g.samplerBinding of
+              Just b -> show b
+              Nothing -> "null")
           , "};"
           , ""
           , "export const VERTEX_LAYOUT = {"

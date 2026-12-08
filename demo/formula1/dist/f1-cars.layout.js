@@ -119,7 +119,10 @@ export const SHADER = {
   varyingsStruct: "CarVaryings",
   instanced: true,
   instanceStruct: "Racer",
-  instanceBinding: 1
+  instanceBinding: 1,
+  textureBinding: null,
+  textureDimension: null,
+  samplerBinding: null
 };
 
 export const VERTEX_LAYOUT = {

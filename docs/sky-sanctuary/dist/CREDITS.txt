@@ -1,0 +1,14 @@
+Sky Sanctuary 3D Assets Credits (All CC0 1.0 Universal Public Domain)
+====================================================================
+
+The photogrammetry 3D models and PBR diffuse textures baked into
+`sanctuary-scene.bin` and `sanctuary-atlas.jpg` are sourced from Poly Haven
+(https://polyhaven.com/) under the CC0 1.0 Universal Public Domain license:
+
+- Island Tree 02 (`island_tree_02`): https://polyhaven.com/a/island_tree_02
+- Rock Moss Set 01 (`rock_moss_set_01`): https://polyhaven.com/a/rock_moss_set_01
+- Painted Wooden Bench (`painted_wooden_bench`): https://polyhaven.com/a/painted_wooden_bench
+- Wooden Lantern 01 (`wooden_lantern_01`): https://polyhaven.com/a/wooden_lantern_01
+- Leafy Grass (`leafy_grass`): https://polyhaven.com/a/leafy_grass
+
+Baked and quantized for WebGPU streaming by `tools/bake_sanctuary_assets.py`.

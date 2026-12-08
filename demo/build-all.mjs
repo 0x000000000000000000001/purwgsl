@@ -57,6 +57,7 @@ const demos = [
       'sanctuary-spirits.wgsl', 'sanctuary-spirits.layout.js',
       'sanctuary-particles.wgsl', 'sanctuary-particles.layout.js',
       'skysanctuary.cpu.js', 'SkySanctuary.purs', 'mesh.js',
+      'sanctuary-scene.bin', 'sanctuary-atlas.jpg', 'CREDITS.txt',
     ],
   },
 ];

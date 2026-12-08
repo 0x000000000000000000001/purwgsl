@@ -212,7 +212,7 @@
       <a class="back-link" href="../">← Demos</a>
       <div>
         <h1>purwgsl <span>Sky Sanctuary</span></h1>
-        <p>5 PureScript WGSL shaders: <code>switch</code> ADTs + bitwise <code>Purwgsl.Random</code> + <code>Texture3D</code> clouds</p>
+        <p>5 PureScript WGSL shaders: CC0 photogrammetry <code>Texture2D</code> atlas + <code>switch</code> ADTs + <code>Texture3D</code> clouds</p>
       </div>
       <a class="back-link" href="https://github.com/0x000000000000000000001/purwgsl" target="_blank" rel="noopener">GitHub ↗</a>
     </div>
@@ -309,7 +309,7 @@
     import * as IslandLayout from './dist/sanctuary-island.layout.js';
     import * as SpiritLayout from './dist/sanctuary-spirits.layout.js';
     import * as PartLayout from './dist/sanctuary-particles.layout.js';
-    import { buildSanctuaryIslandMesh, buildSpiritMesh } from './dist/mesh.js';
+    import { buildSanctuaryIslandMesh, buildSpiritMesh, decodeSanctuaryScene } from './dist/mesh.js';
 
     const VOL_DIM = 64;
     const NUM_SPIRITS = 2048;
@@ -1065,8 +1065,46 @@
         ]
       });
 
-      // 3. Sculpted Floating Garden Island & Blossoming Tree (`sanctuary-island.wgsl`)
-      const islMesh = buildSanctuaryIslandMesh();
+      // 3. CC0 Photogrammetry Floating Garden Island (`sanctuary-island.wgsl` + `Texture2D` PBR Albedo Atlas)
+      let islMesh;
+      let atlasTex;
+      try {
+        const [sceneResp, atlasResp] = await Promise.all([
+          fetch('./dist/sanctuary-scene.bin'),
+          fetch('./dist/sanctuary-atlas.jpg')
+        ]);
+        if (!sceneResp.ok || !atlasResp.ok) throw new Error('Asset fetch failed');
+        const [sceneBuf, atlasBlob] = await Promise.all([sceneResp.arrayBuffer(), atlasResp.blob()]);
+        islMesh = decodeSanctuaryScene(sceneBuf);
+        const atlasBitmap = await createImageBitmap(atlasBlob);
+        atlasTex = device.createTexture({
+          size: [atlasBitmap.width, atlasBitmap.height, 1],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        device.queue.copyExternalImageToTexture(
+          { source: atlasBitmap },
+          { texture: atlasTex },
+          [atlasBitmap.width, atlasBitmap.height]
+        );
+        atlasBitmap.close();
+      } catch (assetErr) {
+        console.warn('[sky-sanctuary] Falling back to procedural mesh:', assetErr);
+        islMesh = buildSanctuaryIslandMesh();
+        atlasTex = device.createTexture({
+          size: [1, 1, 1],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+        });
+        device.queue.writeTexture({ texture: atlasTex }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4 }, [1, 1, 1]);
+      }
+      const atlasSampler = device.createSampler({
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+        magFilter: 'linear',
+        minFilter: 'linear'
+      });
+
       const islStride = IslandLayout.VERTEX_LAYOUT.arrayStride;
       const islVArr = new ArrayBuffer(islMesh.verts.length * islStride);
       const islVView = new DataView(islVArr);
@@ -1094,7 +1132,11 @@
       });
       const islBind = device.createBindGroup({
         layout: islPipe.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: islParamsBuf } }]
+        entries: [
+          { binding: 0, resource: { buffer: islParamsBuf } },
+          { binding: IslandLayout.SHADER.textureBinding, resource: atlasTex.createView() },
+          { binding: IslandLayout.SHADER.samplerBinding, resource: atlasSampler }
+        ]
       });
 
       // 4. Zero-Copy `@compute` -> `@vertex` Sky Spirits (`sanctuary-spirits.wgsl` + `sanctuary-particles.wgsl`)

@@ -1512,10 +1512,12 @@ for (const p of [ssVolWgsl, ssSkyWgsl, ssIslWgsl, ssSpWgsl, ssPtWgsl]) {
 const ssSpText = fs.readFileSync(ssSpWgsl, 'utf8');
 const ssSkyText = fs.readFileSync(ssSkyWgsl, 'utf8');
 const ssVolText = fs.readFileSync(ssVolWgsl, 'utf8');
+const ssIslText = fs.readFileSync(ssIslWgsl, 'utf8');
 assert.ok(ssSpText.includes('switch (sp.kind.tag)'), 'Expected native WGSL switch (sp.kind.tag) in sanctuary-spirits.wgsl');
 assert.ok(ssSkyText.includes('switch ('), 'Expected native WGSL switch on SanctuaryMood in sanctuary-sky.wgsl');
 assert.ok(ssSpText.includes('bitcast<u32>') && ssSpText.includes('^'), 'Expected bitwise PCG32 ops in sanctuary-spirits.wgsl');
 assert.ok(ssVolText.includes('bitcast<u32>') && ssVolText.includes('pack4x8unorm'), 'Expected Purwgsl.Random + pack4x8unorm in sanctuary-vol.wgsl');
+assert.ok(ssIslText.includes('texture_2d<f32>') && ssIslText.includes('textureSampleLevel'), 'Expected Texture2D + Sampler in dual-stage sanctuary-island.wgsl');
 
 const SsPS = await import(pathToFileURL(path.join(ssDist, 'skysanctuary.cpu.js')).href);
 const SsSkyLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-sky.layout.js')).href);
@@ -1524,10 +1526,13 @@ const SsSpLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-spiri
 const SsPtLayout = await import(pathToFileURL(path.join(ssDist, 'sanctuary-particles.layout.js')).href);
 const SsMesh = await import(pathToFileURL(path.join(ssDist, 'mesh.js')).href);
 
-// Verify zero-copy Spirit layout compatibility between @compute and @vertex
+// Verify zero-copy Spirit layout compatibility + dual-stage Texture2D metadata
 assert.equal(SsSpLayout.LAYOUT.Spirit.stride, SsPtLayout.LAYOUT.Spirit.stride);
 assert.equal(SsPtLayout.SHADER.instanced, true);
 assert.equal(SsPtLayout.SHADER.instanceStruct, 'Spirit');
+assert.equal(SsIslLayout.SHADER.textureBinding, 1);
+assert.equal(SsIslLayout.SHADER.textureDimension, '2d');
+assert.equal(SsIslLayout.SHADER.samplerBinding, 2);
 
 if (hasWgpuVerify) {
   for (const p of [ssVolWgsl, ssSkyWgsl, ssIslWgsl, ssSpWgsl, ssPtWgsl]) {
@@ -1612,14 +1617,29 @@ if (hasWgpuVerify) {
   const sIp = new ArrayBuffer(SsIslLayout.LAYOUT.IslandParams.stride);
   SsIslLayout.packIslandParams({ viewProj: sVp, cameraPos: sEye, mood: sMood, time: 6.5 }, new DataView(sIp), 0);
 
-  const islMesh = SsMesh.buildSanctuaryIslandMesh();
+  const ssScenePath = path.join(ssDist, 'sanctuary-scene.bin');
+  const ssAtlasPath = path.join(ssDist, 'sanctuary-atlas.jpg');
+  assert.ok(fs.existsSync(ssScenePath) && fs.existsSync(ssAtlasPath), 'Expected baked CC0 sanctuary-scene.bin and sanctuary-atlas.jpg');
+  const ssSceneBytes = fs.readFileSync(ssScenePath);
+  const islMesh = SsMesh.decodeSanctuaryScene(ssSceneBytes.buffer.slice(ssSceneBytes.byteOffset, ssSceneBytes.byteOffset + ssSceneBytes.byteLength));
+  assert.ok(islMesh.verts.length > 50000 && islMesh.indices.length > 180000, 'Expected full CC0 photogrammetry sanctuary mesh');
   const islStride = SsIslLayout.VERTEX_LAYOUT.arrayStride;
   const islVB = new ArrayBuffer(islMesh.verts.length * islStride);
-  islMesh.verts.forEach((v, i) => SsIslLayout.packVertexInput(v, new DataView(islVB), i * islStride));
+  const islView = new DataView(islVB);
+  islMesh.verts.forEach((v, i) => SsIslLayout.packVertexInput(v, islView, i * islStride));
   const ptMesh = SsMesh.buildSpiritMesh();
   const ptStride = SsPtLayout.VERTEX_LAYOUT.arrayStride;
   const ptVB = new ArrayBuffer(ptMesh.verts.length * ptStride);
-  ptMesh.verts.forEach((v, i) => SsPtLayout.packVertexInput(v, new DataView(ptVB), i * ptStride));
+  const ptView = new DataView(ptVB);
+  ptMesh.verts.forEach((v, i) => SsPtLayout.packVertexInput(v, ptView, i * ptStride));
+
+  // Upload a valid 4x4 RGBA albedo texture (tests real Texture2D + Sampler binding on Metal with zero external deps)
+  const fSAtlas = path.join(tmpDir, 'ss_atlas_4x4.rgba');
+  const atlas4 = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) {
+    atlas4[i * 4] = 110; atlas4[i * 4 + 1] = 165; atlas4[i * 4 + 2] = 88; atlas4[i * 4 + 3] = 255;
+  }
+  fs.writeFileSync(fSAtlas, atlas4);
 
   const fSBg = path.join(tmpDir, 'ss_bg.bin'), fSFg = path.join(tmpDir, 'ss_fg.bin'), fSIp = path.join(tmpDir, 'ss_ip.bin');
   const fSIV = path.join(tmpDir, 'ss_iv.bin'), fSII = path.join(tmpDir, 'ss_ii.bin');
@@ -1635,6 +1655,7 @@ if (hasWgpuVerify) {
       ssPtWgsl, fSIp, fSpOut, String(spN),
       fSPV, fSPI, String(ptStride), SsPtLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','), fSFg,
       ssIslWgsl, fSIp, fSIV, fSII, String(islStride), SsIslLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.format}:${a.offset}`).join(','),
+      fSAtlas, '4', '4',
     ]).trim(),
   );
   const ssPix = fs.readFileSync(fSRgba);
@@ -1642,7 +1663,7 @@ if (hasWgpuVerify) {
   let ssLit = 0;
   for (let i = 0; i < ssPix.length; i += 4) if (ssPix[i] + ssPix[i + 1] + ssPix[i + 2] > 40) ssLit++;
   assert.ok(ssLit > sw * sh * 0.95, 'Expected bright sunlit Sky Sanctuary frame');
-  console.log(`  PASS SkySanctuary 4-Layer Volumetric Render (${sw}x${sh}, island + ${spN} spirits) on ${ssRender.adapter} (${ssRender.gpuMs.toFixed(2)} ms)`);
+  console.log(`  PASS SkySanctuary 4-Layer Textured Volumetric Render (${sw}x${sh}, ${(islMesh.indices.length / 3).toFixed(0)} tris CC0 island + ${spN} spirits) on ${ssRender.adapter} (${ssRender.gpuMs.toFixed(2)} ms)`);
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

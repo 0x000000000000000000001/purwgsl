@@ -139,4 +139,10 @@ await esbuild({
 
 fs.copyFileSync(path.join(demoDir, 'src/SkySanctuary.purs'), path.join(distDir, 'SkySanctuary.purs'));
 fs.copyFileSync(path.join(demoDir, 'mesh.js'), path.join(distDir, 'mesh.js'));
+for (const asset of ['sanctuary-scene.bin', 'sanctuary-atlas.jpg', 'CREDITS.txt']) {
+  const srcAsset = path.join(demoDir, 'assets', asset);
+  if (fs.existsSync(srcAsset)) {
+    fs.copyFileSync(srcAsset, path.join(distDir, asset));
+  }
+}
 console.log('[sky-sanctuary:build] Ready: demo/sky-sanctuary/dist/*');

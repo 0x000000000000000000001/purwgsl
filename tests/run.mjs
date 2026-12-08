@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/11] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/12] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/11] Compiling & validating Smoke fixture ===');
+console.log('=== [2/12] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/11] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/12] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/11] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/12] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/11] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/12] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/11] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/12] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/11] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/12] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -824,7 +824,7 @@ function mat4Invert(m) {
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/11] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/12] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -1082,7 +1082,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
 // ---------------------------------------------------------------------------
-console.log('=== [9/11] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+console.log('=== [9/12] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
 const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
 const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
 const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
@@ -1317,7 +1317,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 10. 3D Cloud Flight Simulator (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets)
 // ---------------------------------------------------------------------------
-console.log('=== [10/11] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
+console.log('=== [10/12] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
 const cfDist = path.join(repoRoot, 'demo/cloud-flight/dist');
 const cfVolWgsl = path.join(cfDist, 'cloud-vol.wgsl');
 const cfSkyWgsl = path.join(cfDist, 'cloud-sky.wgsl');
@@ -1530,7 +1530,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 11. Sky Sanctuary (WGSL switch ADT lowering + Bitwise Purwgsl.Random PCG32 + 5-Shader Floating Garden)
 // ---------------------------------------------------------------------------
-console.log('=== [11/11] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
+console.log('=== [11/12] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
 const ssDist = path.join(repoRoot, 'demo/sky-sanctuary/dist');
 const ssVolWgsl = path.join(ssDist, 'sanctuary-vol.wgsl');
 const ssSkyWgsl = path.join(ssDist, 'sanctuary-sky.wgsl');
@@ -1695,6 +1695,178 @@ if (hasWgpuVerify) {
   for (let i = 0; i < ssPix.length; i += 4) if (ssPix[i] + ssPix[i + 1] + ssPix[i + 2] > 40) ssLit++;
   assert.ok(ssLit > sw * sh * 0.95, 'Expected bright sunlit Sky Sanctuary frame');
   console.log(`  PASS SkySanctuary 4-Layer Textured Volumetric Render (${sw}x${sh}, ${(islMesh.indices.length / 3).toFixed(0)} tris CC0 island + ${spN} spirits) on ${ssRender.adapter} (${ssRender.gpuMs.toFixed(2)} ms)`);
+}
+
+// ---------------------------------------------------------------------------
+// 12. Super PureScript Kingdom (Multi-Texture2D 2-Pass PCF Soft Shadows + 7-Shader Metal Parity)
+// ---------------------------------------------------------------------------
+console.log('=== [12/12] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
+const swDist = path.join(repoRoot, 'demo/super-world/dist');
+const swSkyWgsl = path.join(swDist, 'sw-sky.wgsl');
+const swShWorldWgsl = path.join(swDist, 'sw-shadow-world.wgsl');
+const swShActorWgsl = path.join(swDist, 'sw-shadow-actor.wgsl');
+const swWorldWgsl = path.join(swDist, 'sw-world.wgsl');
+const swActorWgsl = path.join(swDist, 'sw-actor.wgsl');
+const swSpCompWgsl = path.join(swDist, 'sw-sparkles-compute.wgsl');
+const swSpRendWgsl = path.join(swDist, 'sw-sparkles.wgsl');
+const swAllWgsl = [swSkyWgsl, swShWorldWgsl, swShActorWgsl, swWorldWgsl, swActorWgsl, swSpCompWgsl, swSpRendWgsl];
+for (const p of swAllWgsl) {
+  assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
+}
+const swWorldText = fs.readFileSync(swWorldWgsl, 'utf8');
+const swActorText = fs.readFileSync(swActorWgsl, 'utf8');
+const swSpCompText = fs.readFileSync(swSpCompWgsl, 'utf8');
+assert.ok(swWorldText.includes('var tex_0: texture_2d<f32>') && swWorldText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-world.wgsl');
+assert.ok(swActorText.includes('var tex_0: texture_2d<f32>') && swActorText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-actor.wgsl');
+assert.ok(swActorText.includes('@builtin(instance_index)'), 'Expected GPU instancing in sw-actor.wgsl');
+assert.ok(swSpCompText.includes('switch (sp.kind.tag)'), 'Expected native WGSL switch (sp.kind.tag) in sw-sparkles-compute.wgsl');
+assert.ok(swSpCompText.includes('bitcast<u32>') && swSpCompText.includes('^'), 'Expected PCG32 bitwise ops in sw-sparkles-compute.wgsl');
+
+const SwPS = await import(pathToFileURL(path.join(swDist, 'superworld.cpu.js')).href);
+const SwWorldLayout = await import(pathToFileURL(path.join(swDist, 'sw-world.layout.js')).href);
+const SwActorLayout = await import(pathToFileURL(path.join(swDist, 'sw-actor.layout.js')).href);
+const SwSpCompLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles-compute.layout.js')).href);
+const SwSpRendLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles.layout.js')).href);
+const SwMesh = await import(pathToFileURL(path.join(swDist, 'mesh.js')).href);
+
+// Verify multi-Texture2D layout metadata and zero-copy Sparkle stride match
+assert.deepEqual(SwWorldLayout.SHADER.textureBindings, [1, 2]);
+assert.equal(SwWorldLayout.SHADER.samplerBinding, 3);
+assert.equal(SwActorLayout.SHADER.instanced, true);
+assert.deepEqual(SwActorLayout.SHADER.textureBindings, [2, 3]);
+assert.equal(SwActorLayout.SHADER.samplerBinding, 4);
+assert.equal(SwSpCompLayout.LAYOUT.Sparkle.stride, SwSpRendLayout.LAYOUT.Sparkle.stride);
+
+if (hasWgpuVerify) {
+  for (const p of swAllWgsl) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  // 1. Verify 1D @compute `stepSparkle` (PCG32 + 4-way switch SparkleKind) CPU === GPU on Metal
+  const kN = 128;
+  const kStride = SwSpCompLayout.LAYOUT.Sparkle.stride;
+  const kInBuf = new ArrayBuffer(kN * kStride);
+  const kInView = new DataView(kInBuf);
+  const kInit = [];
+  for (let i = 0; i < kN; i++) {
+    const kKind =
+      i % 4 === 0 ? SwPS.DustPuff.create(1.0) :
+      i % 4 === 1 ? SwPS.CoinStar.create(1.0) :
+      i % 4 === 2 ? SwPS.BrickShard.create(1.0) :
+      SwPS.Firework.create(0.35);
+    const sp = {
+      pos: new SwPS.Vec3(6.0 + (i % 16) * 0.5, 2.0 + (i % 7) * 0.4, 0.0),
+      vel: new SwPS.Vec3((i % 5 - 2) * 1.4, 3.0 + (i % 4), 0.2),
+      life: i % 8 === 0 ? 0.005 : 0.45 + (i % 6) * 0.12,
+      maxLife: 1.0,
+      scale: 0.22,
+      phase: i * 0.3,
+      kind: kKind,
+      seed: (i * 1103515245 + 12345) | 0,
+    };
+    kInit.push(sp);
+    SwSpCompLayout.packSparkle(sp, kInView, i * kStride);
+  }
+  const kParams = { dt: 0.016, time: 3.1, burstX: 9.0, burstY: 4.0, burstKind: 1, burstSeed: 77, burstActive: 1, cameraX: 9.0 };
+  const kPBuf = new ArrayBuffer(SwSpCompLayout.LAYOUT.SparkleParams.size);
+  SwSpCompLayout.packSparkleParams(kParams, new DataView(kPBuf), 0);
+  const fKIn = path.join(tmpDir, 'sw_sp_in.bin'), fKOut = path.join(tmpDir, 'sw_sp_out.bin'), fKP = path.join(tmpDir, 'sw_sp_p.bin');
+  fs.writeFileSync(fKIn, Buffer.from(kInBuf));
+  fs.writeFileSync(fKP, Buffer.from(kPBuf));
+  const kRun = JSON.parse(runChecked(wgpuVerifyBin, ['run', swSpCompWgsl, '64', String(kStride), fKP, fKIn, fKOut, '1']).trim());
+  const kGpuBytes = fs.readFileSync(fKOut);
+  const kGpuView = new DataView(kGpuBytes.buffer, kGpuBytes.byteOffset, kGpuBytes.byteLength);
+  let kMaxErr = 0;
+  for (let i = 0; i < kN; i++) {
+    const c = SwPS.stepSparkle(kParams)(kInit[i]);
+    const g = SwSpCompLayout.unpackSparkle(kGpuView, i * kStride);
+    kMaxErr = Math.max(
+      kMaxErr,
+      Math.abs(g.pos.value0 - c.pos.value0), Math.abs(g.pos.value1 - c.pos.value1), Math.abs(g.pos.value2 - c.pos.value2),
+      Math.abs(g.vel.value0 - c.vel.value0), Math.abs(g.vel.value1 - c.vel.value1), Math.abs(g.vel.value2 - c.vel.value2),
+      Math.abs(g.life - c.life),
+    );
+    assert.equal(g.seed, c.seed, `SuperWorld PCG32 seed mismatch at particle ${i}`);
+  }
+  assert.ok(kMaxErr < 1e-4, `SuperWorld stepSparkle CPU === GPU mismatch: maxErr=${kMaxErr}`);
+  console.log(`  PASS SuperWorld PCG32 @compute (${kN} sparkles, 4-arm switch) CPU ≡ GPU ${kRun.adapter} (${kRun.gpuMs.toFixed(2)} ms, max Δ = ${kMaxErr.toExponential(2)})`);
+
+  // 2. Render full 2-pass 1024x1024 PCF shadowed 3D frame on Metal (World + Hero + Goomba + ? Block + Coin!)
+  const packPath = path.join(swDist, 'world-pack.bin');
+  const packBytes = fs.readFileSync(packPath);
+  const swMeshes = SwMesh.decodeWorldPack(packBytes.buffer.slice(packBytes.byteOffset, packBytes.byteOffset + packBytes.byteLength));
+  assert.ok(swMeshes.world.verts.length > 40000 && swMeshes.hero.verts.length > 3000, 'Expected full SuperWorld baked meshes');
+
+  const swW = 320, swH = 180;
+  const swEye = [9.0, 4.4, 15.0], swTgt = [9.0, 2.7, 0.0];
+  const swVP = mat4Mul(mat4Perspective((44 * Math.PI) / 180, swW / swH, 0.2, 220.0), mat4LookAt(swEye, swTgt, [0, 1, 0]));
+  const swSun = [0.44, 0.82, 0.36];
+  const swSunLen = Math.hypot(...swSun);
+  const swLEye = [9.0 + (swSun[0] / swSunLen) * 30, 2.5 + (swSun[1] / swSunLen) * 30, (swSun[2] / swSunLen) * 30];
+  const mat4OrthoLocal = (l, r, b, t, n, f) => {
+    const rl = 1 / (r - l), tb = 1 / (t - b), nf = 1 / (n - f);
+    return new Float32Array([2 * rl, 0, 0, 0, 0, 2 * tb, 0, 0, 0, 0, nf, 0, -(r + l) * rl, -(t + b) * tb, n * nf, 1]);
+  };
+  const swLVP = mat4Mul(mat4OrthoLocal(-22, 22, -16, 16, 1.0, 65.0), mat4LookAt(swLEye, [9.0, 2.5, 0.0], [0, 1, 0]));
+  const swPBuf = new ArrayBuffer(SwWorldLayout.LAYOUT.WorldParams.size);
+  SwWorldLayout.packWorldParams({
+    viewProj: swVP, invViewProj: mat4Invert(swVP), lightViewProj: swLVP,
+    cameraPos: swEye, theme: SwPS.SunnyMeadow.create(1.0), time: 1.5,
+  }, new DataView(swPBuf), 0);
+  const fSwP = path.join(tmpDir, 'sw_params.bin');
+  fs.writeFileSync(fSwP, Buffer.from(swPBuf));
+
+  const swStride = SwWorldLayout.VERTEX_LAYOUT.arrayStride;
+  const packSwMesh = (tag, mesh) => {
+    const vb = new ArrayBuffer(mesh.verts.length * swStride);
+    const dv = new DataView(vb);
+    mesh.verts.forEach((v, i) => SwWorldLayout.packVertexInput(v, dv, i * swStride));
+    const fv = path.join(tmpDir, `sw_${tag}_v.bin`), fi = path.join(tmpDir, `sw_${tag}_i.bin`);
+    fs.writeFileSync(fv, Buffer.from(vb));
+    fs.writeFileSync(fi, Buffer.from(mesh.indices.buffer, mesh.indices.byteOffset, mesh.indices.byteLength));
+    return { fv, fi };
+  };
+  const mWorld = packSwMesh('world', swMeshes.world);
+  const mHero = packSwMesh('hero', swMeshes.hero);
+  const mGoomba = packSwMesh('goomba', swMeshes.goomba);
+  const mQBlock = packSwMesh('qblock', swMeshes.qblock);
+
+  const packSwActors = (tag, list) => {
+    const st = SwActorLayout.LAYOUT.Actor.stride;
+    const ab = new ArrayBuffer(list.length * st);
+    const dv = new DataView(ab);
+    list.forEach((a, i) => SwActorLayout.packActor(a, dv, i * st));
+    const fp = path.join(tmpDir, `sw_${tag}_inst.bin`);
+    fs.writeFileSync(fp, Buffer.from(ab));
+    return fp;
+  };
+  const fHeroI = packSwActors('hero', [{ pos: [7.2, 0.8, 0], scale: [1.15, 1.15, 1.15], yaw: -0.35, animPhase: 1.4, animMode: 1, state: 2.0, tint: [1, 1, 1], kind: 0 }]);
+  const fGoombaI = packSwActors('goomba', [{ pos: [11.5, 0.0, 0], scale: [1, 1, 1], yaw: -Math.PI + 0.45, animPhase: 2.1, animMode: 2, state: 0, tint: [1, 1, 1], kind: 0 }]);
+  const fQBlockI = packSwActors('qblock', [{ pos: [9.0, 3.2, 0], scale: [1, 1, 1], yaw: 0, animPhase: 0, animMode: 0, state: 0, tint: [1, 1, 1], kind: 1 }]);
+
+  const fSwAtlas = path.join(tmpDir, 'sw_atlas_4x4.rgba');
+  const swA4 = new Uint8Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) { swA4[i * 4] = 95; swA4[i * 4 + 1] = 195; swA4[i * 4 + 2] = 72; swA4[i * 4 + 3] = 255; }
+  fs.writeFileSync(fSwAtlas, swA4);
+
+  const fSwRgba = path.join(tmpDir, 'sw_frame.rgba');
+  const swAttrSpec = SwWorldLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.shaderLocation}:${a.offset}:${a.format}`).join(',');
+  const swRender = JSON.parse(
+    runChecked(wgpuVerifyBin, [
+      'render-shadowed', String(swW), String(swH),
+      fSwP, swSkyWgsl, swShWorldWgsl, swShActorWgsl, swWorldWgsl, swActorWgsl,
+      fSwAtlas, '4', '4', mWorld.fv, mWorld.fi, String(swStride), swAttrSpec, fSwRgba,
+      mHero.fv, mHero.fi, fHeroI, '1',
+      mGoomba.fv, mGoomba.fi, fGoombaI, '1',
+      mQBlock.fv, mQBlock.fi, fQBlockI, '1',
+    ]).trim(),
+  );
+  const swPix = fs.readFileSync(fSwRgba);
+  assert.equal(swPix.length, swW * swH * 4);
+  let swLit = 0;
+  for (let i = 0; i < swPix.length; i += 4) if (swPix[i] + swPix[i + 1] + swPix[i + 2] > 40) swLit++;
+  assert.ok(swLit > swW * swH * 0.95, 'Expected bright sunlit 2-pass PCF shadowed SuperWorld frame');
+  console.log(`  PASS SuperWorld 2-Pass 1024x1024 PCF Shadowed Render (${swW}x${swH}, ${(swMeshes.world.indices.length / 3).toFixed(0)} tris + articulated Hero/Goomba/Blocks) on ${swRender.adapter} (${swRender.gpuMs.toFixed(2)} ms)`);
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

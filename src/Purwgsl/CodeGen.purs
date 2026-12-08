@@ -322,6 +322,13 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
       Just rawFs -> do
         let sig = extractFuncSignature rawFs
         case sig.args of
+          [ paramsTy, tex0Ty, tex1Ty, smpTy, varyingsTy ] | isTextureExprType tex0Ty && isTextureExprType tex1Ty && isSamplerExprType smpTy -> do
+            _ <- registerNamedRecordCG cfg.paramsName paramsTy
+            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
+            pure [ Tuple 1 "tex_0", Tuple 2 "tex_1", Tuple 3 "smp_0" ]
+          [ tex0Ty, tex1Ty, smpTy, varyingsTy ] | isTextureExprType tex0Ty && isTextureExprType tex1Ty && isSamplerExprType smpTy -> do
+            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
+            pure [ Tuple 0 "tex_0", Tuple 1 "tex_1", Tuple 2 "smp_0" ]
           [ paramsTy, texTy, smpTy, varyingsTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
@@ -1125,14 +1132,18 @@ buildGraphicsEntrypoints vsSig fsSig = do
     _ ->
       failCG ("Vertex shader '" <> vsSig.wgslName <> "' must have signature `Vertex -> Varyings`, `Params -> Vertex -> Varyings`, `(Params ->) Int -> Vertex -> Varyings`, or `(Params ->) Array Instance -> Int -> Vertex -> Varyings`.")
   let varyingsTy = vsSig.ret
-  { mbFsParams, mbFsTexTy, fsInTy } <- case fsSig.params of
+  { mbFsParams, fsTexTys, fsInTy } <- case fsSig.params of
+    [ pTy, t0, t1, TSampler, vTy ] | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) ->
+      pure { mbFsParams: Just pTy, fsTexTys: [ t0, t1 ], fsInTy: vTy }
+    [ t0, t1, TSampler, vTy ] | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) ->
+      pure { mbFsParams: Nothing, fsTexTys: [ t0, t1 ], fsInTy: vTy }
     [ pTy, texTy, TSampler, vTy ] | texTy == TTexture2D || texTy == TTexture3D ->
-      pure { mbFsParams: Just pTy, mbFsTexTy: Just texTy, fsInTy: vTy }
+      pure { mbFsParams: Just pTy, fsTexTys: [ texTy ], fsInTy: vTy }
     [ texTy, TSampler, vTy ] | texTy == TTexture2D || texTy == TTexture3D ->
-      pure { mbFsParams: Nothing, mbFsTexTy: Just texTy, fsInTy: vTy }
-    [ pTy, vTy ] -> pure { mbFsParams: Just pTy, mbFsTexTy: Nothing, fsInTy: vTy }
-    [ vTy ] -> pure { mbFsParams: Nothing, mbFsTexTy: Nothing, fsInTy: vTy }
-    _ -> failCG ("Fragment shader '" <> fsSig.wgslName <> "' must have signature `(Params ->) (Texture2D/3D -> Sampler ->) Varyings -> Vec4`.")
+      pure { mbFsParams: Nothing, fsTexTys: [ texTy ], fsInTy: vTy }
+    [ pTy, vTy ] -> pure { mbFsParams: Just pTy, fsTexTys: [], fsInTy: vTy }
+    [ vTy ] -> pure { mbFsParams: Nothing, fsTexTys: [], fsInTy: vTy }
+    _ -> failCG ("Fragment shader '" <> fsSig.wgslName <> "' must have signature `(Params ->) (Texture2D/3D -> ... -> Sampler ->) Varyings -> Vec4`.")
   when (fsSig.ret /= TVec4) $
     failCG ("Fragment shader '" <> fsSig.wgslName <> "' must return `Vec4` (RGBA color).")
   when (fsInTy /= varyingsTy) $
@@ -1241,16 +1252,22 @@ buildGraphicsEntrypoints vsSig fsSig = do
         Just _ -> 1
         Nothing -> 0
       )
-    texBindSlot = case mbFsTexTy of
-      Just _ -> Just nextBindSlot
-      Nothing -> Nothing
-    smpBindSlot = case mbFsTexTy of
-      Just _ -> Just (nextBindSlot + 1)
-      Nothing -> Nothing
-    texDimStr = case mbFsTexTy of
-      Just TTexture2D -> Just "2d"
-      Just TTexture3D -> Just "3d"
-      _ -> Nothing
+    texBindingsMeta = Array.mapWithIndex
+      (\i texTy ->
+        { slot: nextBindSlot + i
+        , name: "tex_" <> show i
+        , ty: texTy
+        , dim: if texTy == TTexture3D then "3d" else "2d"
+        }
+      )
+      fsTexTys
+    texBindSlots = map _.slot texBindingsMeta
+    texDimStrs = map _.dim texBindingsMeta
+    texBindSlot = Array.head texBindSlots
+    texDimStr = Array.head texDimStrs
+    smpBindSlot =
+      if Array.null texBindingsMeta then Nothing
+      else Just (nextBindSlot + Array.length texBindingsMeta)
     bindings =
       (case mbParamsTy of
         Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
@@ -1263,12 +1280,11 @@ buildGraphicsEntrypoints vsSig fsSig = do
         _, _ -> []
       )
       <>
-      (case mbFsTexTy, texBindSlot, smpBindSlot of
-        Just texTy, Just tSlot, Just sSlot ->
-          [ { group: 0, binding: tSlot, addrSpace: Handle, name: "tex_0", ty: texTy }
-          , { group: 0, binding: sSlot, addrSpace: Handle, name: "smp_0", ty: TSampler }
-          ]
-        _, _, _ -> []
+      map (\tb -> { group: 0, binding: tb.slot, addrSpace: Handle, name: tb.name, ty: tb.ty }) texBindingsMeta
+      <>
+      (case smpBindSlot of
+        Just sSlot -> [ { group: 0, binding: sSlot, addrSpace: Handle, name: "smp_0", ty: TSampler } ]
+        Nothing -> []
       )
     vertexValExpr = ECall vertexStructName (map (\f -> EField (EVar "vs_in") f.wgslName) vertexFields)
     iidExpr = ECall "i32" [ EVar "purwgsl_iid" ]
@@ -1316,6 +1332,8 @@ buildGraphicsEntrypoints vsSig fsSig = do
       , instanceBinding: instanceBindSlot
       , textureBinding: texBindSlot
       , textureDimension: texDimStr
+      , textureBindings: texBindSlots
+      , textureDimensions: texDimStrs
       , samplerBinding: smpBindSlot
       }
   pure

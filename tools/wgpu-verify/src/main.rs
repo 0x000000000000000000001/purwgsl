@@ -2379,6 +2379,453 @@ fn run_render_volumetric(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_render_shadowed(
+    width: u32,
+    height: u32,
+    params_path: &str,
+    sky_wgsl: &str,
+    shadow_world_wgsl: &str,
+    shadow_actor_wgsl: &str,
+    world_wgsl: &str,
+    actor_wgsl: &str,
+    atlas_path: &str,
+    atlas_w: u32,
+    atlas_h: u32,
+    world_v_path: &str,
+    world_i_path: &str,
+    vertex_stride: u64,
+    attr_spec: &str,
+    rgba_out_path: &str,
+    actor_groups: &[(&str, &str, &str, u32)],
+) -> Result<(), String> {
+    let sky_src = validate_wgsl(sky_wgsl)?;
+    let sh_world_src = validate_wgsl(shadow_world_wgsl)?;
+    let sh_actor_src = validate_wgsl(shadow_actor_wgsl)?;
+    let world_src = validate_wgsl(world_wgsl)?;
+    let actor_src = validate_wgsl(actor_wgsl)?;
+
+    let params_bytes = fs::read(params_path).map_err(|e| format!("Failed to read params: {e}"))?;
+    let atlas_bytes = fs::read(atlas_path).map_err(|e| format!("Failed to read atlas: {e}"))?;
+    let world_v_bytes = fs::read(world_v_path).map_err(|e| format!("Failed to read world verts: {e}"))?;
+    let world_i_bytes = fs::read(world_i_path).map_err(|e| format!("Failed to read world idx: {e}"))?;
+    let world_i_count = (world_i_bytes.len() / 4) as u32;
+
+    let mut parsed_attrs = Vec::new();
+    for entry in attr_spec.split(',').filter(|s| !s.is_empty()) {
+        let parts: Vec<&str> = entry.split(':').collect();
+        if parts.len() != 3 {
+            return Err(format!("Bad vertex attribute spec: {entry}"));
+        }
+        let shader_location: u32 = parts[0].parse().map_err(|_| format!("Bad loc: {}", parts[0]))?;
+        let offset: u64 = parts[1].parse().map_err(|_| format!("Bad offset: {}", parts[1]))?;
+        let format = parse_vertex_format(parts[2])?;
+        parsed_attrs.push(wgpu::VertexAttribute { format, offset, shader_location });
+    }
+
+    let mut groups_data = Vec::new();
+    for (vp, ip, instp, cnt) in actor_groups {
+        let vb = fs::read(vp).map_err(|e| format!("Failed to read actor verts {vp}: {e}"))?;
+        let ib = fs::read(ip).map_err(|e| format!("Failed to read actor idx {ip}: {e}"))?;
+        let instb = fs::read(instp).map_err(|e| format!("Failed to read actor inst {instp}: {e}"))?;
+        groups_data.push((vb, ib, instb, *cnt));
+    }
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let make_mod = |label, src: String| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(src.into()),
+            })
+        };
+        let sky_mod = make_mod("sw-sky", sky_src);
+        let sh_world_mod = make_mod("sw-sh-world", sh_world_src);
+        let sh_actor_mod = make_mod("sw-sh-actor", sh_actor_src);
+        let world_mod = make_mod("sw-world", world_src);
+        let actor_mod = make_mod("sw-actor", actor_src);
+
+        let vbuf_layout = wgpu::VertexBufferLayout {
+            array_stride: vertex_stride,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &parsed_attrs,
+        };
+        let depth_state = Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24Plus,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        });
+        let color_target = [Some(wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: Some(wgpu::BlendState::REPLACE),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+
+        let sky_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sw-sky-pipe"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &sky_mod,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_mod,
+                entry_point: Some("fs_main"),
+                targets: &color_target,
+                compilation_options: Default::default(),
+            }),
+            multiview: None,
+            cache: None,
+        });
+
+        let make_mesh_pipe = |label, module: &wgpu::ShaderModule, cull: Option<wgpu::Face>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some("vs_main"),
+                    buffers: std::slice::from_ref(&vbuf_layout),
+                    compilation_options: Default::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: cull,
+                    front_face: wgpu::FrontFace::Ccw,
+                    ..Default::default()
+                },
+                depth_stencil: depth_state.clone(),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some("fs_main"),
+                    targets: &color_target,
+                    compilation_options: Default::default(),
+                }),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let sh_world_pipe = make_mesh_pipe("sw-sh-world-pipe", &sh_world_mod, None);
+        let sh_actor_pipe = make_mesh_pipe("sw-sh-actor-pipe", &sh_actor_mod, None);
+        let world_pipe = make_mesh_pipe("sw-world-pipe", &world_mod, None);
+        let actor_pipe = make_mesh_pipe("sw-actor-pipe", &actor_mod, None);
+
+        let pbuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("u_params"),
+            size: params_bytes.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&pbuf, 0, &params_bytes);
+
+        let world_vb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("world-vb"),
+            size: world_v_bytes.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&world_vb, 0, &world_v_bytes);
+        let world_ib = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("world-ib"),
+            size: world_i_bytes.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&world_ib, 0, &world_i_bytes);
+
+        let atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("atlas-2d"),
+            size: wgpu::Extent3d { width: atlas_w, height: atlas_h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &atlas_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &atlas_bytes,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(atlas_w * 4), rows_per_image: Some(atlas_h) },
+            wgpu::Extent3d { width: atlas_w, height: atlas_h, depth_or_array_layers: 1 },
+        );
+        let atlas_view = atlas_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        // Real-time 1024x1024 shadow map color + depth target!
+        let shadow_size = 1024u32;
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow-rgba"),
+            size: wgpu::Extent3d { width: shadow_size, height: shadow_size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow-depth"),
+            size: wgpu::Extent3d { width: shadow_size, height: shadow_size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth24Plus,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let shadow_depth_view = shadow_depth.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let smp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sw-smp"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let color_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("main-color"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let main_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("main-depth"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth24Plus,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let main_depth_view = main_depth.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let sky_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sky-bg"),
+            layout: &sky_pipe.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() }],
+        });
+        let sh_world_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sh-world-bg"),
+            layout: &sh_world_pipe.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() }],
+        });
+        let world_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("world-bg"),
+            layout: &world_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&atlas_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&smp) },
+            ],
+        });
+
+        let mut actor_gpu_groups = Vec::new();
+        for (vb_bytes, ib_bytes, inst_bytes, cnt) in &groups_data {
+            let vb = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("actor-vb"),
+                size: vb_bytes.len() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&vb, 0, vb_bytes);
+            let ib = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("actor-ib"),
+                size: ib_bytes.len() as u64,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&ib, 0, ib_bytes);
+            let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("actor-inst"),
+                size: inst_bytes.len() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&inst_buf, 0, inst_bytes);
+            let sh_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sh-actor-bg"),
+                layout: &sh_actor_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: inst_buf.as_entire_binding() },
+                ],
+            });
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("actor-bg"),
+                layout: &actor_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: inst_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&atlas_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&smp) },
+                ],
+            });
+            actor_gpu_groups.push((vb, ib, (ib_bytes.len() / 4) as u32, *cnt, sh_bg, bg));
+        }
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = unpadded_row.div_ceil(align) * align;
+        let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sw-readback"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sw-frame") });
+        // PASS 1: Render 1024x1024 real-time shadow map
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sw-shadow-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &shadow_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &shadow_depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&sh_world_pipe);
+            pass.set_bind_group(0, &sh_world_bg, &[]);
+            pass.set_vertex_buffer(0, world_vb.slice(..));
+            pass.set_index_buffer(world_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..world_i_count, 0, 0..1);
+
+            pass.set_pipeline(&sh_actor_pipe);
+            for (vb, ib, icnt, inst_cnt, sh_bg, _) in &actor_gpu_groups {
+                if *inst_cnt > 0 {
+                    pass.set_bind_group(0, sh_bg, &[]);
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*icnt, 0, 0..*inst_cnt);
+                }
+            }
+        }
+        // PASS 2: Render Sky + Shadowed Static World + Shadowed Articulated Actors
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sw-main-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.2, g: 0.5, b: 0.9, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &main_depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_pipeline(&sky_pipe);
+            pass.set_bind_group(0, &sky_bg, &[]);
+            pass.draw(0..3, 0..1);
+
+            pass.set_pipeline(&world_pipe);
+            pass.set_bind_group(0, &world_bg, &[]);
+            pass.set_vertex_buffer(0, world_vb.slice(..));
+            pass.set_index_buffer(world_ib.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..world_i_count, 0, 0..1);
+
+            pass.set_pipeline(&actor_pipe);
+            for (vb, ib, icnt, inst_cnt, _, bg) in &actor_gpu_groups {
+                if *inst_cnt > 0 {
+                    pass.set_bind_group(0, bg, &[]);
+                    pass.set_vertex_buffer(0, vb.slice(..));
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*icnt, 0, 0..*inst_cnt);
+                }
+            }
+        }
+        queue.submit(Some(enc.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sw-copy") });
+        cenc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &color_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(cenc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight).map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback_buf.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -2525,6 +2972,29 @@ fn main() {
                     None
                 };
                 run_render_volumetric(&args[2], w, h, vw, vh, vd, &args[8], &args[9], &args[10], jet_spec, base_spec)
+            }
+        }
+        "render-shadowed" => {
+            if args.len() < 18 {
+                Err("Missing arguments for `render-shadowed`".to_string())
+            } else {
+                let w: u32 = args[2].parse().unwrap_or(0);
+                let h: u32 = args[3].parse().unwrap_or(0);
+                let aw: u32 = args[11].parse().unwrap_or(0);
+                let ah: u32 = args[12].parse().unwrap_or(0);
+                let stride: u64 = args[15].parse().unwrap_or(0);
+                let mut groups: Vec<(&str, &str, &str, u32)> = Vec::new();
+                let mut i = 18;
+                while i + 3 < args.len() {
+                    let cnt: u32 = args[i + 3].parse().unwrap_or(0);
+                    groups.push((args[i].as_str(), args[i + 1].as_str(), args[i + 2].as_str(), cnt));
+                    i += 4;
+                }
+                run_render_shadowed(
+                    w, h, &args[4], &args[5], &args[6], &args[7], &args[8], &args[9],
+                    &args[10], aw, ah, &args[13], &args[14], stride, &args[16], &args[17],
+                    &groups,
+                )
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

@@ -1,0 +1,16 @@
+Super PureScript Kingdom 3D Assets Credits (All CC0 1.0 Universal Public Domain)
+================================================================================
+
+The photogrammetry trees and PBR diffuse textures baked into `world-pack.bin`
+and `world-atlas.jpg` are sourced from Poly Haven (https://polyhaven.com/)
+under the CC0 1.0 Universal Public Domain license:
+
+- Leafy Grass (`leafy_grass`): https://polyhaven.com/a/leafy_grass
+- Large Red Bricks (`large_red_bricks`): https://polyhaven.com/a/large_red_bricks
+- Castle Brick 01 (`castle_brick_01`): https://polyhaven.com/a/castle_brick_01
+- Oak Wood Planks (`oak_wood_planks`): https://polyhaven.com/a/oak_wood_planks
+- Rock Moss Set 01 (`rock_moss_set_01`): https://polyhaven.com/a/rock_moss_set_01
+- Island Tree 02 (`island_tree_02`): https://polyhaven.com/a/island_tree_02
+
+Sculpted articulated characters, warp pipes, beveled blocks, coins, and castle
+baked by `tools/bake_superworld_assets.py`.

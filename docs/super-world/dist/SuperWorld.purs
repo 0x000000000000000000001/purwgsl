@@ -1,0 +1,1030 @@
+module SuperWorld
+  ( WorldTheme(..)
+  , SparkleKind(..)
+  , WorldParams
+  , WorldVertex
+  , ShadowVaryings
+  , WorldVaryings
+  , Actor
+  , ActorVaryings
+  , Sparkle
+  , SparkleParams
+  , SparkleVertex
+  , SparkleVaryings
+  , shadeWorldSky
+  , vsWorldShadow
+  , vsActorShadow
+  , fsShadow
+  , vsWorld
+  , fsWorld
+  , vsActor
+  , fsActor
+  , stepSparkle
+  , vsSparkle
+  , fsSparkle
+  , module Purwgsl.Texture
+  , module Purwgsl.Random
+  ) where
+
+import Prelude
+
+import Purwgsl.Buffer as Buffer
+import Purwgsl.Mat (Mat4, mulMat4Vec4)
+import Purwgsl.Math as Math
+import Purwgsl.Random (pcgHash, rand01)
+import Purwgsl.Texture (Sampler(..), Texture2D(..), sample2D)
+import Purwgsl.Vec
+  ( Vec2(..)
+  , Vec3(..)
+  , Vec4(..)
+  , add3
+  , clamp3
+  , dot3
+  , mix3
+  , mul3
+  , normalize3
+  , pow3
+  , reflect3
+  , scale3
+  , sub3
+  , vec2
+  , vec3
+  , vec4
+  )
+
+-- | Kingdom atmosphere themes compiled directly to a WGSL `switch (theme.tag)`.
+data WorldTheme
+  = SunnyMeadow Number
+  | SunsetHills Number
+  | StarlightNight Number
+
+-- | Particle burst variants sharing one zero-copy `@compute` -> `@vertex` GPU buffer.
+data SparkleKind
+  = DustPuff Number
+  | CoinStar Number
+  | BrickShard Number
+  | Firework Number
+
+-- | Shared graphics uniforms for sky, real-time shadow pass, static world, actors & sparkles.
+type WorldParams =
+  { viewProj :: Mat4
+  , invViewProj :: Mat4
+  , lightViewProj :: Mat4
+  , cameraPos :: Vec3
+  , theme :: WorldTheme
+  , time :: Number
+  }
+
+-- | Sculpted 3D vertex format shared by the static World 1-1 diorama and all 9 actor meshes.
+type WorldVertex =
+  { pos :: Vec3
+  , normal :: Vec3
+  , uv :: Vec2
+  , tint :: Vec3
+  , partId :: Int
+  }
+
+type ShadowVaryings =
+  { clipPos :: Vec4
+  , depth :: Number
+  }
+
+type WorldVaryings =
+  { clipPos :: Vec4
+  , worldPos :: Vec3
+  , normal :: Vec3
+  , uv :: Vec2
+  , tint :: Vec3
+  , partId :: Int
+  }
+
+-- | Dynamic instanced actor (Hero, Goombas, `?`/Brick blocks, Coins, Super Mushroom, Platforms, Flag).
+type Actor =
+  { pos :: Vec3
+  , scale :: Vec3
+  , yaw :: Number
+  , animPhase :: Number
+  , animMode :: Int
+  , state :: Number
+  , tint :: Vec3
+  , kind :: Int
+  }
+
+type ActorVaryings =
+  { clipPos :: Vec4
+  , worldPos :: Vec3
+  , normal :: Vec3
+  , uv :: Vec2
+  , tint :: Vec3
+  , partId :: Int
+  , glow :: Number
+  }
+
+-- | GPU `@compute` simulated particle burst element (dust, coin stars, brick shards, castle fireworks).
+type Sparkle =
+  { pos :: Vec3
+  , vel :: Vec3
+  , life :: Number
+  , maxLife :: Number
+  , scale :: Number
+  , phase :: Number
+  , kind :: SparkleKind
+  , seed :: Int
+  }
+
+type SparkleParams =
+  { dt :: Number
+  , time :: Number
+  , burstX :: Number
+  , burstY :: Number
+  , burstKind :: Int
+  , burstSeed :: Int
+  , burstActive :: Int
+  , cameraX :: Number
+  }
+
+type SparkleVertex =
+  { pos :: Vec3
+  , normal :: Vec3
+  }
+
+type SparkleVaryings =
+  { clipPos :: Vec4
+  , worldPos :: Vec3
+  , normal :: Vec3
+  , color :: Vec3
+  , glow :: Number
+  }
+
+-- =============================================================================
+-- SHARED LIGHTING, THEME PALETTE & 16-BIT EXACT-TEXEL PCF SHADOW MAP HELPERS
+-- =============================================================================
+
+type ThemeLight =
+  { sunDir :: Vec3
+  , sunCol :: Vec3
+  , skyZenith :: Vec3
+  , skyMid :: Vec3
+  , skyHorizon :: Vec3
+  , cloudLight :: Vec3
+  , cloudShadow :: Vec3
+  , ambientSky :: Vec3
+  , ambientGround :: Vec3
+  , fogCol :: Vec3
+  , nightFactor :: Number
+  }
+
+themeLight :: WorldTheme -> ThemeLight
+themeLight theme = case theme of
+  SunnyMeadow _ ->
+    { sunDir: normalize3 (vec3 0.44 0.82 0.36)
+    , sunCol: vec3 1.42 1.32 1.12
+    , skyZenith: vec3 0.04 0.34 0.92
+    , skyMid: vec3 0.18 0.58 0.98
+    , skyHorizon: vec3 0.68 0.88 1.00
+    , cloudLight: vec3 1.06 1.05 1.02
+    , cloudShadow: vec3 0.58 0.74 0.94
+    , ambientSky: vec3 0.32 0.50 0.78
+    , ambientGround: vec3 0.24 0.30 0.16
+    , fogCol: vec3 0.56 0.82 0.98
+    , nightFactor: 0.0
+    }
+  SunsetHills _ ->
+    { sunDir: normalize3 (vec3 (-0.50) 0.52 0.69)
+    , sunCol: vec3 1.62 0.82 0.38
+    , skyZenith: vec3 0.12 0.12 0.44
+    , skyMid: vec3 0.86 0.34 0.28
+    , skyHorizon: vec3 1.14 0.64 0.26
+    , cloudLight: vec3 1.16 0.78 0.44
+    , cloudShadow: vec3 0.42 0.24 0.44
+    , ambientSky: vec3 0.36 0.24 0.44
+    , ambientGround: vec3 0.24 0.16 0.12
+    , fogCol: vec3 0.94 0.52 0.32
+    , nightFactor: 0.0
+    }
+  StarlightNight _ ->
+    { sunDir: normalize3 (vec3 0.36 0.80 0.48)
+    , sunCol: vec3 0.42 0.56 0.92
+    , skyZenith: vec3 0.01 0.02 0.08
+    , skyMid: vec3 0.03 0.07 0.20
+    , skyHorizon: vec3 0.08 0.15 0.34
+    , cloudLight: vec3 0.22 0.30 0.48
+    , cloudShadow: vec3 0.06 0.09 0.18
+    , ambientSky: vec3 0.10 0.16 0.32
+    , ambientGround: vec3 0.05 0.07 0.14
+    , fogCol: vec3 0.06 0.11 0.24
+    , nightFactor: 1.0
+    }
+
+acesTonemap :: Vec3 -> Vec3
+acesTonemap col =
+  let
+    x = case col of Vec3 r _ _ -> r
+    y = case col of Vec3 _ g _ -> g
+    z = case col of Vec3 _ _ b -> b
+    tm v = Math.clampF ((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)) 0.0 1.0
+  in
+    vec3 (tm x) (tm y) (tm z)
+
+-- | Exact-texel-center 16-bit RG depth sample from the 1024x1024 real-time shadow map.
+-- | Snapping to `(floor(u * 1024) + 0.5) / 1024` reads the exact stored texel even through
+-- | a linear sampler (shared with `tex_0` PBR albedo atlas), avoiding RG byte-wrap artifacts.
+shadowTap :: Texture2D -> Sampler -> Number -> Number -> Number -> Number
+shadowTap shadowTex smp u v compareZ =
+  let
+    tu = (Math.floor (u * 1024.0) + 0.5) / 1024.0
+    tv = (Math.floor (v * 1024.0) + 0.5) / 1024.0
+    enc = sample2D shadowTex smp (vec2 tu tv)
+    r = case enc of Vec4 x _ _ _ -> x
+    g = case enc of Vec4 _ y _ _ -> y
+    zMap = r + g / 255.0
+  in
+    if compareZ <= zMap then 1.0 else 0.0
+
+-- | 5-tap PCF soft shadow filter in light orthographic clip space.
+computeSoftShadow :: Mat4 -> Texture2D -> Sampler -> Vec3 -> Vec3 -> Vec3 -> Number
+computeSoftShadow lightVP shadowTex smp worldPos n sunDir =
+  let
+    wx = case worldPos of Vec3 x _ _ -> x
+    wy = case worldPos of Vec3 _ y _ -> y
+    wz = case worldPos of Vec3 _ _ z -> z
+    -- Slight normal pushout eliminates self-shadowing acne on angled bevels and limbs
+    nx = case n of Vec3 x _ _ -> x
+    ny = case n of Vec3 _ y _ -> y
+    nz = case n of Vec3 _ _ z -> z
+    lp = mulMat4Vec4 lightVP (vec4 (wx + nx * 0.06) (wy + ny * 0.06) (wz + nz * 0.06) 1.0)
+    lx = case lp of Vec4 x _ _ _ -> x
+    ly = case lp of Vec4 _ y _ _ -> y
+    lz = case lp of Vec4 _ _ z _ -> z
+    lw = case lp of Vec4 _ _ _ w -> w
+    invW = 1.0 / Math.maxF 0.0001 lw
+    su = lx * invW * 0.5 + 0.5
+    sv = 0.5 - ly * invW * 0.5
+    sz = lz * invW
+    ndotl = Math.maxF 0.0 (dot3 n sunDir)
+    bias = 0.0024 + 0.0038 * (1.0 - ndotl)
+    cmp = sz - bias
+    stepUV = 1.35 / 1024.0
+  in
+    if su > 0.01 && su < 0.99 && sv > 0.01 && sv < 0.99 && sz > 0.0 && sz < 0.998 then
+      let
+        s0 = shadowTap shadowTex smp su sv cmp
+        s1 = shadowTap shadowTex smp (su - stepUV) (sv - stepUV) cmp
+        s2 = shadowTap shadowTex smp (su + stepUV) (sv - stepUV) cmp
+        s3 = shadowTap shadowTex smp (su - stepUV) (sv + stepUV) cmp
+        s4 = shadowTap shadowTex smp (su + stepUV) (sv + stepUV) cmp
+      in
+        s0 * 0.32 + (s1 + s2 + s3 + s4) * 0.17
+    else
+      1.0
+
+-- =============================================================================
+-- SHADER 1: NINTENDO SWITCH-STYLE SKY, PUFFY CUMULUS CLOUDS & DISTANT PEAKS
+-- =============================================================================
+
+cloudPuff :: Number -> Number -> Number -> Number -> Number -> Number -> Number
+cloudPuff x y cx cy rx ry =
+  let
+    dx = (x - cx) / rx
+    dy = (y - cy) / ry
+    d = Math.sqrt (dx * dx + dy * dy)
+  in
+    1.0 - Math.smoothstep 0.72 1.0 d
+
+shadeWorldSky :: WorldParams -> Vec2 -> Vec4
+shadeWorldSky params (Vec2 u v) =
+  let
+    lt = themeLight params.theme
+    ndcX = u * 2.0 - 1.0
+    ndcY = 1.0 - v * 2.0
+    clipFar = mulMat4Vec4 params.invViewProj (vec4 ndcX ndcY 1.0 1.0)
+    fw = case clipFar of Vec4 _ _ _ w -> w
+    invW = 1.0 / Math.maxF 0.0001 (Math.abs fw)
+    fx = (case clipFar of Vec4 x _ _ _ -> x) * invW
+    fy = (case clipFar of Vec4 _ y _ _ -> y) * invW
+    fz = (case clipFar of Vec4 _ _ z _ -> z) * invW
+    rayDir = normalize3 (sub3 (vec3 fx fy fz) params.cameraPos)
+    ry = case rayDir of Vec3 _ y _ -> y
+    rx = case rayDir of Vec3 x _ _ -> x
+    camX = case params.cameraPos of Vec3 x _ _ -> x
+
+    -- Rich 3-band Switch sky gradient
+    upT = Math.clampF (ry * 1.45 + 0.18) 0.0 1.0
+    skyLo = mix3 lt.skyHorizon lt.skyMid (Math.smoothstep 0.0 0.48 upT)
+    skyBase = mix3 skyLo lt.skyZenith (Math.smoothstep 0.34 0.96 upT)
+
+    -- Sun / Moon disc + golden Nintendo bloom halo
+    sunDot = Math.maxF 0.0 (dot3 rayDir lt.sunDir)
+    sunDisc = Math.smoothstep 0.9965 0.9988 sunDot
+    sunHalo = Math.pow sunDot 14.0 * 0.36 + Math.pow sunDot 96.0 * 0.55
+    sunCol = add3 (scale3 sunHalo lt.sunCol) (scale3 (sunDisc * 2.2) (vec3 1.15 1.10 0.95))
+
+    -- Starlight Night twinkling constellation stars (zero cost in day via nightFactor)
+    starU = Math.floor ((u + camX * 0.002) * 140.0)
+    starV = Math.floor (v * 82.0)
+    starHash = Math.fract (Math.sin (starU * 127.1 + starV * 311.7) * 43758.5453)
+    starCellU = Math.fract ((u + camX * 0.002) * 140.0) - 0.5
+    starCellV = Math.fract (v * 82.0) - 0.5
+    starDist = Math.sqrt (starCellU * starCellU + starCellV * starCellV)
+    twinkle = 0.65 + 0.35 * Math.sin (params.time * 3.4 + starHash * 28.0)
+    starMask =
+      if starHash > 0.972 && ry > 0.02 then
+        (1.0 - Math.smoothstep 0.04 0.24 starDist) * twinkle * lt.nightFactor
+      else
+        0.0
+
+    -- Soft pastel rainbow arc in Sunny Meadow sky!
+    rbX = u - 0.72 + Math.sin (camX * 0.006) * 0.08
+    rbY = (1.0 - v) - 0.10
+    rbR = Math.sqrt (rbX * rbX + rbY * rbY)
+    rbBand = (1.0 - Math.smoothstep 0.0 0.065 (Math.abs (rbR - 0.44))) * (1.0 - lt.nightFactor) * Math.smoothstep 0.0 0.16 ry
+    rbPhase = Math.clampF ((rbR - 0.38) / 0.12) 0.0 1.0
+    rbCol = vec3
+      (0.5 + 0.5 * Math.cos (6.283 * (rbPhase + 0.0)))
+      (0.5 + 0.5 * Math.cos (6.283 * (rbPhase + 0.33)))
+      (0.5 + 0.5 * Math.cos (6.283 * (rbPhase + 0.67)))
+
+    -- Stylized plump Nintendo Switch parallax cumulus cloud puffs!
+    scrollFar = camX * 0.008 + params.time * 0.006
+    cx1 = Math.fract (u * 2.1 + scrollFar)
+    cy1 = 1.0 - v
+    p1 = Math.maxF
+      (cloudPuff cx1 cy1 0.36 0.73 0.16 0.068)
+      ( Math.maxF
+          (cloudPuff cx1 cy1 0.48 0.77 0.14 0.082)
+          (cloudPuff cx1 cy1 0.60 0.73 0.15 0.064)
+      )
+    scrollNear = camX * 0.015 + params.time * 0.011
+    cx2 = Math.fract (u * 1.45 + scrollNear + 0.37)
+    p2 = Math.maxF
+      (cloudPuff cx2 cy1 0.28 0.59 0.15 0.056)
+      ( Math.maxF
+          (cloudPuff cx2 cy1 0.41 0.63 0.13 0.070)
+          (cloudPuff cx2 cy1 0.54 0.59 0.14 0.054)
+      )
+    cloudAlpha = Math.clampF (Math.maxF p1 p2) 0.0 1.0
+    cloudTopShade = Math.smoothstep 0.52 0.80 cy1
+    cloudColor = mix3 lt.cloudShadow lt.cloudLight (0.35 + 0.65 * cloudTopShade)
+
+    -- Soft painterly distant mountain silhouettes along the far horizon!
+    mX = rx * 2.8 + camX * 0.025
+    mRidge =
+      0.04
+        + 0.075 * Math.sin (mX * 1.15 + 0.6)
+        + 0.042 * Math.cos (mX * 2.45 - 0.8)
+        + 0.022 * Math.sin (mX * 4.30 + 1.2)
+    mMask = 1.0 - Math.smoothstep (mRidge - 0.008) (mRidge + 0.008) ry
+    mCol = mix3 (scale3 0.74 lt.fogCol) lt.skyMid 0.32
+
+    c0 = add3 skyBase sunCol
+    c1 = add3 c0 (scale3 (starMask * 1.4) (vec3 0.94 0.96 1.08))
+    c2 = add3 c1 (scale3 (rbBand * 0.16) rbCol)
+    c3 = mix3 c2 cloudColor (cloudAlpha * 0.92)
+    c4 = mix3 c3 mCol (mMask * 0.72)
+    mapped = acesTonemap c4
+    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+
+-- =============================================================================
+-- SHARED ARTICULATED ACTOR DEFORMATION (Used by BOTH Shadow Pass & Main Pass!)
+-- =============================================================================
+
+type DeformedVertex =
+  { worldPos :: Vec3
+  , worldNorm :: Vec3
+  }
+
+rotZ :: Number -> Number -> Number -> Number -> Number -> { x :: Number, y :: Number }
+rotZ x y px py ang =
+  let
+    dx = x - px
+    dy = y - py
+    c = Math.cos ang
+    s = Math.sin ang
+  in
+    { x: px + dx * c - dy * s
+    , y: py + dx * s + dy * c
+    }
+
+rotNormZ :: Number -> Number -> Number -> { x :: Number, y :: Number }
+rotNormZ nx ny ang =
+  let
+    c = Math.cos ang
+    s = Math.sin ang
+  in
+    { x: nx * c - ny * s
+    , y: nx * s + ny * c
+    }
+
+deformActorVertex :: WorldParams -> Actor -> WorldVertex -> DeformedVertex
+deformActorVertex params a v =
+  let
+    lx0 = case v.pos of Vec3 x _ _ -> x
+    ly0 = case v.pos of Vec3 _ y _ -> y
+    lz0 = case v.pos of Vec3 _ _ z -> z
+    nx0 = case v.normal of Vec3 x _ _ -> x
+    ny0 = case v.normal of Vec3 _ y _ -> y
+    nz0 = case v.normal of Vec3 _ _ z -> z
+
+    -- Per-actor procedural articulation (runs cleanly on GPU for both shadow & main pass!)
+    localAnim = case a.animMode of
+      -- 1: Articulated Nintendo Switch Plumber Hero!
+      1 ->
+        let
+          isWin = a.state >= 3.5
+          isAir = a.state >= 1.5 && a.state < 3.5
+          runBlend = if a.state < 1.5 then Math.clampF a.state 0.0 1.0 else 0.0
+          swing = Math.sin a.animPhase * 0.92 * runBlend
+          bob = Math.abs (Math.sin a.animPhase) * 0.075 * runBlend
+          idleBreath = Math.sin (params.time * 3.2) * 0.015 * (1.0 - runBlend)
+        in
+          case v.partId of
+            -- Left Arm (shoulder pivot y=0.94)
+            2 ->
+              let
+                ang =
+                  if isWin then 2.45 + 0.18 * Math.sin (params.time * 8.0)
+                  else if isAir then -0.88
+                  else negate swing * 1.05
+                p = rotZ lx0 ly0 0.0 0.94 ang
+                n = rotNormZ nx0 ny0 ang
+              in
+                { x: p.x, y: p.y + bob + idleBreath, z: lz0, nx: n.x, ny: n.y, nz: nz0 }
+            -- Right Arm (iconic upward Mario jump fist!)
+            3 ->
+              let
+                ang =
+                  if isWin then 2.45 - 0.18 * Math.sin (params.time * 8.0)
+                  else if isAir then 2.48
+                  else swing * 1.05
+                p = rotZ lx0 ly0 0.0 0.94 ang
+                n = rotNormZ nx0 ny0 ang
+              in
+                { x: p.x, y: p.y + bob + idleBreath, z: lz0, nx: n.x, ny: n.y, nz: nz0 }
+            -- Left Leg (hip pivot y=0.44)
+            4 ->
+              let
+                ang = if isAir then 0.72 else if isWin then 0.08 else swing
+                p = rotZ lx0 ly0 0.0 0.44 ang
+                n = rotNormZ nx0 ny0 ang
+              in
+                { x: p.x, y: p.y + bob * 0.5, z: lz0, nx: n.x, ny: n.y, nz: nz0 }
+            -- Right Leg (hip pivot y=0.44)
+            5 ->
+              let
+                ang = if isAir then -0.62 else if isWin then -0.08 else negate swing
+                p = rotZ lx0 ly0 0.0 0.44 ang
+                n = rotNormZ nx0 ny0 ang
+              in
+                { x: p.x, y: p.y + bob * 0.5, z: lz0, nx: n.x, ny: n.y, nz: nz0 }
+            -- Head & Torso (slight sprint lean + playful bob)
+            _ ->
+              let
+                lean = if isAir then -0.06 else -0.14 * runBlend
+                p = rotZ lx0 ly0 0.0 0.65 lean
+                n = rotNormZ nx0 ny0 lean
+              in
+                { x: p.x, y: p.y + bob + idleBreath, z: lz0, nx: n.x, ny: n.y, nz: nz0 }
+
+      -- 2: Waddling / Squishable Goomba Mushroom Enemy!
+      2 ->
+        let
+          squish = Math.clampF a.state 0.0 1.0
+          waddle = Math.sin a.animPhase * (1.0 - squish)
+          sqY = 1.0 - 0.76 * squish
+          sqXZ = 1.0 + 0.36 * squish
+        in
+          case v.partId of
+            4 ->
+              { x: (lx0 + waddle * 0.14) * sqXZ
+              , y: (ly0 + Math.maxF 0.0 waddle * 0.07) * sqY
+              , z: lz0 * sqXZ
+              , nx: nx0, ny: ny0, nz: nz0
+              }
+            5 ->
+              { x: (lx0 - waddle * 0.14) * sqXZ
+              , y: (ly0 + Math.maxF 0.0 (negate waddle) * 0.07) * sqY
+              , z: lz0 * sqXZ
+              , nx: nx0, ny: ny0, nz: nz0
+              }
+            _ ->
+              let
+                tilt = waddle * 0.15
+                ct = Math.cos tilt
+                st = Math.sin tilt
+                dy = ly0 - 0.45
+                ry = 0.45 + dy * ct - lz0 * st + Math.abs waddle * 0.05
+                rz = dy * st + lz0 * ct
+              in
+                { x: lx0 * sqXZ
+                , y: ry * sqY
+                , z: rz * sqXZ
+                , nx: nx0
+                , ny: ny0 * ct - nz0 * st
+                , nz: ny0 * st + nz0 * ct
+                }
+
+      -- 3: Gleaming Spinning Gold Coin
+      3 ->
+        let
+          bob = Math.sin (a.animPhase * 0.55) * 0.08
+        in
+          { x: lx0, y: ly0 + bob, z: lz0, nx: nx0, ny: ny0, nz: nz0 }
+
+      -- 4: Fluttering Crimson Castle Pennant Flag
+      4 ->
+        let
+          wave = Math.sin (params.time * 5.6 + lx0 * 3.8) * 0.12 * Math.maxF 0.0 (negate lx0)
+        in
+          { x: lx0, y: ly0, z: lz0 + wave, nx: nx0, ny: ny0, nz: nz0 }
+
+      -- 0: Static / Bouncing Block, Super Mushroom, or Moving Platform
+      _ ->
+        { x: lx0, y: ly0, z: lz0, nx: nx0, ny: ny0, nz: nz0 }
+
+    -- Apply per-instance non-uniform scale (squash & stretch, Super scale, platform width!)
+    sx = case a.scale of Vec3 x _ _ -> x
+    sy = case a.scale of Vec3 _ y _ -> y
+    sz = case a.scale of Vec3 _ _ z -> z
+    px = localAnim.x * sx
+    py = localAnim.y * sy
+    pz = localAnim.z * sz
+
+    -- Rotate around Y by `a.yaw` (plus `a.animPhase` spin for coins!)
+    spinYaw = if a.animMode == 3 then a.yaw + a.animPhase else a.yaw
+    cy = Math.cos spinYaw
+    syaw = Math.sin spinYaw
+    wx = (case a.pos of Vec3 x _ _ -> x) + px * cy + pz * syaw
+    wy = (case a.pos of Vec3 _ y _ -> y) + py
+    wz = (case a.pos of Vec3 _ _ z -> z) - px * syaw + pz * cy
+
+    rn = normalize3
+      ( vec3
+          (localAnim.nx / Math.maxF 0.15 sx * cy + localAnim.nz / Math.maxF 0.15 sz * syaw)
+          (localAnim.ny / Math.maxF 0.15 sy)
+          (negate (localAnim.nx / Math.maxF 0.15 sx) * syaw + localAnim.nz / Math.maxF 0.15 sz * cy)
+      )
+  in
+    { worldPos: vec3 wx wy wz
+    , worldNorm: rn
+    }
+
+-- =============================================================================
+-- SHADERS 2 & 3: REAL-TIME SHADOW MAP DEPTH PASS (Static World + Articulated Actors)
+-- =============================================================================
+
+vsWorldShadow :: WorldParams -> WorldVertex -> ShadowVaryings
+vsWorldShadow params v =
+  let
+    wx0 = case v.pos of Vec3 x _ _ -> x
+    wy0 = case v.pos of Vec3 _ y _ -> y
+    wz0 = case v.pos of Vec3 _ _ z -> z
+    -- Gentle breeze sway on CC0 tree leaves (`partId == 4`)
+    sway = if v.partId == 4 then Math.sin (params.time * 1.9 + wx0 * 0.45 + wy0 * 0.35) * 0.08 else 0.0
+    clipPos = mulMat4Vec4 params.lightViewProj (vec4 (wx0 + sway) wy0 wz0 1.0)
+    cz = case clipPos of Vec4 _ _ z _ -> z
+    cw = case clipPos of Vec4 _ _ _ w -> w
+  in
+    { clipPos, depth: cz / Math.maxF 0.0001 cw }
+
+vsActorShadow :: WorldParams -> Array Actor -> Int -> WorldVertex -> ShadowVaryings
+vsActorShadow params actors iid v =
+  let
+    a = Buffer.index actors iid
+    def = deformActorVertex params a v
+    wx = case def.worldPos of Vec3 x _ _ -> x
+    wy = case def.worldPos of Vec3 _ y _ -> y
+    wz = case def.worldPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.lightViewProj (vec4 wx wy wz 1.0)
+    cz = case clipPos of Vec4 _ _ z _ -> z
+    cw = case clipPos of Vec4 _ _ _ w -> w
+  in
+    { clipPos, depth: cz / Math.maxF 0.0001 cw }
+
+fsShadow :: WorldParams -> ShadowVaryings -> Vec4
+fsShadow _ sv =
+  let
+    z = Math.clampF sv.depth 0.0 1.0
+    scaled = z * 255.0
+    hi = Math.floor scaled
+    lo = scaled - hi
+  in
+    vec4 (hi / 255.0) lo 0.0 1.0
+
+-- =============================================================================
+-- SHADER 4: STATIC WORLD 1-1 DIORAMA (PBR Atlas tex_0 + 5-Tap PCF Shadow tex_1)
+-- =============================================================================
+
+vsWorld :: WorldParams -> WorldVertex -> WorldVaryings
+vsWorld params v =
+  let
+    wx0 = case v.pos of Vec3 x _ _ -> x
+    wy0 = case v.pos of Vec3 _ y _ -> y
+    wz0 = case v.pos of Vec3 _ _ z -> z
+    sway = if v.partId == 4 then Math.sin (params.time * 1.9 + wx0 * 0.45 + wy0 * 0.35) * 0.08 else 0.0
+    wx = wx0 + sway
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy0 wz0 1.0)
+  in
+    { clipPos
+    , worldPos: vec3 wx wy0 wz0
+    , normal: normalize3 v.normal
+    , uv: v.uv
+    , tint: v.tint
+    , partId: v.partId
+    }
+
+fsWorld :: WorldParams -> Texture2D -> Texture2D -> Sampler -> WorldVaryings -> Vec4
+fsWorld params atlasTex shadowTex smp v =
+  let
+    lt = themeLight params.theme
+    n = normalize3 v.normal
+    viewDir = normalize3 (sub3 params.cameraPos v.worldPos)
+    halfDir = normalize3 (add3 lt.sunDir viewDir)
+    wx = case v.worldPos of Vec3 x _ _ -> x
+    wz = case v.worldPos of Vec3 _ _ z -> z
+    ny = case n of Vec3 _ y _ -> y
+
+    -- Sample PBR albedo atlas (`tex_0`) and convert sRGB -> linear
+    texS = sample2D atlasTex smp v.uv
+    texLin = pow3 (vec3 (case texS of Vec4 r _ _ _ -> r) (case texS of Vec4 _ g _ _ -> g) (case texS of Vec4 _ _ b _ -> b)) (vec3 2.15 2.15 2.15)
+
+    -- Real-time 5-tap PCF soft shadow (`tex_1`) with crisp Nintendo Switch contrast!
+    rawShadow = computeSoftShadow params.lightViewProj shadowTex smp v.worldPos n lt.sunDir
+    shadowVis = 0.20 + 0.80 * rawShadow
+
+    -- Convert untextured vertex sRGB colors to linear so pipes, castle spires & finials pop richly!
+    tintLin = pow3 (clamp3 v.tint (vec3 0.0 0.0 0.0) (vec3 1.5 1.5 1.5)) (vec3 2.2 2.2 2.2)
+
+    -- Switch-style lively wrap diffuse + soft hemisphere ambient + sunny rim!
+    ndotl = dot3 n lt.sunDir
+    wrapDiff = Math.clampF ((ndotl + 0.18) / 1.18) 0.0 1.0
+    hemi = Math.clampF (ny * 0.5 + 0.5) 0.0 1.0
+    amb = mix3 lt.ambientGround lt.ambientSky hemi
+    fres = Math.pow (1.0 - Math.maxF 0.0 (dot3 n viewDir)) 3.2
+    rim = fres * (0.35 + 0.65 * Math.maxF 0.0 (ndotl + 0.3))
+
+    shaded = case v.partId of
+      -- 0: Lush Nintendo Emerald Grass Turf, Bushes & Rolling Hills (PBR grass atlas)
+      0 ->
+        let
+          base = mul3 texLin v.tint
+          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 18.0 * 0.14 * rawShadow
+          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol))) (scale3 (spec + rim * 0.20) lt.sunCol)
+        in
+          lit
+
+      -- 1: Earth Cliffs, Limestone Castle, Staircases, Picket Fences & CC0 Tree Bark
+      1 ->
+        let
+          base = mul3 texLin v.tint
+          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 24.0 * 0.12 * rawShadow
+          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol))) (scale3 (spec + rim * 0.10) lt.sunCol)
+        in
+          lit
+
+      -- 2: Glossy Ceramic Emerald Warp Pipes (iconic Mario dual-specular ceramic sheen!)
+      2 ->
+        let
+          base = tintLin
+          -- Broad porcelain glaze + sharp classic vertical highlight band!
+          specBroad = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 22.0 * 0.55 * shadowVis
+          specSharp = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 120.0 * 1.15 * rawShadow
+          refl = reflect3 (scale3 (-1.0) viewDir) n
+          skyRefl = mix3 lt.skyHorizon lt.skyZenith (Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0)
+          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (specBroad + specSharp) (vec3 1.0 1.0 1.0)) (scale3 (fres * 0.22) skyRefl))
+        in
+          lit
+
+      -- 3: Glossy Metallic Flagpole, Golden Finial & Crimson Fairytale Castle Spires
+      3 ->
+        let
+          base = tintLin
+          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 64.0 * 1.05 * shadowVis
+          lit = add3 (mul3 base (add3 (scale3 0.85 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (scale3 (spec + rim * 0.30) (add3 (scale3 0.55 base) (vec3 0.45 0.45 0.45)))
+        in
+          lit
+
+      -- 4: Real 3D CC0 Photogrammetry Tree Foliage (subsurface backlit sunlit leaves!)
+      4 ->
+        let
+          base = mul3 texLin v.tint
+          backlit = Math.pow (Math.maxF 0.0 (dot3 (scale3 (-1.0) viewDir) lt.sunDir)) 3.0 * 0.42 * rawShadow
+          sss = scale3 (backlit + Math.maxF 0.0 (0.35 - ndotl) * 0.16) (mul3 base (vec3 1.18 1.25 0.65))
+          lit = add3 (mul3 base (add3 (scale3 1.08 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol))) sss
+        in
+          lit
+
+      -- 5: Shimmering Animated Crystal Meadow Brook
+      5 ->
+        let
+          w1 = Math.sin (wx * 2.4 + Math.sin (wz * 1.3) * 1.4 + params.time * 2.6)
+          w2 = Math.cos (wz * 2.9 - Math.cos (wx * 1.6) * 1.3 - params.time * 2.1)
+          w3 = Math.sin ((wx - wz) * 3.8 + params.time * 3.2)
+          wn = normalize3 (vec3 ((w1 + w3 * 0.4) * 0.14) 1.0 ((w2 - w3 * 0.4) * 0.14))
+          wHalf = normalize3 (add3 lt.sunDir viewDir)
+          sparkle = Math.pow (Math.maxF 0.0 (dot3 wn wHalf)) 64.0 * 1.85 * rawShadow
+          wfres = Math.pow (1.0 - Math.maxF 0.0 (dot3 wn viewDir)) 2.4
+          caustic = 0.80 + 0.24 * (w1 * w2)
+          waterBase = scale3 caustic (vec3 0.02 0.28 0.64)
+          skyBounce = mix3 lt.skyHorizon lt.skyZenith 0.50
+          glint = Math.smoothstep 0.55 0.96 (w1 * w2)
+          lit = add3 (add3 (mix3 waterBase skyBounce (0.20 + wfres * 0.44)) (scale3 sparkle lt.sunCol)) (scale3 (glint * 0.24) (vec3 0.72 0.94 1.0))
+        in
+          lit
+
+      -- 6: Warm Glowing Kingdom Castle Windows
+      _ ->
+        let
+          glowStrength = 0.95 + 1.45 * lt.nightFactor + 0.15 * Math.sin (params.time * 2.6 + wx)
+        in
+          scale3 glowStrength (vec3 1.25 0.76 0.18)
+
+    -- Gentle Switch aerial perspective haze for distant hills & trees (keeps foreground razor-crisp!)
+    depthDist = Math.maxF 0.0 (negate wz - 4.0)
+    fogAmt = Math.clampF (1.0 - Math.exp (negate depthDist * 0.022)) 0.0 0.58
+    -- Soft ground contact AO gradient near y = 0 for extra Switch diorama polish
+    hazeCol = mix3 shaded lt.fogCol fogAmt
+    mapped = acesTonemap hazeCol
+    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+
+-- =============================================================================
+-- SHADER 5: INSTANCED ARTICULATED ACTORS (Hero, Goombas, Blocks, Coins, Mushrooms)
+-- =============================================================================
+
+vsActor :: WorldParams -> Array Actor -> Int -> WorldVertex -> ActorVaryings
+vsActor params actors iid v =
+  let
+    a = Buffer.index actors iid
+    def = deformActorVertex params a v
+    wx = case def.worldPos of Vec3 x _ _ -> x
+    wy = case def.worldPos of Vec3 _ y _ -> y
+    wz = case def.worldPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy wz 1.0)
+    -- Combine baked mesh vertex tint with per-instance actor tint
+    combTint = mul3 v.tint a.tint
+    -- Active `?` blocks (`a.kind == 1`) get a joyful warm Nintendo shimmer pulse!
+    glow =
+      if a.kind == 1 then 0.22 + 0.14 * Math.sin (params.time * 4.2 + wx * 0.8)
+      else if a.kind == 2 then 0.25
+      else 0.0
+  in
+    { clipPos
+    , worldPos: def.worldPos
+    , normal: def.worldNorm
+    , uv: v.uv
+    , tint: combTint
+    , partId: v.partId
+    , glow
+    }
+
+fsActor :: WorldParams -> Texture2D -> Texture2D -> Sampler -> ActorVaryings -> Vec4
+fsActor params atlasTex shadowTex smp v =
+  let
+    lt = themeLight params.theme
+    n = normalize3 v.normal
+    viewDir = normalize3 (sub3 params.cameraPos v.worldPos)
+    halfDir = normalize3 (add3 lt.sunDir viewDir)
+    ny = case n of Vec3 _ y _ -> y
+
+    rawShadow = computeSoftShadow params.lightViewProj shadowTex smp v.worldPos n lt.sunDir
+    shadowVis = 0.28 + 0.72 * rawShadow
+    -- Convert untextured actor sRGB palette to linear so red cap, cobalt denim, gold coins & chestnut Goombas are ultra-vibrant!
+    tintLin = pow3 (clamp3 v.tint (vec3 0.0 0.0 0.0) (vec3 1.5 1.5 1.5)) (vec3 2.2 2.2 2.2)
+    ndotl = dot3 n lt.sunDir
+    -- Playful Nintendo Switch stylized wrap diffuse (never muddy dark sides!)
+    wrapDiff = Math.clampF ((ndotl + 0.28) / 1.28) 0.0 1.0
+    hemi = Math.clampF (ny * 0.5 + 0.5) 0.0 1.0
+    amb = mix3 lt.ambientGround lt.ambientSky hemi
+    fres = Math.pow (1.0 - Math.maxF 0.0 (dot3 n viewDir)) 2.8
+    rim = fres * (0.40 + 0.60 * Math.maxF 0.0 (ndotl + 0.4))
+
+    shaded = case v.partId of
+      -- 6: Textured `?` Question Block, Used Bronze Block, Terracotta Brick, or Oak Moving Platform!
+      6 ->
+        let
+          texS = sample2D atlasTex smp v.uv
+          texLin = pow3 (vec3 (case texS of Vec4 r _ _ _ -> r) (case texS of Vec4 _ g _ _ -> g) (case texS of Vec4 _ _ b _ -> b)) (vec3 2.15 2.15 2.15)
+          base = mul3 texLin v.tint
+          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 36.0 * 0.38 * shadowVis
+          warmPulse = scale3 (v.glow * (0.65 + 1.15 * lt.nightFactor)) (mul3 base (vec3 1.15 0.90 0.35))
+          lit = add3 (mul3 base (add3 (scale3 1.05 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (spec + rim * 0.18) lt.sunCol) warmPulse)
+        in
+          lit
+
+      -- 7: Gleaming Sculpted Metallic 24k Gold Coin / Platform Trim / Castle Flag Star!
+      7 ->
+        let
+          base = tintLin
+          spec1 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 38.0 * 1.25
+          spec2 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 160.0 * 1.55
+          refl = reflect3 (scale3 (-1.0) viewDir) n
+          envCol = mix3 (vec3 0.90 0.58 0.06) lt.skyHorizon (Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0)
+          lit = add3 (mul3 base (add3 (scale3 0.72 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (spec1 * 0.65 + spec2 * 0.55) (vec3 1.28 1.04 0.42)) (scale3 (0.24 + fres * 0.38) envCol))
+        in
+          lit
+
+      -- 0..5: Sculpted Switch Hero, Goomba, Super Mushroom & Crimson Flag!
+      _ ->
+        let
+          base = tintLin
+          specSoft = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 24.0 * 0.32 * shadowVis
+          specGloss = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 96.0 * 0.42 * rawShadow
+          lit = add3 (mul3 base (add3 (scale3 1.08 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (specSoft + specGloss) lt.sunCol) (scale3 (rim * 0.36) (add3 (scale3 0.45 lt.sunCol) (vec3 0.55 0.55 0.55))))
+        in
+          lit
+
+    mapped = acesTonemap shaded
+    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+
+-- =============================================================================
+-- SHADER 6: GPU `@compute` PARTICLE BURSTS (PCG32 `Purwgsl.Random` + `switch` ADT)
+-- =============================================================================
+
+stepSparkle :: SparkleParams -> Sparkle -> Sparkle
+stepSparkle params sp =
+  let
+    nextLife = sp.life - params.dt
+  in
+    if nextLife <= 0.0 then
+      if params.burstActive > 0 then
+        -- Respawn dead slot into the active gameplay burst (coin pickup, block smash, stomp, firework!)
+        let
+          h0 = pcgHash (sp.seed + params.burstSeed * 37 + 101)
+          h1 = pcgHash (h0 + 17)
+          h2 = pcgHash (h1 + 31)
+          h3 = pcgHash (h2 + 53)
+          ang = rand01 h0 * 6.283185
+          elev = rand01 h1 * 1.15 - 0.15
+          spd = 2.4 + rand01 h2 * 5.2
+          vz = (rand01 h3 - 0.5) * 3.4
+          rScale = 0.75 + rand01 (pcgHash (h3 + 7)) * 0.65
+          rLife = 0.48 + rand01 (pcgHash (h3 + 19)) * 0.42
+        in
+          case params.burstKind of
+            -- 0: Soft Dust Puff
+            0 ->
+              { pos: vec3 (params.burstX + Math.cos ang * 0.22) (params.burstY + 0.12) (Math.sin ang * 0.25)
+              , vel: vec3 (Math.cos ang * (1.2 + rand01 h2 * 1.6)) (0.8 + rand01 h1 * 1.5) (vz * 0.4)
+              , life: rLife * 0.75
+              , maxLife: rLife * 0.75
+              , scale: 0.22 * rScale
+              , phase: ang
+              , kind: DustPuff 1.0
+              , seed: h3
+              }
+            -- 1: Gleaming Gold Coin / Stomp Star Burst
+            1 ->
+              { pos: vec3 params.burstX params.burstY 0.15
+              , vel: vec3 (Math.cos ang * spd * 0.78) (Math.sin ang * spd * 0.62 + 3.2) vz
+              , life: rLife
+              , maxLife: rLife
+              , scale: 0.24 * rScale
+              , phase: ang
+              , kind: CoinStar 1.0
+              , seed: h3
+              }
+            -- 2: Tumbling Terracotta Brick Shards
+            2 ->
+              { pos: vec3 (params.burstX + Math.cos ang * 0.28) (params.burstY + Math.sin ang * 0.28) 0.10
+              , vel: vec3 (Math.cos ang * (2.5 + rand01 h2 * 3.2)) (4.8 + rand01 h1 * 4.4) (vz * 0.9)
+              , life: rLife * 1.35
+              , maxLife: rLife * 1.35
+              , scale: 0.26 * rScale
+              , phase: ang
+              , kind: BrickShard 1.0
+              , seed: h3
+              }
+            -- 3: Celebratory Kingdom Castle Fireworks!
+            _ ->
+              let
+                cEl = Math.cos elev
+              in
+                { pos: vec3 params.burstX params.burstY (-0.5)
+                , vel: vec3 (Math.cos ang * cEl * (spd + 2.2)) (Math.sin elev * (spd + 2.2) + 2.5) (Math.sin ang * cEl * 3.0)
+                , life: rLife * 1.45
+                , maxLife: rLife * 1.45
+                , scale: 0.30 * rScale
+                , phase: rand01 h0 * 6.28
+                , kind: Firework (rand01 h2)
+                , seed: h3
+                }
+      else
+        -- Ambient gentle floating sunlit meadow pollen / firefly dust motes around the camera!
+        let
+          h0 = pcgHash (sp.seed + 911)
+          h1 = pcgHash (h0 + 29)
+          h2 = pcgHash (h1 + 47)
+          rx = params.cameraX + (rand01 h0 - 0.5) * 26.0
+          ry = 0.6 + rand01 h1 * 7.8
+          rz = (rand01 h2 - 0.5) * 6.0 - 0.8
+          rLife = 2.4 + rand01 (pcgHash (h2 + 13)) * 2.6
+        in
+          { pos: vec3 rx ry rz
+          , vel: vec3 ((rand01 h1 - 0.5) * 0.45) (0.28 + rand01 h0 * 0.32) ((rand01 h2 - 0.5) * 0.25)
+          , life: rLife
+          , maxLife: rLife
+          , scale: 0.08 + rand01 h0 * 0.06
+          , phase: rand01 h1 * 6.283
+          , kind: DustPuff 0.0
+          , seed: h2
+          }
+    else
+      -- Per-variant physics via WGSL `switch (sp.kind.tag)`!
+      let
+        vx = case sp.vel of Vec3 x _ _ -> x
+        vy = case sp.vel of Vec3 _ y _ -> y
+        vz = case sp.vel of Vec3 _ _ z -> z
+        nextVel = case sp.kind of
+          DustPuff mode ->
+            if mode > 0.5 then
+              vec3 (vx * 0.94) (vy * 0.94 + 0.6 * params.dt) (vz * 0.94)
+            else
+              vec3 (vx + Math.sin (params.time * 1.5 + sp.phase) * 0.12 * params.dt) vy vz
+          CoinStar _ ->
+            vec3 (vx * 0.96) (vy - 10.5 * params.dt) (vz * 0.96)
+          BrickShard _ ->
+            vec3 (vx * 0.99) (vy - 18.5 * params.dt) (vz * 0.99)
+          Firework _ ->
+            vec3 (vx * 0.95) (vy - 5.2 * params.dt) (vz * 0.95)
+        nextPos = add3 sp.pos (scale3 params.dt nextVel)
+      in
+        { pos: nextPos
+        , vel: nextVel
+        , life: nextLife
+        , maxLife: sp.maxLife
+        , scale: sp.scale
+        , phase: sp.phase + params.dt * 7.5
+        , kind: sp.kind
+        , seed: sp.seed
+        }
+
+-- =============================================================================
+-- SHADER 7: ZERO-COPY INSTANCED 3D SPARKLES, DUST, BRICK SHARDS & FIREWORKS
+-- =============================================================================
+
+vsSparkle :: WorldParams -> Array Sparkle -> Int -> SparkleVertex -> SparkleVaryings
+vsSparkle params sparkles iid v =
+  let
+    sp = Buffer.index sparkles iid
+    tLife = Math.clampF (sp.life / Math.maxF 0.05 sp.maxLife) 0.0 1.0
+    env = Math.smoothstep 0.0 0.14 tLife * Math.smoothstep 0.0 0.25 (1.0 - tLife + 0.12)
+    sc = sp.scale * env
+    lx = case v.pos of Vec3 x _ _ -> x
+    ly = case v.pos of Vec3 _ y _ -> y
+    lz = case v.pos of Vec3 _ _ z -> z
+    c = Math.cos sp.phase
+    s = Math.sin sp.phase
+    rx = lx * c - lz * s
+    rz = lx * s + lz * c
+    wPos = add3 sp.pos (scale3 sc (vec3 rx ly rz))
+    wNorm = normalize3 (vec3 ((case v.normal of Vec3 x _ _ -> x) * c - (case v.normal of Vec3 _ _ z -> z) * s) (case v.normal of Vec3 _ y _ -> y) ((case v.normal of Vec3 x _ _ -> x) * s + (case v.normal of Vec3 _ _ z -> z) * c))
+
+    styled = case sp.kind of
+      DustPuff mode ->
+        if mode > 0.5 then { color: vec3 1.15 1.12 1.04, glow: 0.25 }
+        else { color: vec3 1.25 1.18 0.72, glow: 0.95 }
+      CoinStar _ ->
+        { color: vec3 1.45 1.15 0.18, glow: 1.35 }
+      BrickShard _ ->
+        { color: vec3 0.92 0.36 0.18, glow: 0.08 }
+      Firework hue ->
+        let
+          r = 0.65 + 0.55 * Math.cos (6.283 * (hue + 0.0))
+          g = 0.65 + 0.55 * Math.cos (6.283 * (hue + 0.33))
+          b = 0.65 + 0.55 * Math.cos (6.283 * (hue + 0.67))
+        in
+          { color: vec3 (r * 1.4) (g * 1.4) (b * 1.4), glow: 1.85 }
+
+    wx = case wPos of Vec3 x _ _ -> x
+    wy = case wPos of Vec3 _ y _ -> y
+    wz = case wPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy wz 1.0)
+  in
+    { clipPos
+    , worldPos: wPos
+    , normal: wNorm
+    , color: styled.color
+    , glow: styled.glow
+    }
+
+fsSparkle :: WorldParams -> SparkleVaryings -> Vec4
+fsSparkle params v =
+  let
+    lt = themeLight params.theme
+    n = normalize3 v.normal
+    ndotl = Math.maxF 0.0 (dot3 n lt.sunDir)
+    lit = add3 (scale3 (0.55 + 0.55 * ndotl) v.color) (scale3 v.glow v.color)
+    mapped = acesTonemap lit
+    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0

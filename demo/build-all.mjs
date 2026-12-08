@@ -61,6 +61,20 @@ const demos = [
       'sanctuary-scene.bin', 'sanctuary-atlas.jpg', 'CREDITS.txt',
     ],
   },
+  {
+    slug: 'super-world',
+    files: [
+      'sw-sky.wgsl', 'sw-sky.layout.js',
+      'sw-shadow-world.wgsl', 'sw-shadow-world.layout.js',
+      'sw-shadow-actor.wgsl', 'sw-shadow-actor.layout.js',
+      'sw-world.wgsl', 'sw-world.layout.js',
+      'sw-actor.wgsl', 'sw-actor.layout.js',
+      'sw-sparkles-compute.wgsl', 'sw-sparkles-compute.layout.js',
+      'sw-sparkles.wgsl', 'sw-sparkles.layout.js',
+      'superworld.cpu.js', 'SuperWorld.purs', 'mesh.js', 'level-data.js',
+      'world-pack.bin', 'world-atlas.jpg', 'CREDITS.txt',
+    ],
+  },
 ];
 
 for (const demo of demos) {

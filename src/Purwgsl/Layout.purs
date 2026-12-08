@@ -91,6 +91,8 @@ data ShaderMeta
       , instanceBinding :: Maybe Int
       , textureBinding :: Maybe Int
       , textureDimension :: Maybe String
+      , textureBindings :: Array Int
+      , textureDimensions :: Array String
       , samplerBinding :: Maybe Int
       }
 
@@ -355,6 +357,8 @@ emitLayoutJs moduleName mbMeta bundle reg =
               Just b -> show b
               Nothing -> "null") <> ","
           , "  textureDimension: " <> maybeJsonStr g.textureDimension <> ","
+          , "  textureBindings: [" <> String.joinWith ", " (map show g.textureBindings) <> "],"
+          , "  textureDimensions: [" <> String.joinWith ", " (map (\d -> "\"" <> d <> "\"") g.textureDimensions) <> "],"
           , "  samplerBinding: " <> (case g.samplerBinding of
               Just b -> show b
               Nothing -> "null")

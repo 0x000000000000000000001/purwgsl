@@ -1,0 +1,1890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>purwgsl: Super PureScript Kingdom (2.5D Platformer)</title>
+  <style>
+    :root {
+      --bg: #0f3a88;
+      --panel: rgba(12, 20, 38, 0.78);
+      --border: rgba(255, 255, 255, 0.22);
+      --text: #f8fbff;
+      --muted: #b6c8e4;
+      --red: #ef4444;
+      --gold: #facc15;
+      --green: #22c55e;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #4ade80;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      touch-action: none;
+    }
+    canvas.viewport {
+      position: fixed; inset: 0; width: 100vw; height: 100vh; display: block;
+    }
+    #canvas-cpu { display: none; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      pointer-events: auto;
+      box-shadow: 0 12px 32px rgba(5, 12, 28, 0.36);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255, 255, 255, 0.08);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--gold); background: rgba(250, 204, 21, 0.18); }
+    .brand h1 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--gold); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Classic Nintendo Switch Score Bar */
+    .scorebar {
+      display: flex; align-items: center; gap: 16px;
+      padding: 8px 16px;
+      background: rgba(10, 18, 36, 0.82);
+      border: 2px solid rgba(250, 204, 21, 0.45);
+      border-radius: 16px;
+      box-shadow: 0 10px 28px rgba(4, 10, 24, 0.42);
+    }
+    .stat { display: flex; flex-direction: column; align-items: center; min-width: 58px; }
+    .stat-label { font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .stat-val { font-family: var(--mono); font-size: 16px; font-weight: 900; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.45); }
+    .stat-val.gold { color: var(--gold); }
+    .stat-val.super { color: #f87171; }
+    .super-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em;
+      background: rgba(255, 255, 255, 0.08); color: var(--muted);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .super-pill.active {
+      background: linear-gradient(135deg, #ef4444, #f59e0b);
+      color: #fff; border-color: #fde047;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
+    }
+
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 700;
+      color: var(--text); background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 6px 11px; cursor: pointer; transition: all 0.14s ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.42); }
+    .btn.active-gpu { background: rgba(56, 189, 248, 0.24); border-color: var(--gpu); color: #e0f2fe; }
+    .btn.active-cpu { background: rgba(251, 191, 36, 0.24); border-color: var(--cpu); color: #fef3c7; }
+    .btn.active-gold { background: rgba(250, 204, 21, 0.24); border-color: var(--gold); color: #fef9c3; }
+    .btn.active-green { background: rgba(34, 197, 94, 0.24); border-color: var(--green); color: #dcfce7; }
+
+    /* Bottom HUD */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 12; flex-wrap: wrap;
+    }
+    .controls-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .theme-group { display: flex; gap: 4px; }
+    .pill {
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+      background: rgba(255, 255, 255, 0.06); border: 1px solid transparent;
+      border-radius: 9px; padding: 5px 10px; cursor: pointer; transition: all 0.14s ease;
+    }
+    .pill:hover { color: #fff; background: rgba(255, 255, 255, 0.12); }
+    .pill.active {
+      color: #fff; background: rgba(250, 204, 21, 0.22); border-color: var(--gold);
+    }
+    .hints {
+      font-size: 11px; color: var(--muted);
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .kbd {
+      display: inline-block; font-family: var(--mono); font-size: 10px; font-weight: 700;
+      padding: 2px 6px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
+    }
+    .fps-badge {
+      font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--ok);
+    }
+
+    /* Banner / Toast notifications */
+    .banner {
+      position: fixed; top: 86px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      z-index: 20; pointer-events: none; opacity: 0; transition: all 0.25s ease;
+      background: rgba(10, 18, 36, 0.88); border: 2px solid var(--gold);
+      border-radius: 16px; padding: 10px 22px; text-align: center;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    .banner.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .banner h2 { font-size: 20px; font-weight: 900; color: var(--gold); letter-spacing: 0.02em; }
+    .banner p { font-size: 12.5px; color: #e2e8f0; margin-top: 3px; }
+
+    /* Parity status toast */
+    .parity-toast {
+      position: fixed; top: 76px; right: 14px; z-index: 24;
+      background: rgba(10, 18, 36, 0.92); border: 1px solid var(--ok);
+      border-radius: 12px; padding: 10px 14px; font-size: 12px;
+      max-width: 340px; display: none; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .parity-toast.show { display: block; }
+    .parity-toast.err { border-color: var(--err); }
+    .parity-toast code { font-family: var(--mono); color: #93c5fd; font-size: 11px; }
+
+    /* Code Inspector Drawer */
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 96vw);
+      background: rgba(8, 13, 25, 0.96); backdrop-filter: blur(18px);
+      border-left: 1px solid var(--border); z-index: 30;
+      transform: translateX(100%); transition: transform 0.24s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .drawer-head h3 { font-size: 14px; font-weight: 800; color: var(--gold); }
+    .drawer-tabs {
+      display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border);
+      overflow-x: auto; flex-shrink: 0;
+    }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      padding: 5px 9px; border-radius: 8px; cursor: pointer;
+      color: var(--muted); background: rgba(255,255,255,0.05); border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .drawer-tab.active { color: #fff; background: rgba(56, 189, 248, 0.22); border-color: var(--gpu); }
+    .drawer-body {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+      color: #dbeafe; white-space: pre; tab-size: 2;
+      user-select: text;
+    }
+
+    /* Mobile Touch Gamepad */
+    .touch-pad {
+      display: none; position: fixed; bottom: 68px; left: 16px; right: 16px;
+      justify-content: space-between; pointer-events: none; z-index: 15;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      .touch-pad { display: flex; }
+      .hints { display: none; }
+    }
+    .touch-group { display: flex; gap: 10px; pointer-events: auto; }
+    .tbtn {
+      width: 58px; height: 58px; border-radius: 50%;
+      background: rgba(12, 20, 38, 0.72); border: 2px solid rgba(255,255,255,0.34);
+      color: #fff; font-size: 20px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(8px);
+    }
+    .tbtn.jump { background: rgba(239, 68, 68, 0.78); border-color: #fde047; width: 66px; height: 66px; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas-gpu" class="viewport"></canvas>
+  <canvas id="canvas-cpu" class="viewport"></canvas>
+
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../">← All Demos</a>
+      <div>
+        <h1>Super <span>PureScript</span> Kingdom</h1>
+        <p>World 1-1 · 2-Pass PCF Soft Shadows · 7 PureScript WGSL Shaders</p>
+      </div>
+    </div>
+
+    <div class="card scorebar">
+      <div class="stat">
+        <span class="stat-label">Score</span>
+        <span class="stat-val" id="hud-score">000000</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Coins</span>
+        <span class="stat-val gold" id="hud-coins">x00</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">World</span>
+        <span class="stat-val">1-1</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Time</span>
+        <span class="stat-val" id="hud-time">400</span>
+      </div>
+      <div class="super-pill" id="hud-power">SMALL</div>
+    </div>
+
+    <div class="card top-actions">
+      <button class="btn active-gpu" id="btn-gpu" title="WebGPU Hardware 2-Pass Shadowed 3D">WebGPU</button>
+      <button class="btn" id="btn-cpu" title="PureScript JS CPU Fallback">CPU</button>
+      <button class="btn" id="btn-verify" title="Run 192 PCG32 particles on CPU and GPU and compare">Verify CPU ≡ GPU</button>
+      <button class="btn" id="btn-code">{ } PS ↔ WGSL</button>
+    </div>
+  </div>
+
+  <div class="banner" id="banner">
+    <h2 id="banner-title">WORLD 1-1</h2>
+    <p id="banner-sub">Press Arrow / WASD / ZQSD + Space to take control!</p>
+  </div>
+
+  <div class="parity-toast" id="parity-toast"></div>
+
+  <div class="touch-pad">
+    <div class="touch-group">
+      <button class="tbtn" id="t-left">◀</button>
+      <button class="tbtn" id="t-right">▶</button>
+    </div>
+    <div class="touch-group">
+      <button class="tbtn jump" id="t-jump">A</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="card controls-bar">
+      <div class="theme-group">
+        <button class="pill active" data-theme="0">Sunny Meadow</button>
+        <button class="pill" data-theme="1">Sunset Hills</button>
+        <button class="pill" data-theme="2">Starlight Night</button>
+      </div>
+      <button class="btn active-gold" id="btn-ai">Demo AI: ON</button>
+      <button class="btn" id="btn-restart">Restart (R)</button>
+      <button class="btn active-green" id="btn-audio">Sound: ON</button>
+      <span class="fps-badge" id="hud-fps">-- fps</span>
+    </div>
+
+    <div class="card hints">
+      <span><span class="kbd">←</span><span class="kbd">→</span> / <span class="kbd">A</span><span class="kbd">D</span> / <span class="kbd">Q</span><span class="kbd">D</span> Move</span>
+      <span><span class="kbd">Space</span> / <span class="kbd">↑</span> Jump</span>
+      <span><span class="kbd">Shift</span> Sprint</span>
+      <span><span class="kbd">1-3</span> Theme</span>
+      <span><span class="kbd">M</span> Music</span>
+    </div>
+  </div>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript TAST -> WGSL Shader Inspector</h3>
+      <button class="btn" id="btn-close-drawer">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs"></div>
+    <pre class="drawer-body" id="drawer-body">Loading source...</pre>
+  </aside>
+
+  <script type="module">
+    import { decodeWorldPack, buildSparkleMesh } from './dist/mesh.js';
+    import { WORLD_1_1 } from './dist/level-data.js';
+    import * as worldLayout from './dist/sw-world.layout.js';
+    import * as actorLayout from './dist/sw-actor.layout.js';
+    import * as spComputeLayout from './dist/sw-sparkles-compute.layout.js';
+    import * as spRenderLayout from './dist/sw-sparkles.layout.js';
+    import * as cpu from './dist/superworld.cpu.js';
+
+    // =========================================================================
+    // 1. JOYFUL SWITCH-INSPIRED WEB AUDIO OVERWORLD MUSIC & SFX SYNTHESIZER
+    // =========================================================================
+    class KingdomAudio {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.started = false;
+        this.step = 0;
+        this.timer = null;
+        // Original cheerful major-key Nintendo-inspired bouncing marimba melody (C major pentatonic + jaunty swing)
+        this.lead = [
+          76, 76, 0, 76, 0, 72, 76, 0, 79, 0, 0, 0, 67, 0, 0, 0,
+          72, 0, 0, 67, 0, 0, 64, 0, 0, 69, 0, 71, 0, 70, 69, 0,
+          67, 76, 79, 81, 0, 77, 79, 0, 76, 0, 72, 74, 71, 0, 0, 0,
+          72, 0, 0, 67, 0, 0, 64, 0, 0, 69, 0, 71, 0, 74, 72, 0,
+        ];
+        this.bass = [
+          48, 0, 55, 0, 48, 0, 55, 0, 43, 0, 50, 0, 43, 0, 47, 0,
+          48, 0, 52, 0, 55, 0, 52, 0, 45, 0, 52, 0, 50, 0, 43, 0,
+          48, 0, 55, 0, 53, 0, 57, 0, 48, 0, 55, 0, 43, 0, 47, 0,
+          48, 0, 55, 0, 52, 0, 48, 0, 45, 0, 50, 0, 43, 0, 48, 0,
+        ];
+      }
+      midiToHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+      ensure() {
+        if (!this.enabled) return false;
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          this.ctx = new AC();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        if (!this.started) {
+          this.started = true;
+          this.startBgm();
+        }
+        return true;
+      }
+      setEnabled(on) {
+        this.enabled = on;
+        if (!on && this.timer) { clearInterval(this.timer); this.timer = null; this.started = false; }
+        if (on) this.ensure();
+      }
+      playNote(freq, dur, type, vol, slideTo = null, delay = 0) {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      }
+      startBgm() {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = setInterval(() => {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          const i = this.step % this.lead.length;
+          const ln = this.lead[i];
+          const bn = this.bass[i];
+          if (ln > 0) {
+            // Warm marimba-chime lead (triangle + subtle harmonic square)
+            this.playNote(this.midiToHz(ln), 0.14, 'triangle', 0.065);
+            this.playNote(this.midiToHz(ln + 12), 0.07, 'sine', 0.018);
+          }
+          if (bn > 0) {
+            this.playNote(this.midiToHz(bn), 0.16, 'sine', 0.055);
+          }
+          this.step++;
+        }, 142);
+      }
+      sfxJump(superJump) {
+        if (!this.ensure()) return;
+        this.playNote(superJump ? 260 : 320, 0.16, 'triangle', 0.12, superJump ? 680 : 760);
+      }
+      sfxCoin() {
+        if (!this.ensure()) return;
+        this.playNote(987.77, 0.08, 'square', 0.065, null, 0.0);
+        this.playNote(1318.51, 0.24, 'triangle', 0.11, null, 0.07);
+      }
+      sfxBump() {
+        if (!this.ensure()) return;
+        this.playNote(190, 0.09, 'triangle', 0.14, 95);
+      }
+      sfxSmash() {
+        if (!this.ensure()) return;
+        this.playNote(240, 0.12, 'sawtooth', 0.10, 75);
+        this.playNote(150, 0.14, 'square', 0.07, 55, 0.03);
+      }
+      sfxStomp() {
+        if (!this.ensure()) return;
+        this.playNote(360, 0.11, 'triangle', 0.14, 620);
+        this.playNote(520, 0.09, 'sine', 0.10, 820, 0.05);
+      }
+      sfxMushroomAppear() {
+        if (!this.ensure()) return;
+        [392, 493.88, 587.33, 783.99].forEach((f, k) =>
+          this.playNote(f, 0.09, 'triangle', 0.085, null, k * 0.065)
+        );
+      }
+      sfxPowerUp() {
+        if (!this.ensure()) return;
+        [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, k) =>
+          this.playNote(f, 0.11, 'triangle', 0.11, null, k * 0.055)
+        );
+      }
+      sfxHurt() {
+        if (!this.ensure()) return;
+        [440, 349, 261, 196].forEach((f, k) =>
+          this.playNote(f, 0.10, 'sawtooth', 0.07, null, k * 0.065)
+        );
+      }
+      sfxVictory() {
+        if (!this.ensure()) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.51];
+        const times = [0, 0.10, 0.20, 0.32, 0.48, 0.60, 0.78];
+        notes.forEach((f, k) => this.playNote(f, k === notes.length - 1 ? 0.55 : 0.14, 'triangle', 0.13, null, times[k]));
+      }
+    }
+    const audio = new KingdomAudio();
+
+    // =========================================================================
+    // 2. MATRIX MATH (COLUMN-MAJOR FLOAT32ARRAY, WEBGPU Z IN [0, 1])
+    // =========================================================================
+    function mat4Mul(a, b) {
+      const out = new Float32Array(16);
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+          out[c * 4 + r] =
+            a[0 * 4 + r] * b[c * 4 + 0] +
+            a[1 * 4 + r] * b[c * 4 + 1] +
+            a[2 * 4 + r] * b[c * 4 + 2] +
+            a[3 * 4 + r] * b[c * 4 + 3];
+        }
+      }
+      return out;
+    }
+    function mat4LookAt(eye, target, up) {
+      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+      let zl = Math.hypot(zx, zy, zz) || 1;
+      zx /= zl; zy /= zl; zz /= zl;
+      let xx = up[1] * zz - up[2] * zy;
+      let xy = up[2] * zx - up[0] * zz;
+      let xz = up[0] * zy - up[1] * zx;
+      let xl = Math.hypot(xx, xy, xz) || 1;
+      xx /= xl; xy /= xl; xz /= xl;
+      const yx = zy * xz - zz * xy;
+      const yy = zz * xx - zx * xz;
+      const yz = zx * xy - zy * xx;
+      return new Float32Array([
+        xx, yx, zx, 0,
+        xy, yy, zy, 0,
+        xz, yz, zz, 0,
+        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+        1,
+      ]);
+    }
+    function mat4Perspective(fovY, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovY * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, far * nf, -1,
+        0, 0, near * far * nf, 0,
+      ]);
+    }
+    function mat4Ortho(left, right, bottom, top, near, far) {
+      const rl = 1 / (right - left);
+      const tb = 1 / (top - bottom);
+      const nf = 1 / (near - far);
+      return new Float32Array([
+        2 * rl, 0, 0, 0,
+        0, 2 * tb, 0, 0,
+        0, 0, nf, 0,
+        -(right + left) * rl, -(top + bottom) * tb, near * nf, 1,
+      ]);
+    }
+    function mat4Invert(m) {
+      const out = new Float32Array(16);
+      const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+      const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+      const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+      const a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+      const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+      const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+      const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+      const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+      let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+      det = 1.0 / (det || 1.0);
+      out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+      out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+      out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+      out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+      out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+      out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+      out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+      out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+      out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+      out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+      out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+      out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+      out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+      out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+      out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+      out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+      return out;
+    }
+
+    const SUN_DIRS = [
+      [0.44, 0.82, 0.36],
+      [-0.50, 0.52, 0.69],
+      [0.36, 0.80, 0.48],
+    ].map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
+
+    // =========================================================================
+    // 3. PLAYABLE SWITCH-STYLE WORLD 1-1 PLATFORMER ENGINE
+    // =========================================================================
+    const keys = { left: false, right: false, jump: false, sprint: false, jumpPressed: false };
+    let demoAI = true;
+    let themeIdx = 0;
+    let bannerTimer = 0;
+
+    function showBanner(title, sub, seconds = 2.6) {
+      document.getElementById('banner-title').textContent = title;
+      document.getElementById('banner-sub').textContent = sub;
+      document.getElementById('banner').classList.add('show');
+      bannerTimer = seconds;
+    }
+
+    // Pending GPU @compute particle burst queue
+    const pendingBursts = [];
+    let burstSeedCounter = 1;
+    function emitBurst(x, y, kind) {
+      // kind: 0=DustPuff, 1=CoinStar, 2=BrickShard, 3=Firework
+      pendingBursts.push({ x, y, kind, seed: burstSeedCounter++ });
+    }
+
+    let state = null;
+    function resetLevel(keepBanner = false) {
+      state = {
+        time: 0,
+        score: 0,
+        coins: 0,
+        clock: 400,
+        won: false,
+        winPhase: 0,
+        winTimer: 0,
+        fireworkTimer: 0,
+        flagY: WORLD_1_1.flagTopY - 0.85,
+        camX: 4.5,
+        camY: 3.3,
+        hero: {
+          x: 0.5, y: 0.0, vx: 0, vy: 0,
+          facing: 1, yaw: -0.35,
+          onGround: true,
+          coyote: 0, jumpBuf: 0,
+          runPhase: 0,
+          isSuper: false,
+          invuln: 0,
+          squashX: 1, squashY: 1,
+          checkpointX: 0.5, checkpointY: 0.0,
+          carryDx: 0,
+        },
+        blocks: WORLD_1_1.blocks.map((b, i) => ({
+          id: i, x: b.x, y: b.y, kind: b.kind,
+          used: false, broken: false, bounce: 0,
+        })),
+        coinsList: WORLD_1_1.coins.map((c, i) => ({
+          id: i, x: c.x, y: c.y, taken: false,
+        })),
+        popupCoins: [],
+        mushrooms: [],
+        enemies: WORLD_1_1.enemies.map((e, i) => ({
+          id: i, x: e.x, y: e.y, vx: e.dir * 2.1, vy: 0,
+          minX: e.minX, maxX: e.maxX,
+          alive: true, squish: 0, removeTimer: 0, phase: i * 1.3,
+        })),
+        movers: WORLD_1_1.movers.map((m) => ({
+          ...m, curX: m.x, curY: m.y, prevX: m.x, prevY: m.y,
+        })),
+      };
+      updateHudCounters();
+      if (!keepBanner) {
+        showBanner('WORLD 1-1: MEADOW KINGDOM', 'Demo AI active. Press Arrows / WASD / ZQSD + Space anytime to play!', 3.2);
+      }
+    }
+
+    function updateHudCounters() {
+      document.getElementById('hud-score').textContent = String(state.score).padStart(6, '0');
+      document.getElementById('hud-coins').textContent = 'x' + String(state.coins).padStart(2, '0');
+      document.getElementById('hud-time').textContent = String(Math.max(0, Math.ceil(state.clock)));
+      const pEl = document.getElementById('hud-power');
+      pEl.textContent = state.hero.isSuper ? 'SUPER HERO' : 'SMALL';
+      pEl.classList.toggle('active', state.hero.isSuper);
+    }
+
+    function getSolidBoxes() {
+      const solids = [];
+      for (const g of WORLD_1_1.grounds) {
+        solids.push({ x0: g.x0, x1: g.x1, y0: -12, y1: g.y, tag: 'ground' });
+      }
+      for (const p of WORLD_1_1.pipes) {
+        const pr = p.r * 1.12;
+        solids.push({ x0: p.x - pr, x1: p.x + pr, y0: p.yBase, y1: p.yBase + p.h, tag: 'pipe' });
+      }
+      for (const st of WORLD_1_1.stairs) {
+        solids.push({ x0: st.x - 0.5, x1: st.x + 0.5, y0: st.y - 0.5, y1: st.y + 0.5, tag: 'stair' });
+      }
+      for (const b of state.blocks) {
+        if (!b.broken) {
+          solids.push({ x0: b.x - 0.5, x1: b.x + 0.5, y0: b.y - 0.5, y1: b.y + 0.5, tag: 'block', block: b });
+        }
+      }
+      for (const m of state.movers) {
+        solids.push({
+          x0: m.curX - m.w * 0.5, x1: m.curX + m.w * 0.5,
+          y0: m.curY - 0.21, y1: m.curY + 0.21,
+          tag: 'mover', mover: m,
+        });
+      }
+      return solids;
+    }
+
+    function hitBlockFromBelow(b) {
+      if (b.broken) return;
+      b.bounce = 1.0;
+      if (b.kind === 'brick') {
+        if (state.hero.isSuper) {
+          b.broken = true;
+          state.score += 50;
+          audio.sfxSmash();
+          emitBurst(b.x, b.y, 2);
+          updateHudCounters();
+        } else {
+          audio.sfxBump();
+          emitBurst(b.x, b.y + 0.4, 0);
+        }
+      } else if (!b.used) {
+        b.used = true;
+        if (b.kind === 'q_mush') {
+          audio.sfxMushroomAppear();
+          state.mushrooms.push({
+            x: b.x, y: b.y + 0.55, vx: 2.8, vy: 3.4, alive: true, emerge: 0.35,
+          });
+          emitBurst(b.x, b.y + 0.65, 1);
+        } else {
+          state.coins += 1;
+          state.score += 200;
+          audio.sfxCoin();
+          state.popupCoins.push({ x: b.x, y: b.y + 0.7, vy: 9.2, life: 0.55 });
+          emitBurst(b.x, b.y + 0.85, 1);
+          updateHudCounters();
+        }
+      } else {
+        audio.sfxBump();
+      }
+    }
+
+    function computeDemoAI() {
+      const h = state.hero;
+      const out = { left: false, right: true, jump: false, sprint: false };
+      if (state.won) return { left: false, right: false, jump: false, sprint: false };
+
+      // Check upcoming gap in terrain
+      const lookX = h.x + 1.55;
+      let hasFloor = false;
+      for (const g of WORLD_1_1.grounds) {
+        if (lookX >= g.x0 && lookX <= g.x1) { hasFloor = true; break; }
+      }
+      for (const m of state.movers) {
+        if (lookX >= m.curX - m.w * 0.55 && lookX <= m.curX + m.w * 0.55) { hasFloor = true; break; }
+      }
+      if (!hasFloor && h.onGround) out.jump = true;
+
+      // Wait briefly on canyon edge until moving platform approaches!
+      if (h.x > 72.2 && h.x < 74.0 && h.onGround) {
+        const m0 = state.movers[0];
+        if (m0.curX > 76.2) { out.right = false; out.jump = false; }
+        else { out.right = true; out.jump = h.x > 73.1; }
+      }
+      if (h.x > 74.5 && h.x < 78.6 && h.onGround && state.movers[1].curY > 4.2) {
+        out.right = false;
+      }
+
+      // Jump over pipes & stairs
+      for (const p of WORLD_1_1.pipes) {
+        if (p.x - h.x > 0.3 && p.x - h.x < 2.25 && h.y < p.yBase + p.h - 0.1) out.jump = true;
+      }
+      for (const st of WORLD_1_1.stairs) {
+        if (st.x - h.x > 0.25 && st.x - h.x < 1.35 && st.y + 0.5 > h.y + 0.25 && st.y - 0.5 < h.y + 1.2) {
+          out.jump = true;
+        }
+      }
+      // Jump to stomp or clear nearby Goomba
+      for (const e of state.enemies) {
+        if (e.alive && e.x - h.x > 0.4 && e.x - h.x < 2.6 && Math.abs(e.y - h.y) < 1.2) {
+          out.jump = true;
+        }
+      }
+      // Playfully headbutt `?` blocks right overhead!
+      for (const b of state.blocks) {
+        if (!b.used && !b.broken && b.kind !== 'brick' && Math.abs(b.x - h.x) < 0.75 && b.y > h.y + 1.4 && b.y < h.y + 4.0 && h.onGround) {
+          out.jump = true;
+        }
+      }
+      // Hold jump while rising over tall obstacles
+      if (!h.onGround && h.vy > 1.2) out.jump = true;
+      // Big heroic leap at the flagpole from top of final stairs!
+      if (h.x > 103.8 && h.x < 105.2 && h.y >= 4.8 && h.onGround) {
+        out.jump = true;
+        out.sprint = true;
+      }
+      return out;
+    }
+
+    function stepGame(dt) {
+      state.time += dt;
+      if (bannerTimer > 0) {
+        bannerTimer -= dt;
+        if (bannerTimer <= 0) document.getElementById('banner').classList.remove('show');
+      }
+
+      // 1. Update moving platforms first (and record delta for player carry)
+      for (const m of state.movers) {
+        m.prevX = m.curX;
+        m.prevY = m.curY;
+        const s = Math.sin(state.time * m.speed + m.phase);
+        m.curX = m.x + m.ampX * s;
+        m.curY = m.y + m.ampY * s;
+      }
+
+      // 2. Update block bounce animations
+      for (const b of state.blocks) {
+        if (b.bounce > 0) b.bounce = Math.max(0, b.bounce - dt * 5.2);
+      }
+
+      // 3. Update popup coins
+      for (let i = state.popupCoins.length - 1; i >= 0; i--) {
+        const pc = state.popupCoins[i];
+        pc.vy -= 26.0 * dt;
+        pc.y += pc.vy * dt;
+        pc.life -= dt;
+        if (pc.life <= 0) state.popupCoins.splice(i, 1);
+      }
+
+      const h = state.hero;
+      const solids = getSolidBoxes();
+
+      // Update checkpoints as Hero advances
+      if (h.x > 40.5 && h.checkpointX < 40.5) { h.checkpointX = 41.0; h.checkpointY = 0.0; }
+      if (h.x > 63.0 && h.checkpointX < 63.0) { h.checkpointX = 63.5; h.checkpointY = 1.5; }
+      if (h.x > 84.0 && h.checkpointX < 84.0) { h.checkpointX = 84.5; h.checkpointY = 0.0; }
+
+      // 4. Victory Finale Sequence!
+      if (state.won) {
+        state.winTimer += dt;
+        state.fireworkTimer -= dt;
+        if (state.fireworkTimer <= 0 && state.winTimer < 7.0) {
+          state.fireworkTimer = 0.65;
+          emitBurst(WORLD_1_1.castleX + (Math.random() - 0.5) * 9.0, 8.5 + Math.random() * 4.5, 3);
+        }
+        // Slide flag down the pole
+        state.flagY = Math.max(1.8, state.flagY - dt * 6.5);
+        if (state.winPhase === 0) {
+          h.x = WORLD_1_1.flagX - 0.35;
+          h.y = Math.max(0.0, h.y - dt * 6.5);
+          h.yaw = -0.35;
+          if (h.y <= 0.01 && state.flagY <= 1.85) state.winPhase = 1;
+        } else if (state.winPhase === 1) {
+          h.x += dt * 4.6;
+          h.runPhase += dt * 13.0;
+          h.yaw = -0.35;
+          if (h.x >= WORLD_1_1.castleX) {
+            state.winPhase = 2;
+            h.x = WORLD_1_1.castleX;
+          }
+        }
+        // Auto-restart after 7.5s if in Demo AI mode so showcase loops seamlessly!
+        if (demoAI && state.winTimer > 7.5) {
+          themeIdx = (themeIdx + 1) % 3;
+          syncThemePills();
+          resetLevel(true);
+          showBanner('NEW JOURNEY', ['Sunny Meadow', 'Sunset Hills', 'Starlight Night'][themeIdx], 2.2);
+          return;
+        }
+        state.camX += (Math.min(WORLD_1_1.castleX - 2.0, h.x + 2.5) - state.camX) * Math.min(1, dt * 4.0);
+        state.camY += (4.0 - state.camY) * Math.min(1, dt * 3.0);
+        return;
+      }
+
+      // Countdown world clock
+      state.clock = Math.max(0, state.clock - dt * 0.5);
+
+      // 5. Gather input (Manual or Demo AI)
+      const inp = demoAI ? computeDemoAI() : keys;
+      const moveDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      const maxSpd = inp.sprint ? 10.6 : 7.6;
+      const accel = h.onGround ? 38.0 : 24.0;
+      const friction = h.onGround ? 28.0 : 4.0;
+
+      if (moveDir !== 0) {
+        h.vx += moveDir * accel * dt;
+        if (Math.abs(h.vx) > maxSpd) h.vx = Math.sign(h.vx) * maxSpd;
+        h.facing = moveDir;
+      } else {
+        if (Math.abs(h.vx) < friction * dt) h.vx = 0;
+        else h.vx -= Math.sign(h.vx) * friction * dt;
+      }
+
+      // Smooth Nintendo Switch 3/4 turn interpolation!
+      const targetYaw = h.facing > 0 ? -0.36 : -Math.PI + 0.36;
+      let dyaw = targetYaw - h.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      h.yaw += dyaw * Math.min(1, dt * 14.0);
+
+      if (h.onGround) h.coyote = 0.11;
+      else h.coyote = Math.max(0, h.coyote - dt);
+
+      if (keys.jumpPressed || (demoAI && inp.jump && h.onGround)) {
+        h.jumpBuf = 0.12;
+        keys.jumpPressed = false;
+      } else {
+        h.jumpBuf = Math.max(0, h.jumpBuf - dt);
+      }
+
+      if (h.jumpBuf > 0 && h.coyote > 0) {
+        h.vy = inp.sprint ? 15.2 : 14.0;
+        h.onGround = false;
+        h.coyote = 0;
+        h.jumpBuf = 0;
+        h.squashX = 0.84;
+        h.squashY = 1.20;
+        audio.sfxJump(h.isSuper);
+        emitBurst(h.x, h.y + 0.1, 0);
+      }
+
+      // Variable jump height (short hop when releasing Jump early!)
+      const gravity = (!inp.jump && h.vy > 0) ? 46.0 : 28.5;
+      h.vy = Math.max(-24.0, h.vy - gravity * dt);
+
+      // Squash & stretch spring recovery
+      h.squashX += (1.0 - h.squashX) * Math.min(1, dt * 12.0);
+      h.squashY += (1.0 - h.squashY) * Math.min(1, dt * 12.0);
+      if (h.invuln > 0) h.invuln = Math.max(0, h.invuln - dt);
+
+      const hw = h.isSuper ? 0.38 : 0.33;
+      const hh = h.isSuper ? 1.88 : 1.54;
+
+      // Move X & resolve solid walls
+      h.x += h.vx * dt + h.carryDx;
+      h.carryDx = 0;
+      if (h.x < -5.5) { h.x = -5.5; h.vx = 0; }
+      for (const s of solids) {
+        if (h.y + hh > s.y0 + 0.08 && h.y < s.y1 - 0.08) {
+          if (h.x + hw > s.x0 && h.x - hw < s.x1) {
+            if (h.x < (s.x0 + s.x1) * 0.5) { h.x = s.x0 - hw; if (h.vx > 0) h.vx = 0; }
+            else { h.x = s.x1 + hw; if (h.vx < 0) h.vx = 0; }
+          }
+        }
+      }
+
+      // Move Y & resolve floors / ceilings
+      const wasGround = h.onGround;
+      h.onGround = false;
+      h.y += h.vy * dt;
+      for (const s of solids) {
+        if (h.x + hw > s.x0 + 0.05 && h.x - hw < s.x1 - 0.05) {
+          if (h.vy <= 0 && h.y <= s.y1 && h.y + hh > s.y1 && (h.y - h.vy * dt) >= s.y1 - 0.35) {
+            h.y = s.y1;
+            if (!wasGround && h.vy < -6.0) {
+              h.squashX = 1.18;
+              h.squashY = 0.84;
+              emitBurst(h.x, h.y + 0.08, 0);
+            }
+            h.vy = 0;
+            h.onGround = true;
+            if (s.mover) {
+              h.carryDx = s.mover.curX - s.mover.prevX;
+              h.y = s.mover.curY + 0.21;
+            }
+          } else if (h.vy > 0 && h.y + hh >= s.y0 && h.y < s.y0) {
+            h.y = s.y0 - hh;
+            h.vy = -1.5;
+            if (s.block) hitBlockFromBelow(s.block);
+          }
+        }
+      }
+
+      if (h.onGround && Math.abs(h.vx) > 0.3) {
+        h.runPhase += Math.abs(h.vx) * dt * 2.25;
+      }
+
+      // Pit rescue back to checkpoint!
+      if (h.y < -5.5) {
+        audio.sfxHurt();
+        h.isSuper = false;
+        h.x = h.checkpointX;
+        h.y = h.checkpointY + 1.0;
+        h.vx = 0; h.vy = 0;
+        h.invuln = 1.6;
+        updateHudCounters();
+      }
+
+      // 6. Collect Coins
+      for (const c of state.coinsList) {
+        if (!c.taken && Math.hypot(c.x - h.x, c.y - (h.y + hh * 0.5)) < 0.95) {
+          c.taken = true;
+          state.coins += 1;
+          state.score += 100;
+          audio.sfxCoin();
+          emitBurst(c.x, c.y, 1);
+          updateHudCounters();
+        }
+      }
+
+      // 7. Update & Collect Super Mushrooms
+      for (const m of state.mushrooms) {
+        if (!m.alive) continue;
+        if (m.emerge > 0) {
+          m.emerge -= dt;
+          m.y += dt * 1.4;
+        } else {
+          m.vy -= 26.0 * dt;
+          m.x += m.vx * dt;
+          for (const s of solids) {
+            if (m.y + 0.8 > s.y0 + 0.1 && m.y < s.y1 - 0.1 && m.x + 0.38 > s.x0 && m.x - 0.38 < s.x1) {
+              m.vx = -m.vx;
+              m.x += m.vx * dt * 2.0;
+            }
+          }
+          m.y += m.vy * dt;
+          for (const s of solids) {
+            if (m.x + 0.35 > s.x0 && m.x - 0.35 < s.x1 && m.vy <= 0 && m.y <= s.y1 && m.y + 0.8 > s.y1) {
+              m.y = s.y1; m.vy = 0;
+            }
+          }
+        }
+        if (Math.hypot(m.x - h.x, (m.y + 0.45) - (h.y + hh * 0.5)) < 1.05) {
+          m.alive = false;
+          h.isSuper = true;
+          h.squashX = 1.22; h.squashY = 1.22;
+          state.score += 1000;
+          audio.sfxPowerUp();
+          emitBurst(h.x, h.y + 1.0, 1);
+          showBanner('SUPER POWER-UP!', 'You can now smash terracotta brick blocks!', 2.0);
+          updateHudCounters();
+        }
+      }
+
+      // 8. Update Goombas (Waddle Patrol, Stomp Bounce & Side Hit)
+      for (const e of state.enemies) {
+        if (!e.alive) {
+          e.squish = Math.min(1.0, e.squish + dt * 9.0);
+          e.removeTimer += dt;
+          continue;
+        }
+        e.phase += dt * 8.5;
+        e.x += e.vx * dt;
+        if (e.x < e.minX) { e.x = e.minX; e.vx = Math.abs(e.vx); }
+        if (e.x > e.maxX) { e.x = e.maxX; e.vx = -Math.abs(e.vx); }
+
+        const dx = Math.abs(e.x - h.x);
+        const dy = h.y - e.y;
+        if (dx < 0.78 && dy < 0.92 && h.y + hh > e.y) {
+          if (h.vy < -0.5 && h.y > e.y + 0.35) {
+            // Classic Mario stomp!
+            e.alive = false;
+            h.vy = inp.jump ? 12.6 : 9.6;
+            h.squashX = 1.18; h.squashY = 0.85;
+            state.score += 200;
+            audio.sfxStomp();
+            emitBurst(e.x, e.y + 0.5, 1);
+            updateHudCounters();
+          } else if (h.invuln <= 0) {
+            audio.sfxHurt();
+            if (h.isSuper) {
+              h.isSuper = false;
+              h.invuln = 2.0;
+              h.vy = 8.0;
+              updateHudCounters();
+            } else {
+              h.x = h.checkpointX;
+              h.y = h.checkpointY + 1.2;
+              h.vx = 0; h.vy = 0;
+              h.invuln = 1.8;
+            }
+          }
+        }
+      }
+
+      // 9. Flagpole Victory Trigger!
+      if (h.x >= WORLD_1_1.flagX - 0.55) {
+        state.won = true;
+        const heightBonus = Math.min(5000, Math.round(500 + h.y * 550));
+        state.score += heightBonus;
+        audio.sfxVictory();
+        emitBurst(WORLD_1_1.flagX, h.y + 1.2, 3);
+        emitBurst(WORLD_1_1.castleX, 9.5, 3);
+        updateHudCounters();
+        showBanner('COURSE CLEAR!', `Flagpole Bonus +${heightBonus} pts · Welcome to PureScript Castle!`, 5.5);
+      }
+
+      // 10. Smooth Nintendo Switch 2.5D Look-Ahead Camera
+      const targetCamX = Math.max(3.5, Math.min(WORLD_1_1.castleX - 2.0, h.x + h.facing * 2.2));
+      const targetCamY = Math.max(2.8, Math.min(7.5, 2.8 + Math.max(0, h.y - 1.2) * 0.45));
+      state.camX += (targetCamX - state.camX) * Math.min(1, dt * 5.5);
+      state.camY += (targetCamY - state.camY) * Math.min(1, dt * 4.5);
+    }
+
+    // Build live per-frame actor instance arrays matching `SuperWorld.Actor`
+    function collectActorGroups() {
+      const h = state.hero;
+      const superSc = h.isSuper ? 1.24 : 1.02;
+      const blink = h.invuln > 0 && Math.floor(state.time * 16) % 2 === 0 ? [1.35, 1.35, 1.35] : [1.0, 1.0, 1.0];
+      const heroState = state.won && state.winPhase >= 2 ? 4.0 : (!h.onGround ? 2.0 : Math.min(1.0, Math.abs(h.vx) / 6.5));
+      const heroList = state.won && state.winPhase >= 2 ? [] : [{
+        pos: [h.x, h.y, 0.0],
+        scale: [superSc * h.squashX, superSc * h.squashY, superSc * h.squashX],
+        yaw: h.yaw,
+        animPhase: h.runPhase,
+        animMode: 1,
+        state: heroState,
+        tint: blink,
+        kind: 0,
+      }];
+
+      const goombas = [];
+      for (const e of state.enemies) {
+        if (!e.alive && e.removeTimer > 0.75) continue;
+        goombas.push({
+          pos: [e.x, e.y, 0.0],
+          scale: [1, 1, 1],
+          yaw: e.vx >= 0 ? -0.46 : -Math.PI + 0.46,
+          animPhase: e.phase,
+          animMode: 2,
+          state: e.squish,
+          tint: [1, 1, 1],
+          kind: 0,
+        });
+      }
+
+      const qblocks = [];
+      const usedBlocks = [];
+      const bricks = [];
+      for (const b of state.blocks) {
+        if (b.broken) continue;
+        const by = b.y + Math.sin(b.bounce * Math.PI) * 0.36;
+        const inst = {
+          pos: [b.x, by, 0.0],
+          scale: [1, 1, 1],
+          yaw: 0, animPhase: 0, animMode: 0, state: 0,
+          tint: [1, 1, 1],
+          kind: b.kind !== 'brick' && !b.used ? 1 : 0,
+        };
+        if (b.kind === 'brick') bricks.push(inst);
+        else if (b.used) usedBlocks.push(inst);
+        else qblocks.push(inst);
+      }
+
+      const coins = [];
+      for (const c of state.coinsList) {
+        if (c.taken) continue;
+        coins.push({
+          pos: [c.x, c.y, 0.0],
+          scale: [1, 1, 1],
+          yaw: 0, animPhase: state.time * 3.4 + c.id * 0.45,
+          animMode: 3, state: 0, tint: [1, 1, 1], kind: 2,
+        });
+      }
+      for (const pc of state.popupCoins) {
+        coins.push({
+          pos: [pc.x, pc.y, 0.0],
+          scale: [0.95, 0.95, 0.95],
+          yaw: 0, animPhase: state.time * 14.0,
+          animMode: 3, state: 0, tint: [1.15, 1.15, 1.0], kind: 2,
+        });
+      }
+
+      const mushrooms = [];
+      for (const m of state.mushrooms) {
+        if (!m.alive) continue;
+        mushrooms.push({
+          pos: [m.x, m.y, 0.0],
+          scale: [0.96, 0.96, 0.96],
+          yaw: 0, animPhase: 0, animMode: 0, state: 0, tint: [1, 1, 1], kind: 0,
+        });
+      }
+
+      const platforms = state.movers.map((m) => ({
+        pos: [m.curX, m.curY, 0.0],
+        scale: [m.w, 1, 1],
+        yaw: 0, animPhase: 0, animMode: 0, state: 0, tint: [1, 1, 1], kind: 0,
+      }));
+
+      const flags = [{
+        pos: [WORLD_1_1.flagX, state.flagY, 0.0],
+        scale: [1, 1, 1],
+        yaw: 0, animPhase: 0, animMode: 4, state: 0, tint: [1, 1, 1], kind: 0,
+      }];
+
+      return { hero: heroList, goomba: goombas, qblock: qblocks, usedBlock: usedBlocks, brick: bricks, coin: coins, mushroom: mushrooms, platform: platforms, flag: flags };
+    }
+
+    // =========================================================================
+    // 4. WEBGPU 2-PASS SHADOWED RENDERER + ZERO-COPY @COMPUTE SPARKLES
+    // =========================================================================
+    const NUM_SPARKLES = 192;
+    const SHADOW_SIZE = 1024;
+    let renderMode = 'gpu';
+    let gpuCtx = null;
+    let meshes = null;
+    let sparkleMesh = null;
+    let cpuSparkles = [];
+
+    function makeInitialSparkles() {
+      const list = [];
+      for (let i = 0; i < NUM_SPARKLES; i++) {
+        list.push({
+          pos: cpu.vec3(2.0 + (i % 24) * 1.1)(0.8 + (i % 7) * 0.9)((i % 5 - 2) * 0.8),
+          vel: cpu.vec3(0.0)(0.35)(0.0),
+          life: 0.4 + (i % 19) * 0.22,
+          maxLife: 4.5,
+          scale: 0.09,
+          phase: i * 0.4,
+          kind: cpu.DustPuff.create(0.0),
+          seed: (i * 2654435761) | 0,
+        });
+      }
+      return list;
+    }
+
+    function currentThemeObj() {
+      if (themeIdx === 0) return cpu.SunnyMeadow.create(1.0);
+      if (themeIdx === 1) return cpu.SunsetHills.create(1.0);
+      return cpu.StarlightNight.create(1.0);
+    }
+
+    function buildFrameCamera(aspect) {
+      const eye = [state.camX, state.camY + 1.45, 14.8];
+      const target = [state.camX, state.camY - 0.15, 0.0];
+      const view = mat4LookAt(eye, target, [0, 1, 0]);
+      const proj = mat4Perspective((44 * Math.PI) / 180, aspect, 0.2, 220.0);
+      const viewProj = mat4Mul(proj, view);
+      const invViewProj = mat4Invert(viewProj);
+
+      const sun = SUN_DIRS[themeIdx];
+      const focus = [state.camX, 2.5, 0.0];
+      const lightEye = [focus[0] + sun[0] * 30, focus[1] + sun[1] * 30, focus[2] + sun[2] * 30];
+      const lightViewProj = mat4Mul(mat4Ortho(-22, 22, -16, 16, 1.0, 65.0), mat4LookAt(lightEye, focus, [0, 1, 0]));
+      return { eye, viewProj, invViewProj, lightViewProj };
+    }
+
+    async function initWebGPU(wgslSources, atlasBitmap) {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const canvas = document.getElementById('canvas-gpu');
+      const context = canvas.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      const mkMod = (code, label) => device.createShaderModule({ label, code });
+      const skyMod = mkMod(wgslSources['sw-sky.wgsl'], 'sw-sky');
+      const shWorldMod = mkMod(wgslSources['sw-shadow-world.wgsl'], 'sw-sh-world');
+      const shActorMod = mkMod(wgslSources['sw-shadow-actor.wgsl'], 'sw-sh-actor');
+      const worldMod = mkMod(wgslSources['sw-world.wgsl'], 'sw-world');
+      const actorMod = mkMod(wgslSources['sw-actor.wgsl'], 'sw-actor');
+      const spCompMod = mkMod(wgslSources['sw-sparkles-compute.wgsl'], 'sw-sp-comp');
+      const spRendMod = mkMod(wgslSources['sw-sparkles.wgsl'], 'sw-sp-rend');
+
+      const vbufLayout = {
+        arrayStride: worldLayout.VERTEX_LAYOUT.arrayStride,
+        attributes: worldLayout.VERTEX_LAYOUT.attributes.map((a) => ({
+          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
+        })),
+      };
+      const spVbufLayout = {
+        arrayStride: spRenderLayout.VERTEX_LAYOUT.arrayStride,
+        attributes: spRenderLayout.VERTEX_LAYOUT.attributes.map((a) => ({
+          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
+        })),
+      };
+
+      const skyPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: skyMod, entryPoint: 'vs_main' },
+        fragment: { module: skyMod, entryPoint: 'fs_main', targets: [{ format }] },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
+      });
+      const mkMeshPipe = (module, targetFmt, vLayout = vbufLayout) => device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs_main', buffers: [vLayout] },
+        fragment: { module, entryPoint: 'fs_main', targets: [{ format: targetFmt }] },
+        primitive: { topology: 'triangle-list', cullMode: 'none', frontFace: 'ccw' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
+      });
+      const shWorldPipe = mkMeshPipe(shWorldMod, 'rgba8unorm');
+      const shActorPipe = mkMeshPipe(shActorMod, 'rgba8unorm');
+      const worldPipe = mkMeshPipe(worldMod, format);
+      const actorPipe = mkMeshPipe(actorMod, format);
+      const spRendPipe = mkMeshPipe(spRendMod, format, spVbufLayout);
+      const spCompPipe = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: spCompMod, entryPoint: 'main' },
+      });
+
+      // Upload PBR World Atlas (`tex_0`)
+      const atlasTex = device.createTexture({
+        size: [atlasBitmap.width, atlasBitmap.height, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      device.queue.copyExternalImageToTexture({ source: atlasBitmap }, { texture: atlasTex }, [atlasBitmap.width, atlasBitmap.height]);
+
+      // Create 1024x1024 real-time shadow map target (`tex_1`) + depth buffer
+      const shadowTex = device.createTexture({
+        size: [SHADOW_SIZE, SHADOW_SIZE, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      const shadowDepth = device.createTexture({
+        size: [SHADOW_SIZE, SHADOW_SIZE, 1],
+        format: 'depth24plus',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      const sampler = device.createSampler({
+        addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+        magFilter: 'linear', minFilter: 'linear',
+      });
+
+      const paramsBuf = device.createBuffer({
+        size: worldLayout.LAYOUT.WorldParams.size,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const spParamsBuf = device.createBuffer({
+        size: spComputeLayout.LAYOUT.SparkleParams.size,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
+      // Upload all 10 baked meshes + 3D Sparkle mesh
+      const uploadMesh = (mesh, layout) => {
+        const stride = layout.VERTEX_LAYOUT.arrayStride;
+        const vbArr = new ArrayBuffer(mesh.verts.length * stride);
+        const dv = new DataView(vbArr);
+        for (let i = 0; i < mesh.verts.length; i++) layout.packVertexInput(mesh.verts[i], dv, i * stride);
+        const vb = device.createBuffer({ size: vbArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(vb, 0, vbArr);
+        const ib = device.createBuffer({ size: mesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(ib, 0, mesh.indices);
+        return { vb, ib, indexCount: mesh.indices.length };
+      };
+      const gpuMeshes = {};
+      for (const [name, m] of Object.entries(meshes)) {
+        gpuMeshes[name] = uploadMesh(m, worldLayout);
+      }
+      const gpuSparkleMesh = uploadMesh(sparkleMesh, spRenderLayout);
+
+      // Per-actor-type dynamic instance storage buffers (max 64 per category!)
+      const MAX_PER_GROUP = 64;
+      const actorStride = actorLayout.LAYOUT.Actor.stride;
+      const actorGroups = {};
+      for (const name of ['hero', 'goomba', 'qblock', 'usedBlock', 'brick', 'coin', 'mushroom', 'platform', 'flag']) {
+        const instBuf = device.createBuffer({
+          size: MAX_PER_GROUP * actorStride,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        const shBg = device.createBindGroup({
+          layout: shActorPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramsBuf } },
+            { binding: 1, resource: { buffer: instBuf } },
+          ],
+        });
+        const mainBg = device.createBindGroup({
+          layout: actorPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramsBuf } },
+            { binding: 1, resource: { buffer: instBuf } },
+            { binding: 2, resource: atlasTex.createView() },
+            { binding: 3, resource: shadowTex.createView() },
+            { binding: 4, resource: sampler },
+          ],
+        });
+        actorGroups[name] = { instBuf, shBg, mainBg, staging: new ArrayBuffer(MAX_PER_GROUP * actorStride) };
+      }
+
+      // Zero-copy @compute -> @vertex Sparkle storage buffer!
+      const spStride = spComputeLayout.LAYOUT.Sparkle.stride;
+      const spInitBuf = new ArrayBuffer(NUM_SPARKLES * spStride);
+      const spInitDv = new DataView(spInitBuf);
+      const initSparkles = makeInitialSparkles();
+      for (let i = 0; i < NUM_SPARKLES; i++) spComputeLayout.packSparkle(initSparkles[i], spInitDv, i * spStride);
+      const sparkleBuf = device.createBuffer({
+        size: spInitBuf.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      device.queue.writeBuffer(sparkleBuf, 0, spInitBuf);
+
+      const skyBg = device.createBindGroup({
+        layout: skyPipe.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuf } }],
+      });
+      const shWorldBg = device.createBindGroup({
+        layout: shWorldPipe.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuf } }],
+      });
+      const worldBg = device.createBindGroup({
+        layout: worldPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: atlasTex.createView() },
+          { binding: 2, resource: shadowTex.createView() },
+          { binding: 3, resource: sampler },
+        ],
+      });
+      const spCompBg = device.createBindGroup({
+        layout: spCompPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: spParamsBuf } },
+          { binding: 1, resource: { buffer: sparkleBuf } },
+        ],
+      });
+      const spRendBg = device.createBindGroup({
+        layout: spRendPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: { buffer: sparkleBuf } },
+        ],
+      });
+
+      return {
+        device, context, canvas, format,
+        skyPipe, shWorldPipe, shActorPipe, worldPipe, actorPipe, spCompPipe, spRendPipe,
+        skyBg, shWorldBg, worldBg, spCompBg, spRendBg,
+        paramsBuf, spParamsBuf, sparkleBuf,
+        shadowTex, shadowDepth, gpuMeshes, gpuSparkleMesh, actorGroups,
+        mainDepth: null, mainDepthW: 0, mainDepthH: 0,
+        paramsStaging: new ArrayBuffer(worldLayout.LAYOUT.WorldParams.size),
+        spParamsStaging: new ArrayBuffer(spComputeLayout.LAYOUT.SparkleParams.size),
+      };
+    }
+
+    function renderWebGPUFrame(dt) {
+      const g = gpuCtx;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (g.canvas.width !== w || g.canvas.height !== h) {
+        g.canvas.width = w; g.canvas.height = h;
+      }
+      if (!g.mainDepth || g.mainDepthW !== w || g.mainDepthH !== h) {
+        if (g.mainDepth) g.mainDepth.destroy();
+        g.mainDepth = g.device.createTexture({
+          size: [w, h, 1], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        g.mainDepthW = w; g.mainDepthH = h;
+      }
+
+      const cam = buildFrameCamera(w / h);
+      worldLayout.packWorldParams({
+        viewProj: cam.viewProj,
+        invViewProj: cam.invViewProj,
+        lightViewProj: cam.lightViewProj,
+        cameraPos: cam.eye,
+        theme: currentThemeObj(),
+        time: state.time,
+      }, new DataView(g.paramsStaging), 0);
+      g.device.queue.writeBuffer(g.paramsBuf, 0, g.paramsStaging);
+
+      // Update @compute Sparkle uniforms (dispatch pending burst if any!)
+      const burst = pendingBursts.shift();
+      spComputeLayout.packSparkleParams({
+        dt: Math.min(dt, 0.05),
+        time: state.time,
+        burstX: burst ? burst.x : 0.0,
+        burstY: burst ? burst.y : 0.0,
+        burstKind: burst ? burst.kind : 0,
+        burstSeed: burst ? burst.seed : 0,
+        burstActive: burst ? 1 : 0,
+        cameraX: state.camX,
+      }, new DataView(g.spParamsStaging), 0);
+      g.device.queue.writeBuffer(g.spParamsBuf, 0, g.spParamsStaging);
+
+      // Pack all dynamic actors per category
+      const groups = collectActorGroups();
+      const actorStride = actorLayout.LAYOUT.Actor.stride;
+      const drawList = [];
+      for (const [name, list] of Object.entries(groups)) {
+        const cnt = Math.min(list.length, 64);
+        if (cnt > 0) {
+          const grp = g.actorGroups[name];
+          const dv = new DataView(grp.staging);
+          for (let i = 0; i < cnt; i++) actorLayout.packActor(list[i], dv, i * actorStride);
+          g.device.queue.writeBuffer(grp.instBuf, 0, grp.staging, 0, cnt * actorStride);
+          drawList.push({ name, cnt, grp, mesh: g.gpuMeshes[name] });
+        }
+      }
+
+      const enc = g.device.createCommandEncoder();
+      // PASS 0: GPU @compute 192 PCG32 Sparkles
+      {
+        const cp = enc.beginComputePass();
+        cp.setPipeline(g.spCompPipe);
+        cp.setBindGroup(0, g.spCompBg);
+        cp.dispatchWorkgroups(Math.ceil(NUM_SPARKLES / 64));
+        cp.end();
+      }
+      // PASS 1: 1024x1024 Real-Time Shadow Map
+      {
+        const sp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: g.shadowTex.createView(),
+            clearValue: { r: 1, g: 1, b: 0, a: 1 },
+            loadOp: 'clear', storeOp: 'store',
+          }],
+          depthStencilAttachment: {
+            view: g.shadowDepth.createView(),
+            depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store',
+          },
+        });
+        sp.setPipeline(g.shWorldPipe);
+        sp.setBindGroup(0, g.shWorldBg);
+        sp.setVertexBuffer(0, g.gpuMeshes.world.vb);
+        sp.setIndexBuffer(g.gpuMeshes.world.ib, 'uint32');
+        sp.drawIndexed(g.gpuMeshes.world.indexCount);
+
+        sp.setPipeline(g.shActorPipe);
+        for (const d of drawList) {
+          sp.setBindGroup(0, d.grp.shBg);
+          sp.setVertexBuffer(0, d.mesh.vb);
+          sp.setIndexBuffer(d.mesh.ib, 'uint32');
+          sp.drawIndexed(d.mesh.indexCount, d.cnt);
+        }
+        sp.end();
+      }
+      // PASS 2: Main 3D Switch Diorama Frame (Sky + World PCF + Actors PCF + Zero-Copy Sparkles)
+      {
+        const mp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: g.context.getCurrentTexture().createView(),
+            clearValue: { r: 0.15, g: 0.45, b: 0.9, a: 1 },
+            loadOp: 'clear', storeOp: 'store',
+          }],
+          depthStencilAttachment: {
+            view: g.mainDepth.createView(),
+            depthClearValue: 1.0, depthLoadOp: 'clear', depthStoreOp: 'store',
+          },
+        });
+        mp.setPipeline(g.skyPipe);
+        mp.setBindGroup(0, g.skyBg);
+        mp.draw(3);
+
+        mp.setPipeline(g.worldPipe);
+        mp.setBindGroup(0, g.worldBg);
+        mp.setVertexBuffer(0, g.gpuMeshes.world.vb);
+        mp.setIndexBuffer(g.gpuMeshes.world.ib, 'uint32');
+        mp.drawIndexed(g.gpuMeshes.world.indexCount);
+
+        mp.setPipeline(g.actorPipe);
+        for (const d of drawList) {
+          mp.setBindGroup(0, d.grp.mainBg);
+          mp.setVertexBuffer(0, d.mesh.vb);
+          mp.setIndexBuffer(d.mesh.ib, 'uint32');
+          mp.drawIndexed(d.mesh.indexCount, d.cnt);
+        }
+
+        mp.setPipeline(g.spRendPipe);
+        mp.setBindGroup(0, g.spRendBg);
+        mp.setVertexBuffer(0, g.gpuSparkleMesh.vb);
+        mp.setIndexBuffer(g.gpuSparkleMesh.ib, 'uint32');
+        mp.drawIndexed(g.gpuSparkleMesh.indexCount, NUM_SPARKLES);
+        mp.end();
+      }
+      g.device.queue.submit([enc.finish()]);
+    }
+
+    // =========================================================================
+    // 5. PURESCRIPT CPU FALLBACK RENDERER (Runs compiled PureScript JS directly!)
+    // =========================================================================
+    const cpuCanvas = document.getElementById('canvas-cpu');
+    const ctx2d = cpuCanvas.getContext('2d');
+    const skyOff = document.createElement('canvas');
+    skyOff.width = 160; skyOff.height = 90;
+    const skyOffCtx = skyOff.getContext('2d');
+
+    function renderCPUFrame(dt) {
+      const w = window.innerWidth, h = window.innerHeight;
+      if (cpuCanvas.width !== w || cpuCanvas.height !== h) {
+        cpuCanvas.width = w; cpuCanvas.height = h;
+      }
+      const cam = buildFrameCamera(w / h);
+      const psParams = {
+        viewProj: cpu.mat4(...cam.viewProj),
+        invViewProj: cpu.mat4(...cam.invViewProj),
+        lightViewProj: cpu.mat4(...cam.lightViewProj),
+        cameraPos: cpu.vec3(cam.eye[0])(cam.eye[1])(cam.eye[2]),
+        theme: currentThemeObj(),
+        time: state.time,
+      };
+      // Execute the REAL PureScript `shadeWorldSky` on CPU!
+      const img = skyOffCtx.createImageData(skyOff.width, skyOff.height);
+      const data = img.data;
+      for (let py = 0; py < skyOff.height; py++) {
+        const v = (py + 0.5) / skyOff.height;
+        for (let px = 0; px < skyOff.width; px++) {
+          const u = (px + 0.5) / skyOff.width;
+          const c = cpu.shadeWorldSky(psParams)(cpu.vec2(u)(v));
+          const k = (py * skyOff.width + px) * 4;
+          data[k] = Math.round(Math.min(1, Math.max(0, c.value0)) * 255);
+          data[k + 1] = Math.round(Math.min(1, Math.max(0, c.value1)) * 255);
+          data[k + 2] = Math.round(Math.min(1, Math.max(0, c.value2)) * 255);
+          data[k + 3] = 255;
+        }
+      }
+      skyOffCtx.putImageData(img, 0, 0);
+      ctx2d.imageSmoothingEnabled = true;
+      ctx2d.drawImage(skyOff, 0, 0, w, h);
+
+      // Step PureScript `stepSparkle` on CPU!
+      const burst = pendingBursts.shift();
+      const spParams = {
+        dt: Math.min(dt, 0.05),
+        time: state.time,
+        burstX: burst ? burst.x : 0.0,
+        burstY: burst ? burst.y : 0.0,
+        burstKind: burst ? burst.kind : 0,
+        burstSeed: burst ? burst.seed : 0,
+        burstActive: burst ? 1 : 0,
+        cameraX: state.camX,
+      };
+      for (let i = 0; i < cpuSparkles.length; i++) {
+        cpuSparkles[i] = cpu.stepSparkle(spParams)(cpuSparkles[i]);
+      }
+
+      const projPt = (wx, wy, wz = 0) => {
+        const m = cam.viewProj;
+        const cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+        const cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+        const cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+        if (cw <= 0.01) return null;
+        return [(cx / cw * 0.5 + 0.5) * w, (0.5 - cy / cw * 0.5) * h, cw];
+      };
+      const drawRectWorld = (x0, y0, x1, y1, fill, stroke = null) => {
+        const a = projPt(x0, y1), b = projPt(x1, y0);
+        if (!a || !b) return;
+        ctx2d.fillStyle = fill;
+        ctx2d.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+        if (stroke) { ctx2d.strokeStyle = stroke; ctx2d.lineWidth = 2; ctx2d.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+      };
+
+      // Grounds, Pipes, Stairs, Blocks, Movers, Flagpole, Castle
+      for (const g of WORLD_1_1.grounds) {
+        drawRectWorld(g.x0, -8, g.x1, g.y - 0.3, '#a16207');
+        drawRectWorld(g.x0, g.y - 0.3, g.x1, g.y, '#22c55e');
+      }
+      for (const p of WORLD_1_1.pipes) {
+        drawRectWorld(p.x - p.r, p.yBase, p.x + p.r, p.yBase + p.h, '#16a34a', '#4ade80');
+        drawRectWorld(p.x - p.r * 1.15, p.yBase + p.h - 0.6, p.x + p.r * 1.15, p.yBase + p.h, '#22c55e', '#86efac');
+      }
+      for (const st of WORLD_1_1.stairs) drawRectWorld(st.x - 0.5, st.y - 0.5, st.x + 0.5, st.y + 0.5, '#cbd5e1', '#64748b');
+      for (const b of state.blocks) {
+        if (b.broken) continue;
+        const by = b.y + Math.sin(b.bounce * Math.PI) * 0.36;
+        const col = b.kind === 'brick' ? '#c2410c' : (b.used ? '#92400e' : '#facc15');
+        drawRectWorld(b.x - 0.5, by - 0.5, b.x + 0.5, by + 0.5, col, '#78350f');
+      }
+      for (const m of state.movers) drawRectWorld(m.curX - m.w * 0.5, m.curY - 0.2, m.curX + m.w * 0.5, m.curY + 0.2, '#d97706', '#fde047');
+      drawRectWorld(WORLD_1_1.flagX - 0.1, 0, WORLD_1_1.flagX + 0.1, WORLD_1_1.flagTopY, '#e2e8f0');
+      drawRectWorld(WORLD_1_1.castleX - 4, 0, WORLD_1_1.castleX + 4, 5.2, '#94a3b8', '#475569');
+
+      // Coins, Mushrooms, Goombas, Hero & CPU Sparkles
+      for (const c of state.coinsList) {
+        if (c.taken) continue;
+        const pt = projPt(c.x, c.y);
+        if (pt) { ctx2d.fillStyle = '#facc15'; ctx2d.beginPath(); ctx2d.arc(pt[0], pt[1], 10, 0, Math.PI * 2); ctx2d.fill(); }
+      }
+      for (const m of state.mushrooms) {
+        if (!m.alive) continue;
+        drawRectWorld(m.x - 0.4, m.y, m.x + 0.4, m.y + 0.8, '#ef4444', '#fff');
+      }
+      for (const e of state.enemies) {
+        if (!e.alive && e.removeTimer > 0.75) continue;
+        drawRectWorld(e.x - 0.45, e.y, e.x + 0.45, e.y + (e.alive ? 0.9 : 0.28), '#92400e', '#451a03');
+      }
+      const hero = state.hero;
+      const hh = hero.isSuper ? 1.85 : 1.5;
+      drawRectWorld(hero.x - 0.36, hero.y, hero.x + 0.36, hero.y + hh * 0.65, '#2563eb');
+      drawRectWorld(hero.x - 0.34, hero.y + hh * 0.65, hero.x + 0.34, hero.y + hh, '#ef4444');
+
+      for (const sp of cpuSparkles) {
+        if (sp.life <= 0) continue;
+        const pt = projPt(sp.pos.value0, sp.pos.value1, sp.pos.value2);
+        if (pt) {
+          ctx2d.fillStyle = '#fde047';
+          ctx2d.beginPath(); ctx2d.arc(pt[0], pt[1], Math.max(2, sp.scale * 22), 0, Math.PI * 2); ctx2d.fill();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 6. LIVE `Verify CPU ≡ GPU` PARITY CHECK (PCG32 @compute stepSparkle!)
+    // =========================================================================
+    async function verifyParity() {
+      const toast = document.getElementById('parity-toast');
+      toast.classList.remove('err');
+      if (!gpuCtx) {
+        toast.innerHTML = '<strong>WebGPU unavailable:</strong> running PureScript CPU fallback.';
+        toast.classList.add('show', 'err');
+        return;
+      }
+      const g = gpuCtx;
+      const spStride = spComputeLayout.LAYOUT.Sparkle.stride;
+      const testInit = makeInitialSparkles();
+      const testParams = {
+        dt: 0.016, time: 2.5, burstX: 9.0, burstY: 4.0,
+        burstKind: 1, burstSeed: 42, burstActive: 1, cameraX: 9.0,
+      };
+      // CPU run
+      const cpuOut = testInit.map((s) => cpu.stepSparkle(testParams)(s));
+
+      // GPU run on isolated scratch buffers so live particles are untouched!
+      const inBytes = new ArrayBuffer(NUM_SPARKLES * spStride);
+      const inDv = new DataView(inBytes);
+      for (let i = 0; i < NUM_SPARKLES; i++) spComputeLayout.packSparkle(testInit[i], inDv, i * spStride);
+      const pBytes = new ArrayBuffer(spComputeLayout.LAYOUT.SparkleParams.size);
+      spComputeLayout.packSparkleParams(testParams, new DataView(pBytes), 0);
+
+      const dev = g.device;
+      const bufItems = dev.createBuffer({ size: inBytes.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      const bufParams = dev.createBuffer({ size: pBytes.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const bufRead = dev.createBuffer({ size: inBytes.byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(bufItems, 0, inBytes);
+      dev.queue.writeBuffer(bufParams, 0, pBytes);
+
+      const bg = dev.createBindGroup({
+        layout: g.spCompPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: bufParams } },
+          { binding: 1, resource: { buffer: bufItems } },
+        ],
+      });
+      const enc = dev.createCommandEncoder();
+      const cp = enc.beginComputePass();
+      cp.setPipeline(g.spCompPipe);
+      cp.setBindGroup(0, bg);
+      cp.dispatchWorkgroups(Math.ceil(NUM_SPARKLES / 64));
+      cp.end();
+      enc.copyBufferToBuffer(bufItems, 0, bufRead, 0, inBytes.byteLength);
+      dev.queue.submit([enc.finish()]);
+      await bufRead.mapAsync(GPUMapMode.READ);
+      const gpuDv = new DataView(bufRead.getMappedRange().slice(0));
+      bufRead.unmap();
+      bufItems.destroy(); bufParams.destroy(); bufRead.destroy();
+
+      let maxErr = 0;
+      for (let i = 0; i < NUM_SPARKLES; i++) {
+        const gItem = spComputeLayout.unpackSparkle(gpuDv, i * spStride);
+        const cItem = cpuOut[i];
+        const diffs = [
+          Math.abs(gItem.pos.value0 - cItem.pos.value0),
+          Math.abs(gItem.pos.value1 - cItem.pos.value1),
+          Math.abs(gItem.pos.value2 - cItem.pos.value2),
+          Math.abs(gItem.vel.value0 - cItem.vel.value0),
+          Math.abs(gItem.vel.value1 - cItem.vel.value1),
+          Math.abs(gItem.vel.value2 - cItem.vel.value2),
+          Math.abs(gItem.life - cItem.life),
+        ];
+        for (const d of diffs) if (d > maxErr) maxErr = d;
+      }
+      const ok = maxErr < 1e-4;
+      toast.classList.toggle('err', !ok);
+      toast.innerHTML = ok
+        ? `<strong>CPU ≡ GPU Parity Verified!</strong><br/>192 PCG32 <code>stepSparkle</code> particles matched across PureScript JS &amp; WebGPU WGSL.<br/>Max delta: <code>${maxErr.toExponential(2)}</code>`
+        : `<strong>Parity mismatch:</strong> max delta <code>${maxErr}</code>`;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4500);
+    }
+
+    // =========================================================================
+    // 7. INPUT WIRING, CODE INSPECTOR & MAIN LOOP
+    // =========================================================================
+    function takeManualControl() {
+      audio.ensure();
+      if (demoAI) {
+        demoAI = false;
+        syncAiBtn();
+        showBanner('MANUAL CONTROL', 'You are in control! Reach the Flagpole and Kingdom Castle!', 1.8);
+      }
+    }
+    function syncAiBtn() {
+      const b = document.getElementById('btn-ai');
+      b.textContent = demoAI ? 'Demo AI: ON' : 'Demo AI: OFF';
+      b.classList.toggle('active-gold', demoAI);
+    }
+    function syncThemePills() {
+      document.querySelectorAll('[data-theme]').forEach((el) => {
+        el.classList.toggle('active', Number(el.dataset.theme) === themeIdx);
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { takeManualControl(); keys.left = true; }
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') { takeManualControl(); keys.right = true; }
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') {
+        takeManualControl();
+        if (!keys.jump) keys.jumpPressed = true;
+        keys.jump = true;
+      }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = true;
+      if (e.code === 'KeyR') { audio.ensure(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4); }
+      if (e.code === 'KeyM') {
+        audio.setEnabled(!audio.enabled);
+        const btn = document.getElementById('btn-audio');
+        btn.textContent = audio.enabled ? 'Sound: ON' : 'Sound: OFF';
+        btn.classList.toggle('active-green', audio.enabled);
+      }
+      if (e.code === 'Digit1') { themeIdx = 0; syncThemePills(); }
+      if (e.code === 'Digit2') { themeIdx = 1; syncThemePills(); }
+      if (e.code === 'Digit3') { themeIdx = 2; syncThemePills(); }
+      if (e.code === 'KeyP') { demoAI = !demoAI; syncAiBtn(); }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') keys.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') keys.jump = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
+    });
+    window.addEventListener('pointerdown', () => audio.ensure(), { once: true });
+
+    // Mobile Touch Controls
+    const bindTouch = (id, key, isJump = false) => {
+      const el = document.getElementById(id);
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); takeManualControl();
+        if (isJump && !keys.jump) keys.jumpPressed = true;
+        keys[key] = true;
+      });
+      const up = () => { keys[key] = false; };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    };
+    bindTouch('t-left', 'left');
+    bindTouch('t-right', 'right');
+    bindTouch('t-jump', 'jump', true);
+
+    document.querySelectorAll('[data-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.ensure();
+        themeIdx = Number(btn.dataset.theme);
+        syncThemePills();
+      });
+    });
+    document.getElementById('btn-ai').addEventListener('click', () => {
+      audio.ensure(); demoAI = !demoAI; syncAiBtn();
+    });
+    document.getElementById('btn-restart').addEventListener('click', () => {
+      audio.ensure(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4);
+    });
+    document.getElementById('btn-audio').addEventListener('click', (e) => {
+      audio.setEnabled(!audio.enabled);
+      e.target.textContent = audio.enabled ? 'Sound: ON' : 'Sound: OFF';
+      e.target.classList.toggle('active-green', audio.enabled);
+    });
+    document.getElementById('btn-verify').addEventListener('click', verifyParity);
+
+    function setRenderMode(mode) {
+      if (mode === 'gpu' && !gpuCtx) return;
+      renderMode = mode;
+      document.getElementById('canvas-gpu').style.display = mode === 'gpu' ? 'block' : 'none';
+      document.getElementById('canvas-cpu').style.display = mode === 'cpu' ? 'block' : 'none';
+      document.getElementById('btn-gpu').classList.toggle('active-gpu', mode === 'gpu');
+      document.getElementById('btn-cpu').classList.toggle('active-cpu', mode === 'cpu');
+    }
+    document.getElementById('btn-gpu').addEventListener('click', () => setRenderMode('gpu'));
+    document.getElementById('btn-cpu').addEventListener('click', () => setRenderMode('cpu'));
+
+    const drawer = document.getElementById('drawer');
+    document.getElementById('btn-code').addEventListener('click', () => drawer.classList.toggle('open'));
+    document.getElementById('btn-close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
+
+    // Bootstrap all assets & 7 shaders in parallel
+    async function boot() {
+      const files = [
+        'SuperWorld.purs',
+        'sw-world.wgsl',
+        'sw-actor.wgsl',
+        'sw-shadow-world.wgsl',
+        'sw-shadow-actor.wgsl',
+        'sw-sky.wgsl',
+        'sw-sparkles-compute.wgsl',
+        'sw-sparkles.wgsl',
+      ];
+      const [packBuf, atlasBlob, ...texts] = await Promise.all([
+        fetch('./dist/world-pack.bin').then((r) => r.arrayBuffer()),
+        fetch('./dist/world-atlas.jpg').then((r) => r.blob()),
+        ...files.map((f) => fetch(`./dist/${f}`).then((r) => r.text())),
+      ]);
+      const sourceMap = {};
+      files.forEach((f, idx) => { sourceMap[f] = texts[idx]; });
+
+      // Populate PS <-> WGSL Inspector Drawer tabs
+      const tabsEl = document.getElementById('drawer-tabs');
+      const bodyEl = document.getElementById('drawer-body');
+      files.forEach((f, idx) => {
+        const t = document.createElement('button');
+        t.className = 'drawer-tab' + (idx === 0 ? ' active' : '');
+        t.textContent = f;
+        t.addEventListener('click', () => {
+          tabsEl.querySelectorAll('.drawer-tab').forEach((x) => x.classList.remove('active'));
+          t.classList.add('active');
+          bodyEl.textContent = sourceMap[f];
+        });
+        tabsEl.appendChild(t);
+      });
+      bodyEl.textContent = sourceMap[files[0]];
+
+      meshes = decodeWorldPack(packBuf);
+      sparkleMesh = buildSparkleMesh();
+      cpuSparkles = makeInitialSparkles();
+      const atlasBitmap = await createImageBitmap(atlasBlob);
+
+      resetLevel();
+      try {
+        gpuCtx = await initWebGPU(sourceMap, atlasBitmap);
+      } catch (err) {
+        console.warn('WebGPU init failed, using CPU fallback:', err);
+        gpuCtx = null;
+      }
+      setRenderMode(gpuCtx ? 'gpu' : 'cpu');
+      if (!gpuCtx) {
+        document.getElementById('btn-gpu').style.opacity = '0.45';
+        showBanner('CPU FALLBACK MODE', 'WebGPU unavailable. Running PureScript JS shaders directly!', 3.0);
+      }
+
+      let last = performance.now();
+      let accum = 0;
+      let fpsFrames = 0;
+      let fpsTimer = last;
+      const FIXED_DT = 1 / 120;
+
+      function frame(now) {
+        const rawDt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        accum += rawDt;
+        while (accum >= FIXED_DT) {
+          stepGame(FIXED_DT);
+          accum -= FIXED_DT;
+        }
+        if (renderMode === 'gpu' && gpuCtx) renderWebGPUFrame(rawDt);
+        else renderCPUFrame(rawDt);
+
+        fpsFrames++;
+        if (now - fpsTimer >= 500) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
+          document.getElementById('hud-fps').textContent = `${fps} fps · ${renderMode.toUpperCase()}`;
+          fpsFrames = 0;
+          fpsTimer = now;
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+    boot();
+  </script>
+</body>
+</html>

@@ -503,6 +503,32 @@
           <div class="tile-sig">stepSpirit :: SpiritParams -&gt; Spirit -&gt; Spirit</div>
         </div>
       </a>
+
+      <!-- POC #09: Super PureScript Kingdom (2.5D Switch-Style Platformer) -->
+      <a class="tile" href="./super-world/">
+        <div class="tile-preview">
+          <canvas id="preview-superworld" width="480" height="270"></canvas>
+          <span class="tile-index">POC #09</span>
+          <span class="tile-stage">Multi-Tex2D + PCF Shadows</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Super PureScript Kingdom</h2>
+            <span class="tile-cta">Play →</span>
+          </div>
+          <p class="tile-desc">
+            Playable Switch-style 2.5D platformer with <strong>real-time 2-pass 5-tap PCF soft shadows</strong> (<code>tex_0</code> CC0 PBR atlas + <code>tex_1</code> 16-bit shadow map), sculpted articulated plumber hero, grumpy Goombas, bouncy <code>?</code> blocks, Super Mushrooms, warp pipes, Kingdom Castle, <strong>7 PureScript WGSL shaders</strong>, and Web Audio music.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">Multi-Texture2D</span>
+            <span class="cap-badge">2-Pass PCF Shadows</span>
+            <span class="cap-badge">7-Shader Pipeline</span>
+            <span class="cap-badge">Articulated Rig</span>
+            <span class="cap-badge">Playable 2.5D</span>
+          </div>
+          <div class="tile-sig">fsActor :: WorldParams -&gt; Texture2D -&gt; Texture2D -&gt; Sampler -&gt; ActorVaryings -&gt; Vec4</div>
+        </div>
+      </a>
     </section>
 
     <footer class="footer">
@@ -1197,6 +1223,134 @@
           ctx.quadraticCurveTo(dx + 3, dy - 3, dx + 9, dy - flap);
           ctx.stroke();
         }
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateSuperWorldPreview() {
+      const canvas = document.getElementById('preview-superworld');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      function tick(now) {
+        const t = now * 0.001;
+        // Vivid Nintendo cerulean sky
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#1370eb');
+        sky.addColorStop(0.65, '#68b9ff');
+        sky.addColorStop(1, '#c9ecff');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, H);
+
+        // Fluffy clouds drifting across sky
+        for (let i = 0; i < 4; i++) {
+          const cx = ((i * 150 - t * 14) % (W + 140) + (W + 140)) % (W + 140) - 70;
+          const cy = 44 + (i % 2) * 24;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+          ctx.beginPath();
+          ctx.arc(cx - 18, cy + 4, 16, 0, Math.PI * 2);
+          ctx.arc(cx, cy - 4, 22, 0, Math.PI * 2);
+          ctx.arc(cx + 20, cy + 4, 15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Rolling emerald background hills
+        ctx.fillStyle = '#48b849';
+        ctx.beginPath(); ctx.ellipse(95, 215, 86, 98, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#57cc52';
+        ctx.beginPath(); ctx.ellipse(275, 220, 110, 128, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#40ad44';
+        ctx.beginPath(); ctx.ellipse(430, 215, 78, 86, 0, 0, Math.PI * 2); ctx.fill();
+
+        // Warm ochre cliff & lush grass ground strip
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(0, 218, W, H - 218);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(0, 200, W, 20);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(0, 200, W, 5);
+
+        // Soft cast shadows on the grass
+        const jumpPhase = (t * 1.45) % 1;
+        const jumpY = Math.sin(jumpPhase * Math.PI) * 52;
+        ctx.fillStyle = 'rgba(10, 60, 24, 0.28)';
+        ctx.beginPath(); ctx.ellipse(158, 208, 18 - jumpY * 0.14, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(318, 208, 16, 5, 0, 0, Math.PI * 2); ctx.fill();
+
+        // Row of terracotta bricks + bouncing golden `?` blocks
+        const blocks = [
+          { x: 140, q: true }, { x: 184, q: false }, { x: 218, q: true }, { x: 252, q: false }
+        ];
+        const hitBounce = jumpPhase > 0.42 && jumpPhase < 0.62 ? Math.sin(((jumpPhase - 0.42) / 0.20) * Math.PI) * 10 : 0;
+        for (const b of blocks) {
+          const by = 112 - (b.x === 140 ? hitBounce : 0);
+          ctx.fillStyle = b.q ? '#facc15' : '#c2410c';
+          ctx.fillRect(b.x, by, 30, 30);
+          ctx.strokeStyle = b.q ? '#a16207' : '#7c2d12';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(b.x, by, 30, 30);
+          if (b.q) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('?', b.x + 15, by + 22);
+          }
+        }
+
+        // Gleaming spinning gold coins
+        for (let c = 0; c < 3; c++) {
+          const cx = 64 + c * 28;
+          const cy = 152 - (c === 1 ? 14 : 0) + Math.sin(t * 4 + c) * 3;
+          const rx = Math.max(2.5, Math.abs(Math.cos(t * 3.5 + c * 0.7)) * 9);
+          ctx.fillStyle = '#facc15';
+          ctx.strokeStyle = '#ca8a04';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.ellipse(cx, cy, rx, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+
+        // Glossy emerald warp pipe on right
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(380, 152, 42, 50);
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(374, 140, 54, 16);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fillRect(384, 142, 8, 58);
+
+        // Waddling grumpy Goomba
+        const gx = 318 + Math.sin(t * 1.8) * 26;
+        const gw = Math.sin(t * 10) * 2;
+        ctx.fillStyle = '#451a03';
+        ctx.beginPath(); ctx.ellipse(gx - 8, 200 + gw, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(gx + 8, 200 - gw, 8, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath(); ctx.ellipse(gx, 192, 10, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#92400e';
+        ctx.beginPath(); ctx.ellipse(gx, 180, 17, 13, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(gx - 8, 176, 5, 7); ctx.fillRect(gx + 1, 176, 5, 7);
+        ctx.fillStyle = '#111';
+        ctx.fillRect(gx - 7, 178, 3, 5); ctx.fillRect(gx + 2, 178, 3, 5);
+
+        // Jumping articulated red-capped Hero!
+        const hx = 155;
+        const hy = 200 - jumpY;
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath(); ctx.ellipse(hx - 6, hy - 3, 7, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(hx + 7, hy - 5, 7, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#2563eb';
+        ctx.beginPath(); ctx.ellipse(hx, hy - 18, 11, 13, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.ellipse(hx, hy - 26, 11, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fed7aa';
+        ctx.beginPath(); ctx.arc(hx + 1, hy - 36, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.ellipse(hx + 1, hy - 44, 12, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(hx + 3, hy - 43, 12, 3.5);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(hx + 11, hy - 38 - jumpY * 0.12, 4.5, 0, Math.PI * 2); ctx.fill();
 
         requestAnimationFrame(tick);
       }

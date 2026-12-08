@@ -82,6 +82,8 @@ export const SHADER = {
   instanceBinding: null,
   textureBinding: 1,
   textureDimension: "2d",
+  textureBindings: [1],
+  textureDimensions: ["2d"],
   samplerBinding: 2
 };
 

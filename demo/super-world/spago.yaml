@@ -1,0 +1,13 @@
+package:
+  name: purwgsl-super-world-demo
+  dependencies:
+    - integers
+    - prelude
+    - purwgsl-lib
+
+workspace:
+  packageSet:
+    registry: 77.10.1
+  extraPackages:
+    purwgsl-lib:
+      path: ../../lib

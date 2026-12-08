@@ -29,7 +29,8 @@
 | **06** | **Playable 3D Formula 1 Racing** | 3D Game | GPU instancing (`instance_index`), zero-copy `@compute` -> `@vertex` AI grid, erased `newtype`s, playable 3D racing | ✅ Done |
 | **07** | **Playable 3D Cloud Flight Simulator** | Volumetric / 3D Game | 3D `@compute @workgroup_size(4, 4, 4)`, `Texture2D`/`Texture3D`/`Sampler`, `Vec3i`/`Vec3u`, `pack4x8unorm`, volumetric clouds + 6-DOF flight | ✅ Done |
 | **08** | **Sky Sanctuary (Garden Above the Clouds)** | 3D Art / Tribute | Native Sum ADT `switch (x.tag)` lowering, bitwise `Purwgsl.Random` PCG32 PRNG (`imul`, `bitcast<f32>`/`bitcast<i32>`), 5-shader volumetric sanctuary | ✅ Done |
-| **09** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
+| **09** | **Super PureScript Kingdom (2.5D Platformer)** | 2.5D Game | Multi-`Texture2D` bindings (`tex_0` + `tex_1` + `smp_0`) in static & instanced dual-stage shaders, 2-pass 16-bit 5-tap PCF soft shadow mapping, 7-shader Switch-style World 1-1 | ✅ Done |
+| **10** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`) | ⬜ Planned |
 | **10** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
 | **11** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
 | **12** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
@@ -114,7 +115,14 @@
   - **`Texture2D` / `Texture3D` + `Sampler` in dual-stage `--vertex` + `--fragment` graphics shaders**: fragment entrypoints (`Params -> Texture2D -> Sampler -> Varyings -> Vec4`) bind hardware `texture_2d<f32>` / `sampler` handles and emit `textureBinding` / `textureDimension` / `samplerBinding` in `*.layout.js`.
 - **Demo highlights:** peaceful floating garden tribute created in loving memory of a grandmother, featuring CC0 Poly Haven photogrammetry 3D models (`island_tree_02` gnarled coastal tree with 4,860 individual 3D botanical leaves, `rock_moss_set_01` boulders, `painted_wooden_bench`, `wooden_lantern_01` with warm candlelight pool, and `leafy_grass` 1024x1024 PBR albedo atlas) suspended above a sunlit sea of volumetric `Texture3D` clouds, 4 `SanctuaryMood` ADTs (`AzureMorning | GoldenGrace | RoseBlossom | StarlitHeaven`), 2,048 zero-copy `@compute` -> `@vertex` ascending sakura petals, golden light motes, and sculpted flapping white doves, peaceful generative felt-piano + birdsong Web Audio soundscape (`M`), 1-click Zen mode (`H`), and optional `?for=Name` dedication whisper.
 
-#### [ ] #09 · Live Image / Webcam Filter Lab
+#### [x] #09 · Super PureScript Kingdom (2.5D Switch-Style Platformer)
+- **Live:** [`docs/super-world/`](https://0x000000000000000000001.github.io/purwgsl/super-world/) (`demo/super-world/`).
+- **New `purwgsl` capabilities:**
+  - **Multi-`Texture2D` / `Texture3D` bindings (`tex_0`, `tex_1`, ..., `smp_0`) in static and instanced dual-stage `--vertex` + `--fragment` shaders**: fragment entrypoints (`Params -> Texture2D -> Texture2D -> Sampler -> Varyings -> Vec4`) trace each texture parameter through helper calls to its exact binding (`tex_0` PBR albedo atlas, `tex_1` real-time shadow map) and emit `textureBindings` / `textureDimensions` arrays in `*.layout.js`.
+  - **2-pass real-time 16-bit RG 5-tap PCF soft shadow mapping** with shared articulated vertex deformation between shadow pass (`vsActorShadow`) and main PBR pass (`vsActor`).
+- **Demo highlights:** full playable World 1-1 2.5D platformer with sculpted articulated plumber hero, expressive grumpy Goombas, bouncy `?` blocks, Super Mushroom power-up, brick shattering, gleaming spinning coins, glossy emerald warp pipes, gliding honey-oak platforms over a shimmering animated brook, 12 CC0 Poly Haven `island_tree_02` trees, fairytale Kingdom Castle & flagpole fireworks finale, 3 `WorldTheme` ADTs (`SunnyMeadow | SunsetHills | StarlightNight`), Auto-Play Demo AI, joyful Web Audio music/SFX, and live CPU ≡ GPU PCG32 parity verification.
+
+#### [ ] #10 · Live Image / Webcam Filter Lab
 - **New `purwgsl` capabilities:**
   - **Storage textures (`StorageTexture2D`)** + `textureLoad` / `textureStore` for compute-to-texture image filters.
   - **Fixed-size arrays** (`FixedArray n a` -> `array<T, N>`) for 3×3 / 5×5 convolution kernels and color palettes.

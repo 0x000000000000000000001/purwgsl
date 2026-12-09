@@ -291,11 +291,37 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>14 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>15 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
     <section class="mosaic" aria-label="purwgsl interactive demos">
+      <!-- POC #15: Falling Sand (Noita-style Cellular Automata) -->
+      <a class="tile" href="./falling-sand/">
+        <div class="tile-preview">
+          <canvas id="preview-fallingsand" width="480" height="270"></canvas>
+          <span class="tile-index">POC #15</span>
+          <span class="tile-stage">u32 Enum Compaction + Margolus</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Falling Sand Sandbox</h2>
+            <span class="tile-cta">Play →</span>
+          </div>
+          <p class="tile-desc">
+            Noita-style 64,000-cell cellular automata sandbox with <strong>8 payload-free Element ADTs</strong> (<code>Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid</code>) automatically compacted to bare <code>u32</code> (zero struct wrappers), bit-packed to <strong>4 bytes/cell</strong>, with race-free 2&times;2 Margolus physics and live chemical reactions.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">u32 Enum Compaction</span>
+            <span class="cap-badge">Bit-Packed 4B Cells</span>
+            <span class="cap-badge">Margolus 2x2 CA</span>
+            <span class="cap-badge">8 Element ADTs</span>
+            <span class="cap-badge">Bit-Exact Parity</span>
+          </div>
+          <div class="tile-sig">stepSand :: SandParams -&gt; Array UInt -&gt; Vec2i -&gt; Vec2i -&gt; UInt</div>
+        </div>
+      </a>
+
       <!-- POC #14: 3D Monte Carlo Path Tracer -->
       <a class="tile" href="./path-tracer/">
         <div class="tile-preview">
@@ -1810,6 +1836,83 @@
         ctx.fillStyle = '#7dd3fc';
         ctx.textAlign = 'left';
         ctx.fillText(`foldRange + sampleHemisphere · ${spp} spp`, 20, H - 16);
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateFallingSandPreview() {
+      const canvas = document.getElementById('preview-fallingsand');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const grains = [];
+      for (let i = 0; i < 240; i++) {
+        grains.push({
+          x: W * 0.5 + (Math.random() - 0.5) * 44,
+          y: Math.random() * H,
+          vy: 1.4 + Math.random() * 1.6,
+          kind: i % 5 === 0 ? 'water' : i % 11 === 0 ? 'acid' : 'sand',
+        });
+      }
+
+      function tick(now) {
+        const t = now * 0.001;
+        ctx.fillStyle = '#0a0f1d';
+        ctx.fillRect(0, 0, W, H);
+
+        // Stone funnel walls
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(120, 20); ctx.lineTo(222, 108);
+        ctx.moveTo(360, 20); ctx.lineTo(258, 108);
+        ctx.stroke();
+
+        // Sand mound at bottom
+        const moundG = ctx.createLinearGradient(0, 175, 0, H);
+        moundG.addColorStop(0, '#facc15');
+        moundG.addColorStop(1, '#b45309');
+        ctx.fillStyle = moundG;
+        ctx.beginPath();
+        ctx.moveTo(110, H); ctx.lineTo(240, 176); ctx.lineTo(370, H);
+        ctx.closePath(); ctx.fill();
+
+        // Water pool left + Acid pool right
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.fillRect(0, 214, 152, 56);
+        ctx.fillStyle = 'rgba(132, 204, 22, 0.75)';
+        ctx.fillRect(328, 218, 152, 52);
+
+        // Burning wood plank + fire glow
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(30, 166, 118, 12);
+        for (let f = 0; f < 14; f++) {
+          const fx = 55 + f * 6 + Math.sin(t * 7 + f) * 3;
+          const fh = 12 + 10 * Math.abs(Math.sin(t * 9 + f * 1.3));
+          ctx.fillStyle = f % 2 === 0 ? '#f97316' : '#fde047';
+          ctx.fillRect(fx, 166 - fh, 5, fh);
+        }
+
+        // Falling grains
+        for (const g of grains) {
+          g.y += g.vy;
+          if (g.y > 195) {
+            g.y = 14 + Math.random() * 24;
+            g.x = g.kind === 'acid' ? 360 + Math.random() * 60 : W * 0.5 + (Math.random() - 0.5) * 36;
+          }
+          ctx.fillStyle = g.kind === 'water' ? '#38bdf8' : g.kind === 'acid' ? '#a3e635' : '#fbbf24';
+          ctx.fillRect(g.x, g.y, 3, 3);
+        }
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.75)';
+        ctx.fillRect(14, H - 30, 250, 20);
+        ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'left';
+        ctx.fillText('Element -> u32 (0 struct) · 4 bytes/cell', 20, H - 16);
 
         requestAnimationFrame(tick);
       }

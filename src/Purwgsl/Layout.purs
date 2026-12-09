@@ -27,6 +27,7 @@ type FieldLayout =
   , wgslName :: String
   , ty :: WgslType
   , isBoolAsU32 :: Boolean
+  , enumCtors :: Maybe (Array String)
   , offset :: Int
   , align :: Int
   , size :: Int
@@ -187,7 +188,7 @@ layoutStruct prevLayouts isUniform info =
       ProductAdtStruct p -> p.fields
       SumAdtStruct s ->
         Array.cons
-          { psName: "tag", wgslName: "tag", ty: TU32, isBoolAsU32: false }
+          { psName: "tag", wgslName: "tag", ty: TU32, isBoolAsU32: false, enumCtors: Nothing }
           (Array.concatMap _.fields s.constructors)
 
     step { offset, maxAlign, acc } f =
@@ -207,6 +208,7 @@ layoutStruct prevLayouts isUniform info =
           , wgslName: f.wgslName
           , ty: f.ty
           , isBoolAsU32: f.isBoolAsU32
+          , enumCtors: f.enumCtors
           , offset: alignedOff
           , align: reqAlign
           , size: reqSize
@@ -384,6 +386,7 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
               , wgslName: a.name
               , ty: a.ty
               , isBoolAsU32: false
+              , enumCtors: Nothing
               , offset: a.offset
               , align: 4
               , size: a.size
@@ -458,6 +461,19 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
       , "  }"
       , "  if (m && m.value0 !== undefined) return [readVec4(m.value0), readVec4(m.value1), readVec4(m.value2), readVec4(m.value3)];"
       , "  return [readVec4(m[0]), readVec4(m[1]), readVec4(m[2]), readVec4(m[3])];"
+      , "}"
+      , "function packEnumTag(val, ctors) {"
+      , "  if (typeof val === 'number') return val >>> 0;"
+      , "  const raw = (val && typeof val.tag === 'string') ? val.tag : (val && val.constructor && val.constructor.name !== 'Object') ? val.constructor.name : '';"
+      , "  const name = ctors.includes(raw) ? raw : raw.replace(/\\d+$/, '');"
+      , "  const idx = ctors.indexOf(name);"
+      , "  if (idx >= 0) return idx >>> 0;"
+      , "  throw new Error('Unknown enum constructor: ' + raw + ' (expected one of ' + ctors.join(', ') + ')');"
+      , "}"
+      , "function unpackEnumTag(tag, ctors) {"
+      , "  const name = ctors[tag];"
+      , "  if (name !== undefined) return { tag: name };"
+      , "  throw new Error('Unknown enum tag: ' + tag);"
       , "}"
       , ""
       ]
@@ -615,8 +631,12 @@ emitWriteField _ expr f =
     TU32 ->
       if f.isBoolAsU32 then
         [ "  view.setUint32(" <> off <> ", " <> expr <> " ? 1 : 0, true);" ]
-      else
-        [ "  view.setUint32(" <> off <> ", " <> expr <> " >>> 0, true);" ]
+      else case f.enumCtors of
+        Just ctors ->
+          let ctorsJs = "[" <> String.joinWith ", " (map (\c -> "\"" <> c <> "\"") ctors) <> "]"
+          in [ "  view.setUint32(" <> off <> ", packEnumTag(" <> expr <> ", " <> ctorsJs <> "), true);" ]
+        Nothing ->
+          [ "  view.setUint32(" <> off <> ", " <> expr <> " >>> 0, true);" ]
     TBool -> [ "  view.setUint32(" <> off <> ", " <> expr <> " ? 1 : 0, true);" ]
     TVoid -> []
     TVec2 ->
@@ -655,7 +675,12 @@ emitReadField f =
     TI32 -> "view.getInt32(" <> off <> ", true)"
     TU32 ->
       if f.isBoolAsU32 then "(view.getUint32(" <> off <> ", true) !== 0)"
-      else "view.getUint32(" <> off <> ", true)"
+      else case f.enumCtors of
+        Just ctors ->
+          let ctorsJs = "[" <> String.joinWith ", " (map (\c -> "\"" <> c <> "\"") ctors) <> "]"
+          in "unpackEnumTag(view.getUint32(" <> off <> ", true), " <> ctorsJs <> ")"
+        Nothing ->
+          "view.getUint32(" <> off <> ", true)"
     TBool -> "(view.getUint32(" <> off <> ", true) !== 0)"
     TVoid -> "undefined"
     TVec2 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true) }"

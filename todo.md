@@ -35,7 +35,7 @@
 | **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`Purwgsl.Atomic`: `atomic<u32/i32>`, `atomicAdd`/`Max`/`Min`/`Exchange`/`CAS`), multiple heterogeneous storage bindings (`@binding(0..k)` + `BINDINGS`), 3-pass HDR veil | ✅ Done |
 | **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | 2D `16x16` `var<workgroup>` Tiled MatMul, `override` specialization constants, `Purwgsl.UInt` (`u32`), `pack4x8snorm`/`unpack4x8unorm`, 98.0% MNIST 50 KB int8 MLP | ✅ Done |
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization (`Purwgsl.Hof`), floated `LetRec` loops, progressive multi-frame `vec4<f32>` HDR accumulation | ✅ Done |
-| **15** | **Falling Sand (Noita-style)** | Cellular Automata | Payload-free enum compaction (`u32`), bit-packed cell states, Margolus neighborhoods | ⬜ Planned |
+| **15** | **Falling Sand (Noita-style)** | Cellular Automata | ADT compaction (payload-free enums lowered to bare `u32`), bit-packed 4-byte cell states, race-free 2x2 Margolus neighborhoods | ✅ Done |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (with `f32` fallback), workgroup reductions, bit-level FFT intrinsics & async readback | ⬜ Planned |
 
@@ -166,12 +166,12 @@
   - **Progressive multi-frame `vec4<f32>` HDR accumulation** (2D ping-pong `@compute` + zero-copy ACES filmic `@fragment` presenter reading `Array Vec4`).
 - **Demo highlights:** interactive Cornell Box with glass refraction (Schlick Fresnel + Snell's law + TIR), brushed gold/mirror metal spheres, area-light NEE, 3 `ScenePreset` ADTs (`ClassicCornell | PrismGallery | TwilightLantern`), 3D orbit camera, live CPU JS vs GPU toggle, and `Verify CPU = GPU` parity check.
 
-#### [ ] #15 · Falling Sand (Cellular Automata Rich Physics)
+#### [x] #15 · Falling Sand (Cellular Automata Rich Physics)
+- **Live:** [`docs/falling-sand/`](https://0x000000000000000000001.github.io/purwgsl/falling-sand/) (`demo/falling-sand/`).
 - **New `purwgsl` capabilities:**
-  - **ADT compaction**:
-    - Payload-free enums lowered to bare `u32` (instead of `struct { tag: u32 }`).
-    - Compact / bit-packed cell states to slash GPU memory bandwidth.
-- **Demo highlights:** interactive Noita-style sandbox (race-free Margolus neighborhoods) with 8+ element ADTs (`Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid`).
+  - **ADT compaction (payload-free enum lowering to bare `u32`)**: multi-constructor sum ADTs with zero payload fields automatically lower to bare `u32` across uniforms, storage arrays, function parameters, and native `switch (x)` dispatch (zero `struct { tag: u32 }` wrapper, cutting uniform padding and storage bandwidth across all demos).
+  - **Bit-packed 4-byte cell states** (`Element` + 8-bit `life` + 8-bit `tint` inside one `UInt`) with race-free 2x2 Margolus neighborhood physics.
+- **Demo highlights:** interactive 64,000-cell Noita-style sandbox with 8 compacted element ADTs (`Empty | Sand | Water | Stone | Wood | Fire | Steam | Acid`), density displacement, fire/wood ignition, water/steam condensation, acid corrosion, 4 scenes, PureScript CPU fallback, and bit-exact `0`-diff CPU ≡ GPU parity.
 
 ---
 

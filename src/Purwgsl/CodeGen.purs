@@ -32,7 +32,7 @@ import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupKernelSpec, WorkgroupSize)
 import Purwgsl.Printer (printModule, printType)
-import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
+import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupCompactEnumCtor, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslOverride, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
 
 type CompileConfig =
@@ -3250,13 +3250,17 @@ lowerVar qIdent expectedTy =
         _ -> lookupFallback reg ctorFqn
   where
   lookupFallback reg ctorFqn =
-    case lookupSumCtor ctorFqn reg of
-      Just { structInfo, ctorIndex } ->
-        constructSumCtor structInfo ctorIndex []
+    case lookupCompactEnumCtor ctorFqn reg of
+      Just { tag } ->
+        pure { stmts: [], expr: ELitU32 tag, ty: TU32 }
       Nothing ->
-        case lookupProductCtor ctorFqn reg of
-          Just info -> constructAdtFromInfo [] info (let Ident n = unwrapQualIdent qIdent in n) []
-          Nothing -> callZeroArgFn qIdent
+        case lookupSumCtor ctorFqn reg of
+          Just { structInfo, ctorIndex } ->
+            constructSumCtor structInfo ctorIndex []
+          Nothing ->
+            case lookupProductCtor ctorFqn reg of
+              Just info -> constructAdtFromInfo [] info (let Ident n = unwrapQualIdent qIdent in n) []
+              Nothing -> callZeroArgFn qIdent
 
 callZeroArgFn :: Qualified Ident -> CG LoweredExpr
 callZeroArgFn qIdent = do
@@ -4206,19 +4210,22 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
         case lowered of
           [ single ] -> pure { stmts: preStmts, expr: single.expr, ty: single.ty }
           _ -> failCG ("Newtype constructor '" <> fqn <> "' expected 1 argument.")
-      else case expectedTy of
-        Just (TStruct sName) -> case lookupStruct sName reg of
-          Just info -> constructAdtFromInfo preStmts info ctorName argExprs
-          Nothing -> failCG ("Unknown ADT struct in CtorSaturated: " <> sName)
-        _ -> case ctorType of
-          SumType -> case lookupSumCtor fqn reg of
-            Just { structInfo, ctorIndex } -> do
-              res <- constructSumCtor structInfo ctorIndex argExprs
-              pure (res { stmts = preStmts <> res.stmts })
-            Nothing -> failCG ("Unregistered sum ADT constructor: " <> fqn)
-          ProductType -> case Map.lookup fqn reg.ctorToStruct >>= (\e -> Map.lookup e.structName reg.structs) of
+      else case lookupCompactEnumCtor fqn reg of
+        Just { tag } ->
+          pure { stmts: preStmts, expr: ELitU32 tag, ty: TU32 }
+        Nothing -> case expectedTy of
+          Just (TStruct sName) -> case lookupStruct sName reg of
             Just info -> constructAdtFromInfo preStmts info ctorName argExprs
-            Nothing -> failCG ("Unregistered product ADT constructor: " <> fqn)
+            Nothing -> failCG ("Unknown ADT struct in CtorSaturated: " <> sName)
+          _ -> case ctorType of
+            SumType -> case lookupSumCtor fqn reg of
+              Just { structInfo, ctorIndex } -> do
+                res <- constructSumCtor structInfo ctorIndex argExprs
+                pure (res { stmts = preStmts <> res.stmts })
+              Nothing -> failCG ("Unregistered sum ADT constructor: " <> fqn)
+            ProductType -> case Map.lookup fqn reg.ctorToStruct >>= (\e -> Map.lookup e.structName reg.structs) of
+              Just info -> constructAdtFromInfo preStmts info ctorName argExprs
+              Nothing -> failCG ("Unregistered product ADT constructor: " <> fqn)
 
 constructAdtFromInfo :: Array WgslStmt -> StructInfo -> String -> Array WgslExpr -> CG LoweredExpr
 constructAdtFromInfo preStmts info ctorName argExprs = case info.kind of
@@ -4372,7 +4379,16 @@ lowerPrimOp scope _ = case _ of
       OpIntNegate -> pure { stmts: a.stmts, expr: EUnary "-" a.expr, ty: TI32 }
       OpNumberNegate -> pure { stmts: a.stmts, expr: EUnary "-" a.expr, ty: TF32 }
       OpArrayLength -> pure { stmts: a.stmts, expr: ECall "i32" [ ECall "arrayLength" [ ERef a.expr ] ], ty: TI32 }
-      OpIsTag (Qualified _ (Ident ctorName)) -> case a.ty of
+      OpIsTag qCtor@(Qualified _ (Ident ctorName)) -> case a.ty of
+        TU32 -> do
+          reg <- gets _.registry
+          case lookupCompactEnumCtor (qualToFqn qCtor) reg of
+            Just { tag } -> pure
+              { stmts: a.stmts
+              , expr: EBinOp "==" a.expr (ELitU32 tag)
+              , ty: TBool
+              }
+            Nothing -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-enum u32 value.")
         TStruct sName -> do
           reg <- gets _.registry
           case lookupStruct sName reg of

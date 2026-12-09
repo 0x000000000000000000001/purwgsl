@@ -14,6 +14,8 @@ module Purwgsl.Types
   , lookupRecordByFields
   , lookupSumCtor
   , lookupProductCtor
+  , lookupCompactEnumCtor
+  , lookupCompactEnum
   , orderedStructs
   , wgslTypeKey
   , toWgslStruct
@@ -45,6 +47,7 @@ type StructFieldInfo =
   , wgslName :: String
   , ty :: WgslType
   , isBoolAsU32 :: Boolean
+  , enumCtors :: Maybe (Array String)
   }
 
 type SumCtorInfo =
@@ -85,6 +88,8 @@ type TypeRegistry =
   , recordIndex :: Map String String
   , adtIndex :: Map String String
   , ctorToStruct :: Map String { structName :: String, ctorIndex :: Int, isSum :: Boolean }
+  , compactEnums :: Map String (Array String)
+  , ctorToEnum :: Map String { enumFqn :: String, tag :: Int, ctors :: Array String }
   }
 
 emptyRegistry :: TypeRegistry
@@ -97,6 +102,8 @@ emptyRegistry =
   , recordIndex: Map.empty
   , adtIndex: Map.empty
   , ctorToStruct: Map.empty
+  , compactEnums: Map.empty
+  , ctorToEnum: Map.empty
   }
 
 -- | Register CoreFn newtype type/constructor FQNs for guaranteed zero-cost WGSL erasure.
@@ -108,14 +115,36 @@ registerNewtypes nt reg =
     }
 
 -- | Register all TAST `dataDecls` for a module into the global registry.
+-- | Payload-free multi-constructor sum ADTs (enums) are automatically registered
+-- | for bare `u32` compaction (zero `struct { tag: u32 }` wrapper overhead).
 registerDataDecls :: ModuleName -> Array DataDecl -> TypeRegistry -> TypeRegistry
 registerDataDecls modName decls reg =
   foldl insertDecl reg decls
   where
   modStr = unwrap modName
   insertDecl r decl =
-    let fqn = modStr <> "." <> decl.name
-    in r { dataDecls = Map.insert fqn decl r.dataDecls }
+    let
+      fqn = modStr <> "." <> decl.name
+      r1 = r { dataDecls = Map.insert fqn decl r.dataDecls }
+      isCompactEnum =
+        fqn /= "Purwgsl.Texture.Sampler"
+          && Array.null decl.vars
+          && Array.length decl.constructors >= 2
+          && Array.all (\c -> Array.null c.fields) decl.constructors
+    in
+      if isCompactEnum then
+        let
+          ctors = map _.name decl.constructors
+          ctorEntries = foldl
+            (\m (Tuple idx c) -> Map.insert (modStr <> "." <> c.name) { enumFqn: fqn, tag: idx, ctors } m)
+            r1.ctorToEnum
+            (Array.mapWithIndex Tuple decl.constructors)
+        in
+          r1
+            { compactEnums = Map.insert fqn ctors r1.compactEnums
+            , ctorToEnum = ctorEntries
+            }
+      else r1
 
 stripTypeWrappers :: ExprType -> ExprType
 stripTypeWrappers = case _ of
@@ -271,6 +300,7 @@ resolveRecordWithName mbName fields reg0 = do
           , wgslName: sanitizeIdent k
           , ty: info.ty
           , isBoolAsU32: info.isBoolAsU32
+          , enumCtors: info.enumCtors
           }) resolvedFields
         structInfo =
           { name: structName
@@ -291,14 +321,23 @@ resolveRecordWithName mbName fields reg0 = do
         Tuple prev r' <- acc
         Tuple wgslTy r'' <- resolveExprType fty r'
         let stored = structStorageType wgslTy
-        Right (Tuple (Array.snoc prev (Tuple label stored)) r'')
+        let enumCtors = lookupEnumCtorsForType r'' fty
+        Right (Tuple (Array.snoc prev (Tuple label { ty: stored.ty, isBoolAsU32: stored.isBoolAsU32, enumCtors })) r'')
       )
       (Right (Tuple [] r))
       fs
 
+lookupEnumCtorsForType :: TypeRegistry -> ExprType -> Maybe (Array String)
+lookupEnumCtorsForType reg rawTy = case unwrapNewtypeType reg rawTy of
+  ADT fqn _ [] -> Map.lookup fqn reg.compactEnums
+  _ -> Nothing
+
 resolveAdt :: String -> Array ExprType -> TypeRegistry -> Either String (Tuple WgslType TypeRegistry)
 resolveAdt fqn typeArgs reg0 =
-  if Set.member fqn reg0.newtypeTypes then
+  if Array.null typeArgs && Map.member fqn reg0.compactEnums then
+    -- Compact payload-free sum ADT directly to bare `u32` (zero struct wrapper)
+    Right (Tuple TU32 reg0)
+  else if Set.member fqn reg0.newtypeTypes then
     case Map.lookup fqn reg0.dataDecls of
       Just decl -> case decl.constructors of
         [ singleCtor ] -> case singleCtor.fields of
@@ -341,7 +380,7 @@ resolveAdt fqn typeArgs reg0 =
                 let
                   finalFields =
                     if Array.null fields then
-                      [ { psName: "_unit", wgslName: "_unit", ty: TU32, isBoolAsU32: false } ]
+                      [ { psName: "_unit", wgslName: "_unit", ty: TU32, isBoolAsU32: false, enumCtors: Nothing } ]
                     else fields
                   info =
                     { name: structName
@@ -398,8 +437,9 @@ resolveCtorFields substMap mkName rawFields reg0 =
       let instantiated = substituteExprType substMap fty
       Tuple wgslTy r' <- resolveExprType instantiated r
       let stored = structStorageType wgslTy
+      let enumCtors = lookupEnumCtorsForType r' instantiated
       let fieldName = mkName idx
-      Right (Tuple (Array.snoc prev { psName: "value" <> show idx, wgslName: fieldName, ty: stored.ty, isBoolAsU32: stored.isBoolAsU32 }) r')
+      Right (Tuple (Array.snoc prev { psName: "value" <> show idx, wgslName: fieldName, ty: stored.ty, isBoolAsU32: stored.isBoolAsU32, enumCtors }) r')
     )
     (Right (Tuple [] reg0))
     (Array.mapWithIndex Tuple rawFields)
@@ -445,6 +485,12 @@ lookupProductCtor ctorFqn reg = do
   entry <- Map.lookup ctorFqn reg.ctorToStruct
   if not entry.isSum then Map.lookup entry.structName reg.structs
   else Nothing
+
+lookupCompactEnumCtor :: String -> TypeRegistry -> Maybe { enumFqn :: String, tag :: Int, ctors :: Array String }
+lookupCompactEnumCtor ctorFqn reg = Map.lookup ctorFqn reg.ctorToEnum
+
+lookupCompactEnum :: String -> TypeRegistry -> Maybe (Array String)
+lookupCompactEnum fqn reg = Map.lookup fqn reg.compactEnums
 
 orderedStructs :: TypeRegistry -> Array StructInfo
 orderedStructs reg = Array.mapMaybe (\n -> Map.lookup n reg.structs) reg.structOrder

@@ -2,19 +2,10 @@
 // Exact W3C WGSL memory layouts and CPU <-> GPU pack/unpack helpers.
 
 export const LAYOUT = {
-  ScenePreset: {
-    size: 4,
-    align: 4,
-    stride: 16,
-    addressSpace: "uniform",
-    fields: [
-      { name: "tag", psName: "tag", type: "u32", offset: 0, size: 4, align: 4 }
-    ]
-  },
   TraceParams: {
-    size: 80,
+    size: 64,
     align: 16,
-    stride: 80,
+    stride: 64,
     addressSpace: "uniform",
     fields: [
       { name: "camPos", psName: "camPos", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
@@ -26,7 +17,7 @@ export const LAYOUT = {
       { name: "glassIor", psName: "glassIor", type: "f32", offset: 44, size: 4, align: 4 },
       { name: "metalRoughness", psName: "metalRoughness", type: "f32", offset: 48, size: 4, align: 4 },
       { name: "lightPower", psName: "lightPower", type: "f32", offset: 52, size: 4, align: 4 },
-      { name: "preset", psName: "preset", type: "ScenePreset", offset: 64, size: 16, align: 16 }
+      { name: "preset", psName: "preset", type: "u32", offset: 56, size: 4, align: 4 }
     ]
   },
   Rec_origin_dir: {
@@ -162,46 +153,18 @@ function readMat4(m) {
   if (m && m.value0 !== undefined) return [readVec4(m.value0), readVec4(m.value1), readVec4(m.value2), readVec4(m.value3)];
   return [readVec4(m[0]), readVec4(m[1]), readVec4(m[2]), readVec4(m[3])];
 }
-
-export function packScenePreset(val, view, base = 0) {
-  new Uint8Array(view.buffer, view.byteOffset + base, 4).fill(0);
-  const rawCtor = (val && typeof val.tag === 'string') ? val.tag : (val && val.constructor && val.constructor.name !== 'Object') ? val.constructor.name : '';
-  const ctor = ["ClassicCornell", "PrismGallery", "TwilightLantern"].includes(rawCtor) ? rawCtor : rawCtor.replace(/\d+$/, '');
-  if (ctor === "ClassicCornell") {
-    view.setUint32(base + 0, 0, true);
-    return;
-  }
-  if (ctor === "PrismGallery") {
-    view.setUint32(base + 0, 1, true);
-    return;
-  }
-  if (ctor === "TwilightLantern") {
-    view.setUint32(base + 0, 2, true);
-    return;
-  }
-  throw new Error('Unknown ScenePreset constructor: ' + ctor);
+function packEnumTag(val, ctors) {
+  if (typeof val === 'number') return val >>> 0;
+  const raw = (val && typeof val.tag === 'string') ? val.tag : (val && val.constructor && val.constructor.name !== 'Object') ? val.constructor.name : '';
+  const name = ctors.includes(raw) ? raw : raw.replace(/\d+$/, '');
+  const idx = ctors.indexOf(name);
+  if (idx >= 0) return idx >>> 0;
+  throw new Error('Unknown enum constructor: ' + raw + ' (expected one of ' + ctors.join(', ') + ')');
 }
-export function unpackScenePreset(view, base = 0) {
-  const tag = view.getUint32(base + 0, true);
-  if (tag === 0) {
-    return {
-      tag: "ClassicCornell"
-
-    };
-  }
-  if (tag === 1) {
-    return {
-      tag: "PrismGallery"
-
-    };
-  }
-  if (tag === 2) {
-    return {
-      tag: "TwilightLantern"
-
-    };
-  }
-  throw new Error('Unknown ScenePreset tag: ' + tag);
+function unpackEnumTag(tag, ctors) {
+  const name = ctors[tag];
+  if (name !== undefined) return { tag: name };
+  throw new Error('Unknown enum tag: ' + tag);
 }
 
 export function packTraceParams(val, view, base = 0) {
@@ -214,7 +177,7 @@ export function packTraceParams(val, view, base = 0) {
   view.setFloat32(base + 44, val.glassIor, true);
   view.setFloat32(base + 48, val.metalRoughness, true);
   view.setFloat32(base + 52, val.lightPower, true);
-  packScenePreset(val.preset, view, base + 64);
+  view.setUint32(base + 56, packEnumTag(val.preset, ["ClassicCornell", "PrismGallery", "TwilightLantern"]), true);
 }
 export function unpackTraceParams(view, base = 0) {
   return {
@@ -227,7 +190,7 @@ export function unpackTraceParams(view, base = 0) {
     glassIor: view.getFloat32(base + 44, true),
     metalRoughness: view.getFloat32(base + 48, true),
     lightPower: view.getFloat32(base + 52, true),
-    preset: unpackScenePreset(view, base + 64)
+    preset: unpackEnumTag(view.getUint32(base + 56, true), ["ClassicCornell", "PrismGallery", "TwilightLantern"])
   };
 }
 

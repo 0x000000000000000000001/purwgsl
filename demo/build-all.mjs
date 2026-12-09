@@ -122,6 +122,14 @@ const demos = [
       'path-tracer.cpu.js', 'PathTracer.purs',
     ],
   },
+  {
+    slug: 'falling-sand',
+    files: [
+      'sand-step.wgsl', 'sand-step.layout.js',
+      'sand-render.wgsl', 'sand-render.layout.js',
+      'falling-sand.cpu.js', 'FallingSand.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

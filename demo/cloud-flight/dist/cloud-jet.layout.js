@@ -167,6 +167,19 @@ function readMat4(m) {
   if (m && m.value0 !== undefined) return [readVec4(m.value0), readVec4(m.value1), readVec4(m.value2), readVec4(m.value3)];
   return [readVec4(m[0]), readVec4(m[1]), readVec4(m[2]), readVec4(m[3])];
 }
+function packEnumTag(val, ctors) {
+  if (typeof val === 'number') return val >>> 0;
+  const raw = (val && typeof val.tag === 'string') ? val.tag : (val && val.constructor && val.constructor.name !== 'Object') ? val.constructor.name : '';
+  const name = ctors.includes(raw) ? raw : raw.replace(/\d+$/, '');
+  const idx = ctors.indexOf(name);
+  if (idx >= 0) return idx >>> 0;
+  throw new Error('Unknown enum constructor: ' + raw + ' (expected one of ' + ctors.join(', ') + ')');
+}
+function unpackEnumTag(tag, ctors) {
+  const name = ctors[tag];
+  if (name !== undefined) return { tag: name };
+  throw new Error('Unknown enum tag: ' + tag);
+}
 
 export function packSkyMood(val, view, base = 0) {
   new Uint8Array(view.buffer, view.byteOffset + base, 20).fill(0);

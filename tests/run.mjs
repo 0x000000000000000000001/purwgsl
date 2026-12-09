@@ -2445,6 +2445,7 @@ const ptAccumSrc = fs.readFileSync(ptAccumWgsl, 'utf8');
 const ptPresentSrc = fs.readFileSync(ptPresentWgsl, 'utf8');
 assert.ok(ptAccumSrc.includes('@compute @workgroup_size(8, 8)'), 'Expected 8x8 2D @compute in pathtrace-accum.wgsl');
 assert.ok(ptAccumSrc.includes('switch (hit.mat.tag)'), 'Expected native switch on Material Sum ADT');
+assert.ok(!ptAccumSrc.includes('struct ScenePreset') && ptAccumSrc.includes('switch (params.preset)'), 'Expected payload-free ScenePreset enum compacted to bare u32');
 assert.ok((ptAccumSrc.match(/loop \{/g) || []).length >= 3, 'Expected statically specialized zero-closure HOF loops (foldRange, foldRangeWhile, iterateN)');
 assert.ok(!ptAccumSrc.includes('withClosestHit(') && !ptAccumSrc.includes('foldRange(') && !ptAccumSrc.includes('sampleHemisphere('), 'Expected all HOFs statically specialized & inlined');
 assert.ok(ptPresentSrc.includes('@fragment') && ptPresentSrc.includes('buf_in_0'), 'Expected fullscreen @fragment reading Array Vec4 storage buffer');
@@ -2564,6 +2565,110 @@ if (hasWgpuVerify) {
   }
   assert.ok(brightOut > pCount * 0.7, `Expected lit ACES presented pixels, got ${brightOut}/${pCount}`);
   console.log(`  PASS PathTracer (${pw}x${ph} x 2 frames = 4 spp, max |CPU-GPU| = ${maxPtDiff.toExponential(2)}, ACES present ok) on ${mPt0.adapter} (${(mPt0.gpuMs + mPt1.gpuMs).toFixed(2)} ms)`);
+}
+
+// ============================================================================
+// [18/18] Falling Sand (POC #15: Bare u32 Enum Compaction + Margolus 2x2 CA)
+// ============================================================================
+console.log('\n[18/18] Testing FallingSand (u32 Enum Compaction + Bit-Packed 4B Cells + Margolus CA)...');
+const fsDir = path.join(repoRoot, 'demo/falling-sand');
+const fsDist = path.join(fsDir, 'dist');
+const fsStepWgsl = path.join(fsDist, 'sand-step.wgsl');
+const fsRenderWgsl = path.join(fsDist, 'sand-render.wgsl');
+if (!fs.existsSync(fsStepWgsl) || !fs.existsSync(fsRenderWgsl)) {
+  runChecked(process.execPath, [path.join(fsDir, 'build.mjs')]);
+}
+const fsStepSrc = fs.readFileSync(fsStepWgsl, 'utf8');
+const fsRenderSrc = fs.readFileSync(fsRenderWgsl, 'utf8');
+assert.ok(!fsStepSrc.includes('struct Element'), 'Expected payload-free Element enum compacted to bare u32 (no struct Element)');
+assert.ok(!fsRenderSrc.includes('struct Element'), 'Expected no struct Element in sand-render.wgsl');
+assert.ok(fsStepSrc.includes('brushElem: u32,') && fsStepSrc.includes('switch (elem)'), 'Expected bare u32 field & switch (elem) in sand-step.wgsl');
+assert.ok(fsRenderSrc.includes('switch (elem)') && fsRenderSrc.includes('buf_in_0: array<u32>'), 'Expected bare u32 switch (elem) & 4B cell buffer in sand-render.wgsl');
+
+const FsStepLayout = await import(pathToFileURL(path.join(fsDist, 'sand-step.layout.js')).href);
+const FsRenderLayout = await import(pathToFileURL(path.join(fsDist, 'sand-render.layout.js')).href);
+const FsPS = await import(pathToFileURL(path.join(fsDist, 'falling-sand.cpu.js')).href);
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', fsStepWgsl]).trim());
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', fsRenderWgsl]).trim());
+
+  const sw = 32, sh = 24, sCount = sw * sh;
+  const initCells = new Uint32Array(sCount);
+  const packC = (el, life, tint) => ((el & 15) | ((life & 255) << 8) | ((tint & 255) << 16)) >>> 0;
+  // Build test grid with Stone floor, falling Sand over Water, Fire next to Water & Wood, and Acid over Stone
+  for (let x = 0; x < sw; x++) initCells[(sh - 1) * sw + x] = packC(3, 0, 100);
+  for (let x = 4; x < 12; x++) {
+    initCells[4 * sw + x] = packC(1, 0, 120 + x); // Sand above Water
+    initCells[5 * sw + x] = packC(2, 0, 80 + x);  // Water
+  }
+  for (let x = 14; x < 20; x++) {
+    initCells[8 * sw + x] = packC(5, 220, 150);   // Fire
+    initCells[9 * sw + x] = packC(4, 0, 110);     // Wood beneath Fire
+  }
+  for (let x = 22; x < 28; x++) {
+    initCells[6 * sw + x] = packC(7, 240, 200);   // Acid
+    initCells[7 * sw + x] = packC(3, 0, 90);      // Stone beneath Acid
+  }
+
+  const fFsGrid = path.join(tmpDir, 'fs_grid.bin');
+  const fFsP = path.join(tmpDir, 'fs_params.bin');
+  const fFsBufA = path.join(tmpDir, 'fs_a.bin');
+  const fFsBufB = path.join(tmpDir, 'fs_b.bin');
+  const fFsRP = path.join(tmpDir, 'fs_rp.bin');
+  const fFsRgba = path.join(tmpDir, 'fs_out.rgba');
+  fs.writeFileSync(fFsGrid, Buffer.from(FsStepLayout.packGridDims(sw, sh).buffer));
+  fs.writeFileSync(fFsBufA, Buffer.from(initCells.buffer));
+
+  let curIn = fFsBufA, curOut = fFsBufB;
+  let cpuA = new Uint32Array(initCells);
+  let cpuB = new Uint32Array(sCount);
+  const sDims = { value0: sw, value1: sh };
+  let totalFsMs = 0;
+  let fsAdapter = '';
+
+  for (let step = 0; step < 4; step++) {
+    const pObj = {
+      stepIndex: step, phase: step & 3,
+      brushX: 10, brushY: 2, brushRadius: 2,
+      brushActive: step === 0, brushElem: FsPS.Sand.value, gravity: 1,
+    };
+    const pBuf = new ArrayBuffer(FsStepLayout.LAYOUT.SandParams.stride);
+    FsStepLayout.packSandParams(pObj, new DataView(pBuf), 0);
+    fs.writeFileSync(fFsP, Buffer.from(pBuf));
+    const mFs = JSON.parse(runChecked(wgpuVerifyBin, [
+      'run-multi', fsStepWgsl, `${Math.ceil(sw / 8)},${Math.ceil(sh / 8)}`, fFsP,
+      `ro:${curIn}`, `rw:${curIn}:${curOut}`, `u:${fFsGrid}`,
+    ]).trim());
+    totalFsMs += mFs.gpuMs;
+    fsAdapter = mFs.adapter;
+    const tmpF = curIn; curIn = curOut; curOut = tmpF;
+
+    const cpuFn = FsPS.stepSand(pObj)(cpuA);
+    for (let y = 0; y < sh; y++)
+      for (let x = 0; x < sw; x++) cpuB[y * sw + x] = cpuFn({ value0: x, value1: y })(sDims) >>> 0;
+    const tmpC = cpuA; cpuA = cpuB; cpuB = tmpC;
+  }
+
+  const rawFs = fs.readFileSync(curIn);
+  const gpuFs = new Uint32Array(rawFs.buffer, rawFs.byteOffset, rawFs.byteLength / 4);
+  let fsDiffs = 0;
+  let movedCells = 0;
+  for (let i = 0; i < sCount; i++) {
+    if (gpuFs[i] !== cpuA[i]) fsDiffs++;
+    if (gpuFs[i] !== initCells[i]) movedCells++;
+  }
+  assert.equal(fsDiffs, 0, `FallingSand bit-exact CPU vs GPU mismatch: ${fsDiffs}/${sCount}`);
+  assert.ok(movedCells > 20, `Expected active Margolus sand/fire/acid transitions, got only ${movedCells} changed cells`);
+
+  // Render via fullscreen @fragment reading Array UInt zero-copy
+  const rpBuf = new ArrayBuffer(FsRenderLayout.LAYOUT.RenderParams.stride);
+  FsRenderLayout.packRenderParams({ width: sw, height: sh, time: 1.25, brushX: 10, brushY: 2, brushRadius: 3, showBrush: true }, new DataView(rpBuf), 0);
+  fs.writeFileSync(fFsRP, Buffer.from(rpBuf));
+  runChecked(wgpuVerifyBin, ['render-storage', fsRenderWgsl, String(sw), String(sh), fFsRP, fFsRgba, curIn]);
+  const fsRgba = fs.readFileSync(fFsRgba);
+  assert.equal(fsRgba.length, sCount * 4);
+  console.log(`  PASS FallingSand (${sw}x${sh} x 4 Margolus phases, 0/${sCount} bit diffs, ${movedCells} active transitions, render ok) on ${fsAdapter} (${totalFsMs.toFixed(2)} ms)`);
 }
 
 console.log('\nALL PURWGSL TESTS PASSED!');

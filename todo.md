@@ -31,7 +31,7 @@
 | **08** | **Sky Sanctuary (Garden Above the Clouds)** | 3D Art / Tribute | Native Sum ADT `switch (x.tag)` lowering, bitwise `Purwgsl.Random` PCG32 PRNG (`imul`, `bitcast<f32>`/`bitcast<i32>`), 5-shader volumetric sanctuary | ✅ Done |
 | **09** | **Super PureScript Kingdom (2.5D Platformer)** | 2.5D Game | Multi-`Texture2D` bindings (`tex_0` + `tex_1` + `smp_0`) in static & instanced dual-stage shaders, 2-pass 16-bit 5-tap PCF soft shadow mapping, 7-shader Switch-style World 1-1 | ✅ Done |
 | **10** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`), multi-`Texture2D` split comparator | ✅ Done |
-| **11** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, `local_invocation_id` | ⬜ Planned |
+| **11** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, topology builtins (`local_invocation_id`/`index`, `workgroup_id`, `num_workgroups`), `Purwgsl.Workgroup` CPU parity | ✅ Done |
 | **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
 | **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization, progressive multi-frame `vec4<f32>` accumulation | ⬜ Planned |
@@ -130,12 +130,13 @@
   - **Multi-`Texture2D` fullscreen `--fragment` shaders** (`tex_0` + `tex_1` + `smp_0`) for interactive split-screen comparison.
 - **Demo highlights:** 7 real-time `FilterMode` ADTs (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT | Emboss | OilPaint`) on a live animated synth studio scene, 3D sample render, live webcam (`getUserMedia`), or drag-and-drop photos, with draggable before/after divider, zoom wheel, CPU JS `ImageData` fallback, and live `Verify CPU ≡ GPU` parity checker.
 
-#### [ ] #11 · GPU Bitonic Sort & Parallel Prefix Sum (Scan)
+#### [x] #11 · GPU Bitonic Sort & Parallel Prefix Sum (Scan)
+- **Live:** [`docs/bitonic-scan/`](https://0x000000000000000000001.github.io/purwgsl/bitonic-scan/) (`demo/bitonic-scan/`).
 - **New `purwgsl` capabilities:**
-  - **Workgroup shared memory (`var<workgroup>`)** and **`workgroupBarrier()`** synchronization.
-  - Workgroup topology builtins: `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`.
-  - Scoped, type-safe PureScript abstraction for shared memory with an equivalent CPU JS simulation for parity testing and live switching.
-- **Demo highlights:** real-time visual sorting (color spectrum / bars) and prefix scan on 256k to 1M elements.
+  - **Workgroup shared memory (`var<workgroup> wg_shared: array<T, W>`)** and **`workgroupBarrier()`** synchronization compiled via `--workgroup-kernel load,step,store` (with optional `--workgroup-rounds <N>` or runtime uniform `params.rounds`) inside strict uniform control flow.
+  - **All 5 WGSL workgroup topology builtins** (`global_invocation_id`, `local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`) exposed via `Purwgsl.Workgroup.WorkgroupInfo`.
+  - **Exact CPU JS workgroup simulator (`Purwgsl.Workgroup.runWorkgroup`)** executing workgroup-by-workgroup with barrier snapshots for bit-exact CPU ≡ GPU parity and live engine switching.
+- **Demo highlights:** 6 PureScript WGSL shaders powering a live animated & turbo hybrid Bitonic Sort (`Ascending | Descending | WaveSplit`, Rainbow Spectrum Bars + 64x64 2D Color Tapestry) and 3-level hierarchical Parallel Prefix Scan (`InclusiveSum | ExclusiveSum | PrefixMax`) scaling from 1K up to 1,048,576 elements with zero-copy instanced GPU visualization and live `Verify CPU = GPU` parity testing.
 
 ---
 

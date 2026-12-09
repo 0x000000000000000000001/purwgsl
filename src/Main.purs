@@ -131,6 +131,8 @@ runCompile opts = do
     cfg =
       { mainModule: targetMod
       , kernel: opts.kernel
+      , workgroupKernel: opts.workgroupKernel
+      , workgroupRounds: opts.workgroupRounds
       , vertex: opts.vertex
       , fragment: opts.fragment
       , workgroupSize: opts.workgroupSize
@@ -157,11 +159,12 @@ runCompile opts = do
 
   liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
-      <> (case opts.kernel, opts.vertex, opts.fragment of
-            Just k, _, _ -> "." <> k <> " (@compute)"
-            _, Just v, Just f -> "." <> v <> "+" <> f <> " (@vertex + @fragment)"
-            _, Nothing, Just f -> "." <> f <> " (@fragment)"
-            _, _, _ -> "")
+      <> (case opts.workgroupKernel, opts.kernel, opts.vertex, opts.fragment of
+            Just wg, _, _, _ -> "." <> wg.loadFn <> "+" <> wg.stepFn <> "+" <> wg.storeFn <> " (@compute var<workgroup>)"
+            Nothing, Just k, _, _ -> "." <> k <> " (@compute)"
+            Nothing, _, Just v, Just f -> "." <> v <> "+" <> f <> " (@vertex + @fragment)"
+            Nothing, _, Nothing, Just f -> "." <> f <> " (@fragment)"
+            _, _, _, _ -> "")
       <> " -> " <> wgslPath <> " & " <> layoutPath
 
 shouldUseMu :: CliOptions -> Effect Boolean

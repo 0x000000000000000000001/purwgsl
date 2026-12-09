@@ -55,6 +55,8 @@ printBinding :: WgslBinding -> String
 printBinding b = case b.addrSpace of
   Handle ->
     "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var " <> b.name <> ": " <> printType b.ty <> ";"
+  Workgroup ->
+    "var<workgroup> " <> b.name <> ": " <> printType b.ty <> ";"
   other ->
     let
       addr = case other of
@@ -62,6 +64,7 @@ printBinding b = case b.addrSpace of
         StorageRead -> "storage, read"
         StorageReadWrite -> "storage, read_write"
         Handle -> ""
+        Workgroup -> "workgroup"
     in
       "@group(" <> show b.group <> ") @binding(" <> show b.binding <> ") var<" <> addr <> "> " <> b.name <> ": " <> printType b.ty <> ";"
 

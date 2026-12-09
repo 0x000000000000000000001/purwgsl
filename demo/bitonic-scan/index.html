@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: GPU Bitonic Sort &amp; Parallel Prefix Scan (var&lt;workgroup&gt; + workgroupBarrier)</title>
+  <style>
+    :root {
+      --bg: #070b16;
+      --panel: rgba(10, 16, 32, 0.84);
+      --border: rgba(148, 184, 255, 0.24);
+      --text: #f3f7ff;
+      --muted: #9eb4d8;
+      --accent: #38bdf8;
+      --violet: #a78bfa;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #4ade80;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans); -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    .stage-wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 42%, #101b36 0%, #070b16 74%);
+    }
+    canvas.viewport {
+      width: 100vw; height: 100vh; display: block;
+    }
+    #canvas-cpu { display: none; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      pointer-events: auto;
+      box-shadow: 0 12px 32px rgba(4, 10, 24, 0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.07);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .brand h1 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--accent); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #c4b5fd; font-size: 10.5px; }
+
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 700;
+      color: var(--text); background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.42); }
+    .btn.active-gpu { background: rgba(56, 189, 248, 0.24); border-color: var(--gpu); color: #e0f2fe; }
+    .btn.active-cpu { background: rgba(251, 191, 36, 0.24); border-color: var(--cpu); color: #fef3c7; }
+    .btn.active-violet { background: rgba(167, 139, 250, 0.24); border-color: var(--violet); color: #ede9fe; }
+    .btn.active-ok { background: rgba(74, 222, 128, 0.22); border-color: var(--ok); color: #dcfce7; }
+
+    /* Telemetry Strip */
+    .telemetry {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 12;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: center;
+      background: rgba(8, 14, 28, 0.78); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 184, 255, 0.22); border-radius: 999px;
+      padding: 6px 16px; font-family: var(--mono); font-size: 11px; color: #cbd5e1;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.4); pointer-events: none;
+    }
+    .telemetry b { color: #fff; font-weight: 700; }
+    .telemetry .hi-gpu { color: var(--gpu); }
+    .telemetry .hi-cpu { color: var(--cpu); }
+    .telemetry .hi-ok { color: var(--ok); }
+    .telemetry .hi-violet { color: var(--violet); }
+    .sep { color: rgba(148, 184, 255, 0.35); }
+
+    /* Bottom Dock */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .pill-group { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+      background: rgba(255,255,255,0.06); border: 1px solid transparent;
+      border-radius: 9px; padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+    }
+    .pill:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .pill.active {
+      color: #fff; background: rgba(56, 189, 248, 0.24); border-color: var(--accent);
+    }
+    .pill.active-v {
+      color: #fff; background: rgba(167, 139, 250, 0.26); border-color: var(--violet);
+    }
+    .lbl {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); margin-right: 4px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 122px; left: 50%; transform: translateX(-50%); z-index: 25;
+      background: rgba(10, 16, 32, 0.95); border: 1px solid var(--ok);
+      border-radius: 12px; padding: 10px 18px; font-size: 12px;
+      display: none; box-shadow: 0 16px 40px rgba(0,0,0,0.55); text-align: center;
+      max-width: min(680px, 92vw);
+    }
+    .toast.show { display: block; }
+    .toast.err { border-color: var(--err); }
+    .toast code { font-family: var(--mono); color: #93c5fd; font-size: 11px; }
+
+    /* Code Drawer */
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 96vw);
+      background: rgba(7, 11, 22, 0.96); backdrop-filter: blur(18px);
+      border-left: 1px solid var(--border); z-index: 30;
+      transform: translateX(100%); transition: transform 0.24s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-head h3 { font-size: 14px; font-weight: 800; color: var(--accent); }
+    .drawer-tabs {
+      display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-x: auto;
+    }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      color: var(--muted); background: rgba(255,255,255,0.05);
+      border: 1px solid transparent; border-radius: 7px; padding: 5px 9px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .drawer-tab.active {
+      color: #fff; background: rgba(56, 189, 248, 0.22); border-color: var(--accent);
+    }
+    .drawer-code {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      color: #dbeafe; white-space: pre; user-select: text;
+    }
+
+    @media (max-width: 780px) {
+      .brand p { display: none; }
+      .telemetry { top: 68px; font-size: 10px; padding: 5px 12px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <canvas id="canvas-gpu" class="viewport"></canvas>
+    <canvas id="canvas-cpu" class="viewport"></canvas>
+  </div>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../index.html">&larr; Hub</a>
+      <div>
+        <h1><span>purwgsl</span> Bitonic Sort &amp; Parallel Prefix Scan</h1>
+        <p>Cooperative <code>var&lt;workgroup&gt;</code> + <code>workgroupBarrier()</code> + <code>FixedArray "36"</code></p>
+      </div>
+    </div>
+
+    <div class="card row">
+      <button id="btn-lab-sort" class="btn active-gpu">Bitonic Sort</button>
+      <button id="btn-lab-scan" class="btn">Prefix Scan</button>
+      <span class="sep">|</span>
+      <button id="btn-gpu" class="btn active-gpu">WebGPU</button>
+      <button id="btn-cpu" class="btn">PureScript CPU</button>
+      <button id="btn-parity" class="btn">Verify CPU = GPU</button>
+      <button id="btn-code" class="btn">{ } PS / WGSL</button>
+    </div>
+  </div>
+
+  <!-- Telemetry Strip -->
+  <div class="telemetry" id="telemetry">
+    <span>Engine: <b id="tel-engine" class="hi-gpu">WebGPU var&lt;workgroup&gt;</b></span>
+    <span class="sep">|</span>
+    <span>N = <b id="tel-n">4,096</b> (<b id="tel-wgs">16</b> wg &times; 256)</span>
+    <span class="sep">|</span>
+    <span id="tel-stage-wrap">Stage: <b id="tel-stage" class="hi-violet">Ready</b></span>
+    <span class="sep">|</span>
+    <span id="tel-perf-wrap">Perf: <b id="tel-perf" class="hi-ok">Idle</b></span>
+  </div>
+
+  <!-- Parity / Benchmark Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Bottom Controls Dock -->
+  <div class="hud-bottom">
+    <!-- Left controls: Sort controls OR Scan controls -->
+    <div class="card row" id="sort-controls">
+      <span class="lbl">Order ADT</span>
+      <div class="pill-group" id="order-pills">
+        <button class="pill active" data-order="0">Ascending</button>
+        <button class="pill" data-order="1">Descending</button>
+        <button class="pill" data-order="2">WaveSplit</button>
+      </div>
+      <span class="sep">|</span>
+      <span class="lbl">View</span>
+      <div class="pill-group" id="vis-pills">
+        <button class="pill active-v" data-vis="0">Spectrum Bars</button>
+        <button class="pill" data-vis="1">64&times;64 Tapestry</button>
+      </div>
+    </div>
+
+    <div class="card row" id="scan-controls" style="display:none;">
+      <span class="lbl">ScanOp ADT</span>
+      <div class="pill-group" id="scanop-pills">
+        <button class="pill active" data-op="0">InclusiveSum</button>
+        <button class="pill" data-op="1">ExclusiveSum</button>
+        <button class="pill" data-op="2">PrefixMax</button>
+      </div>
+      <span class="sep">|</span>
+      <span class="lbl">Signal</span>
+      <div class="pill-group" id="signal-pills">
+        <button class="pill active-v" data-sig="pulses">Audio Pulses</button>
+        <button class="pill" data-sig="sine">Sine Waves</button>
+        <button class="pill" data-sig="noise">Random Noise</button>
+      </div>
+    </div>
+
+    <!-- Right controls: Size + Run buttons -->
+    <div class="card row">
+      <span class="lbl">Elements</span>
+      <div class="pill-group" id="size-pills">
+        <button class="pill" data-size="1024">1K</button>
+        <button class="pill active" data-size="4096">4K</button>
+        <button class="pill" data-size="65536">64K</button>
+        <button class="pill" data-size="262144">262K</button>
+        <button class="pill" data-size="1048576">1M</button>
+      </div>
+      <span class="sep">|</span>
+      <button id="btn-animate" class="btn active-violet">Shuffle &amp; Animate</button>
+      <button id="btn-turbo" class="btn active-ok">Turbo Sort + Bench</button>
+    </div>
+  </div>
+
+  <!-- Inspector Drawer -->
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript Source &amp; Compiled WGSL</h3>
+      <button id="btn-drawer-close" class="btn">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs">
+      <button class="drawer-tab active" data-src="purs">BitonicScan.purs</button>
+      <button class="drawer-tab" data-src="bitonicLocal">bitonic-local.wgsl</button>
+      <button class="drawer-tab" data-src="bitonicGlobal">bitonic-global.wgsl</button>
+      <button class="drawer-tab" data-src="prefixScan">prefix-scan.wgsl</button>
+      <button class="drawer-tab" data-src="scanCombine">scan-combine.wgsl</button>
+      <button class="drawer-tab" data-src="bitonicVis">bitonic-vis.wgsl</button>
+      <button class="drawer-tab" data-src="scanVis">scan-vis.wgsl</button>
+    </div>
+    <pre class="drawer-code" id="drawer-code">Loading...</pre>
+  </div>
+
+  <script type="module">
+    import * as cpu from './dist/bitonicscan.cpu.js';
+    import * as sortLocalLayout from './dist/bitonic-local.layout.js';
+    import * as sortGlobalLayout from './dist/bitonic-global.layout.js';
+    import * as scanLayout from './dist/prefix-scan.layout.js';
+    import * as combineLayout from './dist/scan-combine.layout.js';
+    import * as sortVisLayout from './dist/bitonic-vis.layout.js';
+    import * as scanVisLayout from './dist/scan-vis.layout.js';
+
+    const $ = (id) => document.getElementById(id);
+    const canvasGpu = $('canvas-gpu');
+    const canvasCpu = $('canvas-cpu');
+    const ctx2d = canvasCpu.getContext('2d');
+
+    const sources = {
+      purs: await (await fetch('./dist/BitonicScan.purs')).text(),
+      bitonicLocal: await (await fetch('./dist/bitonic-local.wgsl')).text(),
+      bitonicGlobal: await (await fetch('./dist/bitonic-global.wgsl')).text(),
+      prefixScan: await (await fetch('./dist/prefix-scan.wgsl')).text(),
+      scanCombine: await (await fetch('./dist/scan-combine.wgsl')).text(),
+      bitonicVis: await (await fetch('./dist/bitonic-vis.wgsl')).text(),
+      scanVis: await (await fetch('./dist/scan-vis.wgsl')).text(),
+    };
+
+    // =========================================================================
+    // APP STATE
+    // =========================================================================
+    const state = {
+      lab: 'sort',         // 'sort' | 'scan'
+      engine: 'gpu',       // 'gpu' | 'cpu'
+      gpuReady: false,
+      orderTag: 0,         // 0=Ascending, 1=Descending, 2=WaveSplit
+      visMode: 0,          // 0=Spectrum Bars, 1=64x64 Tapestry
+      scanOpTag: 0,        // 0=InclusiveSum, 1=ExclusiveSum, 2=PrefixMax
+      signalPreset: 'pulses',
+      count: 4096,
+      seed: 1337,
+      animQueue: [],
+      animStepIdx: 0,
+      animTotalSteps: 0,
+      animating: false,
+      lastAnimTime: 0,
+      // CPU buffers
+      cpuSortItems: [],
+      cpuScanInput: new Float32Array(0),
+      cpuScanOutput: new Float32Array(0),
+      scanMaxVal: 1.0,
+      scanInputMax: 1.0,
+      activeSortBuf: 0,    // 0 = sortBufA, 1 = sortBufB
+      verifying: false,
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function makeCpuOrder(tag) {
+      if (tag === 0) return cpu.Ascending.create(0);
+      if (tag === 1) return cpu.Descending.create(0);
+      return cpu.WaveSplit.create(0);
+    }
+
+    function makeCpuScanOp(tag) {
+      if (tag === 0) return cpu.InclusiveSum.create(0);
+      if (tag === 1) return cpu.ExclusiveSum.create(0);
+      return cpu.PrefixMax.create(0);
+    }
+
+    function generateSortData(n, seed) {
+      const items = new Array(n);
+      const buf = new ArrayBuffer(n * 8);
+      const view = new DataView(buf);
+      for (let i = 0; i < n; i++) {
+        const h = cpu.pcgHash(((i * 2654435761) ^ (seed * 2246822519)) | 0);
+        const key = Math.fround(cpu.rand01(h));
+        items[i] = { key, value: i };
+        view.setFloat32(i * 8, key, true);
+        view.setInt32(i * 8 + 4, i, true);
+      }
+      return { items, bytes: new Uint8Array(buf) };
+    }
+
+    function generateScanSignal(n, preset, seed) {
+      const arr = new Float32Array(n);
+      let maxIn = 0.001;
+      for (let i = 0; i < n; i++) {
+        const t = i / n;
+        let v = 0;
+        if (preset === 'pulses') {
+          const p1 = Math.exp(-Math.pow((t - 0.14) * 28, 2)) * 1.4;
+          const p2 = Math.exp(-Math.pow((t - 0.36) * 20, 2)) * 2.1;
+          const p3 = Math.exp(-Math.pow((t - 0.62) * 32, 2)) * 3.0;
+          const p4 = Math.exp(-Math.pow((t - 0.84) * 18, 2)) * 2.5;
+          const h = cpu.pcgHash(((i * 374761393) ^ (seed * 668265263)) | 0);
+          v = p1 + p2 + p3 + p4 + cpu.rand01(h) * 0.25;
+        } else if (preset === 'sine') {
+          v = 0.55 + 0.45 * Math.sin(t * Math.PI * 10.0) + 0.25 * Math.cos(t * Math.PI * 24.0 + 0.7);
+          v = Math.max(0.02, v);
+        } else {
+          const h = cpu.pcgHash(((i * 2654435761) ^ (seed * 1597334677)) | 0);
+          v = cpu.rand01(h) * 1.5;
+        }
+        v = Math.fround(v);
+        arr[i] = v;
+        if (v > maxIn) maxIn = v;
+      }
+      return { arr, maxIn };
+    }
+
+    function buildSortPasses(n, animateGranular) {
+      const passes = [];
+      if (animateGranular) {
+        // Show the local 256-tile sort in 8 clean sub-stages (k=2, 4, 8, 16, 32, 64, 128, 256)
+        let offset = 0;
+        for (let stage = 1; stage <= 8; stage++) {
+          const kLocal = 1 << stage;
+          passes.push({
+            type: 'local',
+            roundOffset: offset,
+            rounds: stage,
+            globalBlock: 0,
+            globalStride: 0,
+            label: `var<workgroup> local k=${kLocal} (${stage} barriers)`,
+          });
+          offset += stage;
+        }
+      } else {
+        // Turbo mode: ALL 36 local rounds in ONE workgroup dispatch!
+        passes.push({
+          type: 'local',
+          roundOffset: 0,
+          rounds: 36,
+          globalBlock: 0,
+          globalStride: 0,
+          label: 'var<workgroup> local k=2..256 (36 barriers)',
+        });
+      }
+
+      for (let k = 512; k <= n; k <<= 1) {
+        for (let j = k >> 1; j >= 256; j >>= 1) {
+          passes.push({
+            type: 'global',
+            roundOffset: 0,
+            rounds: 0,
+            globalBlock: k,
+            globalStride: j,
+            label: `Global merge k=${k.toLocaleString()}, j=${j.toLocaleString()}`,
+          });
+        }
+        // Final 8 rounds (j=128..1) collapsed into ONE var<workgroup> shared-memory pass!
+        passes.push({
+          type: 'local',
+          roundOffset: 28,
+          rounds: 8,
+          globalBlock: k,
+          globalStride: 0,
+          label: `var<workgroup> merge k=${k.toLocaleString()}, j=128..1 (8 barriers)`,
+        });
+      }
+      return passes;
+    }
+
+    let toastTimer = null;
+    function showToast(html, isErr = false, duration = 6500) {
+      const el = $('toast');
+      el.innerHTML = html;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast'; }, duration);
+    }
+
+    function updateTelemetry(stageText, perfText) {
+      const engEl = $('tel-engine');
+      if (state.engine === 'gpu') {
+        engEl.textContent = 'WebGPU var<workgroup>';
+        engEl.className = 'hi-gpu';
+      } else {
+        engEl.textContent = 'PureScript CPU runWorkgroup';
+        engEl.className = 'hi-cpu';
+      }
+      $('tel-n').textContent = state.count.toLocaleString();
+      $('tel-wgs').textContent = Math.ceil(state.count / 256).toLocaleString();
+      if (stageText !== undefined) $('tel-stage').textContent = stageText;
+      if (perfText !== undefined) $('tel-perf').textContent = perfText;
+    }
+
+    // =========================================================================
+    // WEBGPU BACKEND (ZERO-COPY COMPUTE + INSTANCED VISUALIZATION)
+    // =========================================================================
+    let gpu = null;
+
+    async function initWebGPU() {
+      if (!navigator.gpu) return false;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return false;
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'premultiplied' });
+
+      const mkCompute = (code) => device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
+      });
+
+      const mkRender = (code, blend = false) => device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: device.createShaderModule({ code }),
+          entryPoint: 'vs_main',
+          buffers: [sortVisLayout.VERTEX_LAYOUT],
+        },
+        fragment: {
+          module: device.createShaderModule({ code }),
+          entryPoint: 'fs_main',
+          targets: [{
+            format,
+            blend: blend ? {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            } : undefined,
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+
+      const pipeBitonicLocal = mkCompute(sources.bitonicLocal);
+      const pipeBitonicGlobal = mkCompute(sources.bitonicGlobal);
+      const pipePrefixScan = mkCompute(sources.prefixScan);
+      const pipeScanCombine = mkCompute(sources.scanCombine);
+      const pipeSortVis = mkRender(sources.bitonicVis, false);
+      const pipeScanVis = mkRender(sources.scanVis, true);
+
+      // Unit quad (2 triangles, 6 vertices)
+      const quadVerts = new Float32Array([
+        0, 0,  1, 0,  1, 1,
+        0, 0,  1, 1,  0, 1,
+      ]);
+      const quadBuf = device.createBuffer({
+        size: quadVerts.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(quadBuf, 0, quadVerts);
+
+      // Uniform ring buffer (512 aligned 256-byte slots = 128 KB) so all passes run in ONE submit!
+      const MAX_SLOTS = 512;
+      const SLOT_STRIDE = 256;
+      const uniformRing = device.createBuffer({
+        size: MAX_SLOTS * SLOT_STRIDE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const visUniformA = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const visUniformB = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
+      gpu = {
+        device,
+        context,
+        format,
+        pipeBitonicLocal,
+        pipeBitonicGlobal,
+        pipePrefixScan,
+        pipeScanCombine,
+        pipeSortVis,
+        pipeScanVis,
+        quadBuf,
+        uniformRing,
+        SLOT_STRIDE,
+        MAX_SLOTS,
+        visUniformA,
+        visUniformB,
+        // Dynamic buffers resized per N
+        allocatedN: 0,
+        sortBufA: null,
+        sortBufB: null,
+        scanRawBuf: null,
+        scanLevels: [],
+      };
+      return true;
+    }
+
+    function ensureGpuBuffers(n) {
+      if (!gpu || gpu.allocatedN === n) return;
+      if (gpu.sortBufA) gpu.sortBufA.destroy();
+      if (gpu.sortBufB) gpu.sortBufB.destroy();
+      if (gpu.scanRawBuf) gpu.scanRawBuf.destroy();
+      for (const lvl of gpu.scanLevels) {
+        lvl.bufA.destroy();
+        lvl.bufB.destroy();
+      }
+      gpu.scanLevels = [];
+
+      const sortBytes = n * 8;
+      gpu.sortBufA = gpu.device.createBuffer({
+        size: sortBytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      gpu.sortBufB = gpu.device.createBuffer({
+        size: sortBytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+
+      // Raw input signal buffer for zero-copy background overlay
+      gpu.scanRawBuf = gpu.device.createBuffer({
+        size: n * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+
+      // Build hierarchical multi-block scan levels: level 0 = N, level 1 = N/256, level 2 = N/65536...
+      let len = n;
+      while (true) {
+        const numBlocks = Math.ceil(len / 256);
+        const totalFloats = len > 256 ? len + numBlocks : len;
+        const byteSize = Math.max(16, totalFloats * 4);
+        const bufA = gpu.device.createBuffer({
+          size: byteSize,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+        });
+        const bufB = gpu.device.createBuffer({
+          size: byteSize,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+        });
+        gpu.scanLevels.push({ len, numBlocks, totalFloats, bufA, bufB });
+        if (len <= 256) break;
+        len = numBlocks;
+      }
+      gpu.allocatedN = n;
+    }
+
+    function encodeSortPass(encoder, slotIdx, pass, orderTag, totalCount) {
+      const pBytes = new Uint8Array(sortLocalLayout.LAYOUT.SortParams.size);
+      sortLocalLayout.packSortParams({
+        order: makeCpuOrder(orderTag),
+        roundOffset: pass.roundOffset,
+        rounds: pass.rounds,
+        globalBlock: pass.globalBlock,
+        globalStride: pass.globalStride,
+        totalCount,
+      }, new DataView(pBytes.buffer), 0);
+      gpu.device.queue.writeBuffer(gpu.uniformRing, slotIdx * gpu.SLOT_STRIDE, pBytes);
+
+      const inBuf = state.activeSortBuf === 0 ? gpu.sortBufA : gpu.sortBufB;
+      const outBuf = state.activeSortBuf === 0 ? gpu.sortBufB : gpu.sortBufA;
+      const pipe = pass.type === 'local' ? gpu.pipeBitonicLocal : gpu.pipeBitonicGlobal;
+      const bg = gpu.device.createBindGroup({
+        layout: pipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: gpu.uniformRing, offset: slotIdx * gpu.SLOT_STRIDE, size: sortLocalLayout.LAYOUT.SortParams.size } },
+          { binding: 1, resource: { buffer: inBuf } },
+          { binding: 2, resource: { buffer: outBuf } },
+        ],
+      });
+      const cp = encoder.beginComputePass();
+      cp.setPipeline(pipe);
+      cp.setBindGroup(0, bg);
+      cp.dispatchWorkgroups(Math.ceil(totalCount / 256));
+      cp.end();
+      state.activeSortBuf = 1 - state.activeSortBuf;
+    }
+
+    // Recursive multi-level hierarchical GPU Prefix Scan (handles 256 up to 16M elements in ONE submit!)
+    function encodeHierarchicalScan(encoder, levelIdx, opTag, slotState) {
+      const lvl = gpu.scanLevels[levelIdx];
+      const { len, numBlocks, totalFloats, bufA, bufB } = lvl;
+
+      const writeScanU = (params) => {
+        const slot = slotState.next++;
+        const bytes = new Uint8Array(scanLayout.LAYOUT.ScanParams.size);
+        scanLayout.packScanParams(params, new DataView(bytes.buffer), 0);
+        gpu.device.queue.writeBuffer(gpu.uniformRing, slot * gpu.SLOT_STRIDE, bytes);
+        return slot;
+      };
+
+      const dispatchCompute = (pipe, slot, inBuf, outBuf, count) => {
+        const bg = gpu.device.createBindGroup({
+          layout: pipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: gpu.uniformRing, offset: slot * gpu.SLOT_STRIDE, size: scanLayout.LAYOUT.ScanParams.size } },
+            { binding: 1, resource: { buffer: inBuf } },
+            { binding: 2, resource: { buffer: outBuf } },
+          ],
+        });
+        const cp = encoder.beginComputePass();
+        cp.setPipeline(pipe);
+        cp.setBindGroup(0, bg);
+        cp.dispatchWorkgroups(Math.ceil(count / 256));
+        cp.end();
+      };
+
+      // Base case: fits in a single 256-thread var<workgroup> tile!
+      if (len <= 256) {
+        const s0 = writeScanU({ op: makeCpuScanOp(opTag), rounds: 8, mode: 0, dataLen: len, totalsOffset: len, blockSize: 256 });
+        dispatchCompute(gpu.pipePrefixScan, s0, bufA, bufB, len);
+        return bufB;
+      }
+
+      // Pass 1: Workgroup inclusive scan on each 256-element tile (mode = 3)
+      const s1 = writeScanU({ op: makeCpuScanOp(opTag), rounds: 8, mode: 3, dataLen: len, totalsOffset: len, blockSize: 256 });
+      dispatchCompute(gpu.pipePrefixScan, s1, bufA, bufB, totalFloats);
+
+      // Pass 2: Extract block inclusive totals into [len .. len + numBlocks - 1]
+      const s2 = writeScanU({ op: makeCpuScanOp(opTag), rounds: 8, mode: 1, dataLen: len, totalsOffset: len, blockSize: 256 });
+      dispatchCompute(gpu.pipeScanCombine, s2, bufB, bufA, totalFloats);
+
+      // Copy extracted block totals into next level's bufA[0 .. numBlocks - 1]
+      const nextLvl = gpu.scanLevels[levelIdx + 1];
+      encoder.copyBufferToBuffer(bufA, len * 4, nextLvl.bufA, 0, numBlocks * 4);
+
+      // Pass 3: Recursively scan block totals (inclusive sum for InclusiveSum/ExclusiveSum, PrefixMax for PrefixMax)
+      const totalsOpTag = opTag === 1 ? 0 : opTag;
+      const scannedTotalsBuf = encodeHierarchicalScan(encoder, levelIdx + 1, totalsOpTag, slotState);
+
+      // Copy scanned block totals back into bufA[len .. len + numBlocks - 1]
+      encoder.copyBufferToBuffer(scannedTotalsBuf, 0, bufA, len * 4, numBlocks * 4);
+
+      // Pass 4: Combine scanned block offsets into every element (and apply 1-index right shift for ExclusiveSum)
+      const s4 = writeScanU({ op: makeCpuScanOp(opTag), rounds: 8, mode: 2, dataLen: len, totalsOffset: len, blockSize: 256 });
+      dispatchCompute(gpu.pipeScanCombine, s4, bufA, bufB, totalFloats);
+
+      return bufB;
+    }
+
+    async function readbackBuffer(srcBuf, byteLength) {
+      const staging = gpu.device.createBuffer({
+        size: byteLength,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      const enc = gpu.device.createCommandEncoder();
+      enc.copyBufferToBuffer(srcBuf, 0, staging, 0, byteLength);
+      gpu.device.queue.submit([enc.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      const copy = new Uint8Array(staging.getMappedRange()).slice();
+      staging.unmap();
+      staging.destroy();
+      return copy;
+    }
+
+    // =========================================================================
+    // CPU PURE-SCRIPT ENGINE (`Purwgsl.Workgroup.runWorkgroup`)
+    // =========================================================================
+    function runCpuSortPass(pass, orderTag, totalCount) {
+      const p = {
+        order: makeCpuOrder(orderTag),
+        roundOffset: pass.roundOffset,
+        rounds: pass.rounds,
+        globalBlock: pass.globalBlock,
+        globalStride: pass.globalStride,
+        totalCount,
+      };
+      if (pass.type === 'local') {
+        state.cpuSortItems = cpu.runWorkgroup(256)(pass.rounds)(cpu.loadBitonic)(cpu.stepBitonic)(cpu.storeBitonic)(p)(state.cpuSortItems);
+      } else {
+        const prev = state.cpuSortItems;
+        const next = new Array(prev.length);
+        for (let i = 0; i < prev.length; i++) {
+          next[i] = cpu.stepBitonicGlobal(p)(prev)(i);
+        }
+        state.cpuSortItems = next;
+      }
+    }
+
+    function runCpuHierarchicalScan(arr, opTag) {
+      const n = arr.length;
+      if (n <= 256) {
+        const p = { op: makeCpuScanOp(opTag), rounds: 8, mode: 0, dataLen: n, totalsOffset: n, blockSize: 256 };
+        return Float32Array.from(cpu.runWorkgroup(256)(8)(cpu.loadScan)(cpu.stepScan)(cpu.storeScan)(p)(Array.from(arr)));
+      }
+      const numBlocks = Math.ceil(n / 256);
+      const padded = new Array(n + numBlocks).fill(0);
+      for (let i = 0; i < n; i++) padded[i] = arr[i];
+
+      const p1 = { op: makeCpuScanOp(opTag), rounds: 8, mode: 3, dataLen: n, totalsOffset: n, blockSize: 256 };
+      const b1 = cpu.runWorkgroup(256)(8)(cpu.loadScan)(cpu.stepScan)(cpu.storeScan)(p1)(padded);
+
+      const p2 = { op: makeCpuScanOp(opTag), rounds: 8, mode: 1, dataLen: n, totalsOffset: n, blockSize: 256 };
+      const b2 = new Array(b1.length);
+      for (let i = 0; i < b1.length; i++) b2[i] = cpu.stepScanCombine(p2)(b1)(i);
+
+      const totals = new Float32Array(numBlocks);
+      for (let b = 0; b < numBlocks; b++) totals[b] = b2[n + b];
+      const scannedTotals = runCpuHierarchicalScan(totals, opTag === 1 ? 0 : opTag);
+      for (let b = 0; b < numBlocks; b++) b2[n + b] = scannedTotals[b];
+
+      const p4 = { op: makeCpuScanOp(opTag), rounds: 8, mode: 2, dataLen: n, totalsOffset: n, blockSize: 256 };
+      const out = new Float32Array(n);
+      for (let i = 0; i < n; i++) out[i] = Math.fround(cpu.stepScanCombine(p4)(b2)(i));
+      return out;
+    }
+
+    // =========================================================================
+    // ACTIONS: SHUFFLE, ANIMATE, TURBO BENCHMARK, SCAN
+    // =========================================================================
+    async function resetDataAndStart(animate) {
+      state.seed = (state.seed + 7919) | 0;
+      state.animating = false;
+
+      if (state.lab === 'sort') {
+        // Keep CPU mode responsive if user clicked 262K/1M while on CPU
+        if (state.engine === 'cpu' && state.count > 4096) {
+          state.count = 4096;
+          syncSizePills();
+          showToast('CPU mode capped at <b>4,096</b> elements for smooth interactive visualization. Switch to <b>WebGPU</b> for 64K, 262K, and 1M!', false, 4500);
+        }
+        const { items, bytes } = generateSortData(state.count, state.seed);
+        state.cpuSortItems = items;
+        if (state.gpuReady) {
+          ensureGpuBuffers(state.count);
+          gpu.device.queue.writeBuffer(gpu.sortBufA, 0, bytes);
+          state.activeSortBuf = 0;
+        }
+        if (animate) {
+          state.animQueue = buildSortPasses(state.count, true);
+          state.animStepIdx = 0;
+          state.animTotalSteps = state.animQueue.length;
+          state.animating = true;
+          updateTelemetry(`Starting ${state.animTotalSteps} passes...`, 'Animating');
+        } else {
+          await runTurboSort();
+        }
+      } else {
+        await runPrefixScan(true);
+      }
+    }
+
+    async function runTurboSort() {
+      state.animating = false;
+      const n = state.count;
+      const { items, bytes } = generateSortData(n, state.seed);
+      state.cpuSortItems = items;
+
+      // Baseline JS Array.prototype.sort timing on the EXACT same key-value array
+      const jsCopy = items.map((it) => ({ key: it.key, value: it.value }));
+      const tJs0 = performance.now();
+      if (state.orderTag === 0) {
+        jsCopy.sort((a, b) => a.key - b.key || a.value - b.value);
+      } else if (state.orderTag === 1) {
+        jsCopy.sort((a, b) => b.key - a.key || b.value - a.value);
+      } else {
+        const half = n >> 1;
+        const left = jsCopy.slice(0, half).sort((a, b) => a.key - b.key || a.value - b.value);
+        const right = jsCopy.slice(half).sort((a, b) => b.key - a.key || b.value - a.value);
+        left.concat(right);
+      }
+      const jsMs = performance.now() - tJs0;
+
+      const passes = buildSortPasses(n, false);
+
+      if (state.engine === 'gpu' && state.gpuReady) {
+        ensureGpuBuffers(n);
+        gpu.device.queue.writeBuffer(gpu.sortBufA, 0, bytes);
+        state.activeSortBuf = 0;
+
+        const t0 = performance.now();
+        const enc = gpu.device.createCommandEncoder();
+        for (let i = 0; i < passes.length; i++) {
+          encodeSortPass(enc, i, passes[i], state.orderTag, n);
+        }
+        gpu.device.queue.submit([enc.finish()]);
+        await gpu.device.queue.onSubmittedWorkDone();
+        const gpuMs = performance.now() - t0;
+
+        const speedup = jsMs / Math.max(0.05, gpuMs);
+        updateTelemetry(`Sorted (${passes.length} dispatches)`, `GPU ${gpuMs.toFixed(2)} ms vs JS ${jsMs.toFixed(1)} ms (${speedup.toFixed(1)}x)`);
+        showToast(
+          `<b>Turbo Bitonic Sort (${n.toLocaleString()} items)</b>: WebGPU <code>var&lt;workgroup&gt;</code> = <b>${gpuMs.toFixed(2)} ms</b> (${passes.length} dispatches) vs JS <code>Array.sort</code> = <b>${jsMs.toFixed(1)} ms</b> (<b>${speedup.toFixed(1)}x speedup</b>)`
+        );
+      } else {
+        const t0 = performance.now();
+        for (const pass of passes) {
+          runCpuSortPass(pass, state.orderTag, n);
+        }
+        const cpuMs = performance.now() - t0;
+        updateTelemetry(`Sorted on CPU (${passes.length} passes)`, `PureScript CPU ${cpuMs.toFixed(1)} ms`);
+      }
+    }
+
+    async function runPrefixScan(showBench = false) {
+      state.animating = false;
+      if (state.engine === 'cpu' && state.count > 65536) {
+        state.count = 65536;
+        syncSizePills();
+      }
+      const n = state.count;
+      const { arr, maxIn } = generateScanSignal(n, state.signalPreset, state.seed);
+      state.cpuScanInput = arr;
+      state.scanInputMax = maxIn;
+
+      // Exact JS reference timing + normalization max
+      const tJs0 = performance.now();
+      let acc = state.scanOpTag === 2 ? -1e20 : 0;
+      let maxOut = 0.0001;
+      const jsOut = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        if (state.scanOpTag === 0) { acc += arr[i]; jsOut[i] = acc; }
+        else if (state.scanOpTag === 1) { jsOut[i] = acc; acc += arr[i]; }
+        else { acc = Math.max(acc, arr[i]); jsOut[i] = acc; }
+        if (jsOut[i] > maxOut) maxOut = jsOut[i];
+      }
+      const jsMs = performance.now() - tJs0;
+      state.scanMaxVal = maxOut;
+
+      if (state.engine === 'gpu' && state.gpuReady) {
+        ensureGpuBuffers(n);
+        gpu.device.queue.writeBuffer(gpu.scanRawBuf, 0, arr);
+        gpu.device.queue.writeBuffer(gpu.scanLevels[0].bufA, 0, arr);
+
+        const t0 = performance.now();
+        const enc = gpu.device.createCommandEncoder();
+        const slotState = { next: 0 };
+        encodeHierarchicalScan(enc, 0, state.scanOpTag, slotState);
+        gpu.device.queue.submit([enc.finish()]);
+        await gpu.device.queue.onSubmittedWorkDone();
+        const gpuMs = performance.now() - t0;
+
+        const levels = gpu.scanLevels.length;
+        const mps = (n / 1e6) / Math.max(0.0001, gpuMs / 1000);
+        const opName = ['InclusiveSum', 'ExclusiveSum', 'PrefixMax'][state.scanOpTag];
+        updateTelemetry(
+          `${opName} (${levels}-level tree, final=${jsOut[n - 1].toFixed(1)})`,
+          `GPU ${gpuMs.toFixed(2)} ms (${mps.toFixed(0)} M/s) | JS ${jsMs.toFixed(2)} ms`
+        );
+        if (showBench) {
+          showToast(
+            `<b>Hierarchical ${opName} (${n.toLocaleString()} floats)</b>: ${levels}-level <code>var&lt;workgroup&gt;</code> scan finished in <b>${gpuMs.toFixed(2)} ms</b> (${mps.toFixed(0)} M elems/s, final = <code>${jsOut[n - 1].toFixed(2)}</code>)`
+          );
+        }
+      } else {
+        const t0 = performance.now();
+        state.cpuScanOutput = runCpuHierarchicalScan(arr, state.scanOpTag);
+        const cpuMs = performance.now() - t0;
+        const opName = ['InclusiveSum', 'ExclusiveSum', 'PrefixMax'][state.scanOpTag];
+        updateTelemetry(
+          `${opName} (CPU runWorkgroup, final=${state.cpuScanOutput[n - 1].toFixed(1)})`,
+          `PureScript CPU ${cpuMs.toFixed(1)} ms`
+        );
+      }
+    }
+
+    // =========================================================================
+    // LIVE VERIFY CPU === GPU PARITY ON USER HARDWARE
+    // =========================================================================
+    async function verifyCpuGpuParity() {
+      if (!state.gpuReady) {
+        showToast('WebGPU is unavailable in this browser; CPU reference mode is active.', true);
+        return;
+      }
+      if (state.verifying) return;
+      state.verifying = true;
+      try {
+      if (state.lab === 'sort') {
+        const N = 1024;
+        const prevN = state.count;
+        const { items, bytes } = generateSortData(N, state.seed + 99);
+        const passes = buildSortPasses(N, false);
+
+        // Run PureScript CPU (runWorkgroup + stepBitonicGlobal)
+        let cBuf = items;
+        for (const pass of passes) {
+          const p = {
+            order: makeCpuOrder(state.orderTag),
+            roundOffset: pass.roundOffset,
+            rounds: pass.rounds,
+            globalBlock: pass.globalBlock,
+            globalStride: pass.globalStride,
+            totalCount: N,
+          };
+          if (pass.type === 'local') {
+            cBuf = cpu.runWorkgroup(256)(pass.rounds)(cpu.loadBitonic)(cpu.stepBitonic)(cpu.storeBitonic)(p)(cBuf);
+          } else {
+            const next = new Array(N);
+            for (let i = 0; i < N; i++) next[i] = cpu.stepBitonicGlobal(p)(cBuf)(i);
+            cBuf = next;
+          }
+        }
+
+        // Run WebGPU (bitonic-local.wgsl + bitonic-global.wgsl)
+        ensureGpuBuffers(N);
+        gpu.device.queue.writeBuffer(gpu.sortBufA, 0, bytes);
+        state.activeSortBuf = 0;
+        const enc = gpu.device.createCommandEncoder();
+        for (let i = 0; i < passes.length; i++) {
+          encodeSortPass(enc, i, passes[i], state.orderTag, N);
+        }
+        gpu.device.queue.submit([enc.finish()]);
+        const outBuf = state.activeSortBuf === 0 ? gpu.sortBufA : gpu.sortBufB;
+        const raw = await readbackBuffer(outBuf, N * 8);
+        const view = new DataView(raw.buffer);
+
+        let mismatches = 0;
+        let maxKeyDiff = 0;
+        const seen = new Set();
+        for (let i = 0; i < N; i++) {
+          const gItem = sortLocalLayout.unpackSortItem(view, i * 8);
+          seen.add(gItem.value);
+          const dk = Math.abs(gItem.key - cBuf[i].key);
+          maxKeyDiff = Math.max(maxKeyDiff, dk);
+          if (gItem.value !== cBuf[i].value || dk > 1e-6) mismatches++;
+        }
+
+        // Restore active demo buffer size
+        if (prevN !== N) {
+          ensureGpuBuffers(prevN);
+          await resetDataAndStart(false);
+        }
+
+        const orderName = ['Ascending', 'Descending', 'WaveSplit'][state.orderTag];
+        if (mismatches === 0 && seen.size === N) {
+          showToast(
+            `<b>CPU = GPU PARITY PASS (${orderName}, N=${N})</b>: <b>${N}/${N}</b> bit-exact matches, <code>0</code> order violations, <code>max delta = ${maxKeyDiff.toExponential(2)}</code>!`
+          );
+        } else {
+          showToast(`PARITY MISMATCH: ${mismatches} diffs, unique=${seen.size}/${N}`, true);
+        }
+      } else {
+        const N = 4096;
+        const prevN = state.count;
+        const { arr } = generateScanSignal(N, state.signalPreset, state.seed + 77);
+        const cpuOut = runCpuHierarchicalScan(arr, state.scanOpTag);
+
+        ensureGpuBuffers(N);
+        gpu.device.queue.writeBuffer(gpu.scanLevels[0].bufA, 0, arr);
+        const enc = gpu.device.createCommandEncoder();
+        const outBuf = encodeHierarchicalScan(enc, 0, state.scanOpTag, { next: 0 });
+        gpu.device.queue.submit([enc.finish()]);
+        const raw = await readbackBuffer(outBuf, N * 4);
+        const gpuOut = new Float32Array(raw.buffer);
+
+        let maxDiff = 0;
+        for (let i = 0; i < N; i++) {
+          maxDiff = Math.max(maxDiff, Math.abs(gpuOut[i] - cpuOut[i]));
+        }
+
+        if (prevN !== N) {
+          ensureGpuBuffers(prevN);
+          await runPrefixScan(false);
+        }
+
+        const opName = ['InclusiveSum', 'ExclusiveSum', 'PrefixMax'][state.scanOpTag];
+        if (maxDiff < 1e-2) {
+          showToast(
+            `<b>CPU = GPU PARITY PASS (${opName}, N=${N})</b>: 16 workgroups verified, <code>max delta = ${maxDiff.toExponential(2)}</code>, final = <code>${gpuOut[N - 1].toFixed(2)}</code>!`
+          );
+        } else {
+          showToast(`PARITY MISMATCH (${opName}): max delta = ${maxDiff.toExponential(3)}`, true);
+        }
+      }
+      } finally {
+        state.verifying = false;
+      }
+    }
+
+    // =========================================================================
+    // RENDERING (ZERO-COPY WEBGPU OR CANVAS 2D CPU FALLBACK)
+    // =========================================================================
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (canvasGpu.width !== w || canvasGpu.height !== h) {
+        canvasGpu.width = w;
+        canvasGpu.height = h;
+      }
+      if (canvasCpu.width !== w || canvasCpu.height !== h) {
+        canvasCpu.width = w;
+        canvasCpu.height = h;
+      }
+    }
+
+    function spectrumCss(tRaw) {
+      const t = Math.max(0, Math.min(1, tRaw));
+      const r = Math.round(Math.max(0, Math.min(1, 0.52 + 0.48 * Math.cos(6.283185 * (t * 0.85 + 0.02)))) * 255);
+      const g = Math.round(Math.max(0, Math.min(1, 0.52 + 0.48 * Math.cos(6.283185 * (t * 0.85 + 0.34)))) * 255);
+      const b = Math.round(Math.max(0, Math.min(1, 0.54 + 0.46 * Math.cos(6.283185 * (t * 0.85 + 0.67)))) * 255);
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function renderGpuFrame(nowSec) {
+      if (!gpu || !gpu.sortBufA || state.verifying) return;
+      const renderN = Math.min(state.count, gpu.allocatedN);
+      if (renderN <= 0) return;
+      const enc = gpu.device.createCommandEncoder();
+      const view = gpu.context.getCurrentTexture().createView();
+      const rp = enc.beginRenderPass({
+        colorAttachments: [{
+          view,
+          clearValue: { r: 0.032, g: 0.048, b: 0.095, a: 1.0 },
+          loadOp: 'clear',
+          storeOp: 'store',
+        }],
+      });
+
+      if (state.lab === 'sort') {
+        const instCount = state.visMode === 1 ? 4096 : Math.min(renderN, 2048);
+        const vp = new Uint8Array(16);
+        sortVisLayout.packVisParams({
+          visMode: state.visMode,
+          count: instCount,
+          maxVal: 1.0,
+          time: nowSec,
+        }, new DataView(vp.buffer), 0);
+        gpu.device.queue.writeBuffer(gpu.visUniformA, 0, vp);
+
+        const activeBuf = state.activeSortBuf === 0 ? gpu.sortBufA : gpu.sortBufB;
+        const bg = gpu.device.createBindGroup({
+          layout: gpu.pipeSortVis.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: gpu.visUniformA } },
+            { binding: 1, resource: { buffer: activeBuf, offset: 0, size: renderN * 8 } },
+          ],
+        });
+        rp.setPipeline(gpu.pipeSortVis);
+        rp.setVertexBuffer(0, gpu.quadBuf);
+        rp.setBindGroup(0, bg);
+        rp.draw(6, instCount);
+      } else {
+        const instCount = Math.min(renderN, 1024);
+
+        // Layer 1: Raw input signal (subtle indigo backdrop)
+        const vpRaw = new Uint8Array(16);
+        scanVisLayout.packVisParams({
+          visMode: 1,
+          count: instCount,
+          maxVal: state.scanInputMax * 1.15,
+          time: nowSec,
+        }, new DataView(vpRaw.buffer), 0);
+        gpu.device.queue.writeBuffer(gpu.visUniformA, 0, vpRaw);
+
+        const bgRaw = gpu.device.createBindGroup({
+          layout: gpu.pipeScanVis.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: gpu.visUniformA } },
+            { binding: 1, resource: { buffer: gpu.scanRawBuf, offset: 0, size: renderN * 4 } },
+          ],
+        });
+        rp.setPipeline(gpu.pipeScanVis);
+        rp.setVertexBuffer(0, gpu.quadBuf);
+        rp.setBindGroup(0, bgRaw);
+        rp.draw(6, instCount);
+
+        // Layer 2: Scanned output curve (bright cyan-emerald)
+        const vpOut = new Uint8Array(16);
+        scanVisLayout.packVisParams({
+          visMode: 0,
+          count: instCount,
+          maxVal: state.scanMaxVal * 1.05,
+          time: nowSec,
+        }, new DataView(vpOut.buffer), 0);
+        gpu.device.queue.writeBuffer(gpu.visUniformB, 0, vpOut);
+
+        const bgOut = gpu.device.createBindGroup({
+          layout: gpu.pipeScanVis.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: gpu.visUniformB } },
+            { binding: 1, resource: { buffer: gpu.scanLevels[0].bufB, offset: 0, size: renderN * 4 } },
+          ],
+        });
+        rp.setBindGroup(0, bgOut);
+        rp.draw(6, instCount);
+      }
+
+      rp.end();
+      gpu.device.queue.submit([enc.finish()]);
+    }
+
+    function renderCpuFrame() {
+      const w = canvasCpu.width;
+      const h = canvasCpu.height;
+      ctx2d.fillStyle = '#080c18';
+      ctx2d.fillRect(0, 0, w, h);
+
+      if (state.lab === 'sort') {
+        const items = state.cpuSortItems;
+        if (!items.length) return;
+        if (state.visMode === 1) {
+          const cols = 64;
+          const padX = w * 0.03;
+          const padTop = h * 0.12;
+          const padBot = h * 0.11;
+          const cellW = (w - padX * 2) / cols;
+          const cellH = (h - padTop - padBot) / cols;
+          for (let i = 0; i < 4096; i++) {
+            const idx = Math.min(items.length - 1, Math.floor((i / 4096) * items.length));
+            const row = Math.floor(i / cols);
+            const col = i - row * cols;
+            ctx2d.fillStyle = spectrumCss(items[idx].key);
+            ctx2d.fillRect(padX + col * cellW + 0.5, padTop + row * cellH + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1));
+          }
+        } else {
+          const bars = Math.min(items.length, 1024);
+          const padX = w * 0.02;
+          const baseY = h * 0.91;
+          const maxH = h * 0.76;
+          const barW = (w - padX * 2) / bars;
+          for (let i = 0; i < bars; i++) {
+            const idx = Math.min(items.length - 1, Math.floor((i / bars) * items.length));
+            const val = Math.max(0, Math.min(1, items[idx].key));
+            const bh = Math.max(4, val * maxH);
+            ctx2d.fillStyle = spectrumCss(val);
+            ctx2d.fillRect(padX + i * barW, baseY - bh, Math.max(1, barW * 0.9), bh);
+          }
+        }
+      } else {
+        const raw = state.cpuScanInput;
+        const out = state.cpuScanOutput;
+        if (!out.length) return;
+        const bars = Math.min(out.length, 1024);
+        const padX = w * 0.02;
+        const baseY = h * 0.91;
+        const maxH = h * 0.76;
+        const barW = (w - padX * 2) / bars;
+
+        // Raw backdrop
+        ctx2d.fillStyle = 'rgba(99, 134, 240, 0.35)';
+        for (let i = 0; i < bars; i++) {
+          const idx = Math.min(raw.length - 1, Math.floor((i / bars) * raw.length));
+          const bh = (raw[idx] / Math.max(0.0001, state.scanInputMax * 1.15)) * maxH;
+          ctx2d.fillRect(padX + i * barW, baseY - bh, Math.max(1, barW), bh);
+        }
+        // Scanned foreground
+        const grad = ctx2d.createLinearGradient(0, baseY - maxH, 0, baseY);
+        grad.addColorStop(0, '#3df7db');
+        grad.addColorStop(1, '#1052c7');
+        ctx2d.fillStyle = grad;
+        for (let i = 0; i < bars; i++) {
+          const idx = Math.min(out.length - 1, Math.floor((i / bars) * out.length));
+          const bh = (out[idx] / Math.max(0.0001, state.scanMaxVal * 1.05)) * maxH;
+          ctx2d.fillRect(padX + i * barW, baseY - bh, Math.max(1, barW * 1.05), bh);
+        }
+      }
+    }
+
+    function frame(nowMs) {
+      resizeCanvases();
+
+      // Step animated bitonic sort at a pleasant watchable rhythm (~110 ms per pass)
+      if (state.lab === 'sort' && state.animating && nowMs - state.lastAnimTime >= 110) {
+        state.lastAnimTime = nowMs;
+        if (state.animStepIdx < state.animQueue.length) {
+          const pass = state.animQueue[state.animStepIdx];
+          if (state.engine === 'gpu' && state.gpuReady) {
+            const enc = gpu.device.createCommandEncoder();
+            encodeSortPass(enc, 0, pass, state.orderTag, state.count);
+            gpu.device.queue.submit([enc.finish()]);
+          } else {
+            runCpuSortPass(pass, state.orderTag, state.count);
+          }
+          state.animStepIdx++;
+          updateTelemetry(
+            `Pass ${state.animStepIdx}/${state.animTotalSteps}: ${pass.label}`,
+            state.animStepIdx === state.animTotalSteps ? 'Sorted 100%!' : 'Sorting...'
+          );
+        } else {
+          state.animating = false;
+        }
+      }
+
+      if (state.engine === 'gpu' && state.gpuReady) {
+        renderGpuFrame(nowMs * 0.001);
+      } else {
+        renderCpuFrame();
+      }
+      requestAnimationFrame(frame);
+    }
+
+    // =========================================================================
+    // UI WIRING
+    // =========================================================================
+    function syncSizePills() {
+      document.querySelectorAll('#size-pills .pill').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.size) === state.count);
+      });
+    }
+
+    function setEngine(eng) {
+      if (eng === 'gpu' && !state.gpuReady) {
+        showToast('WebGPU is not available on this device. Running PureScript CPU mode.', true);
+        return;
+      }
+      state.engine = eng;
+      canvasGpu.style.display = eng === 'gpu' ? 'block' : 'none';
+      canvasCpu.style.display = eng === 'cpu' ? 'block' : 'none';
+      $('btn-gpu').classList.toggle('active-gpu', eng === 'gpu');
+      $('btn-cpu').classList.toggle('active-cpu', eng === 'cpu');
+      resetDataAndStart(state.lab === 'sort');
+    }
+
+    function setLab(lab) {
+      state.lab = lab;
+      $('btn-lab-sort').classList.toggle('active-gpu', lab === 'sort');
+      $('btn-lab-scan').classList.toggle('active-gpu', lab === 'scan');
+      $('sort-controls').style.display = lab === 'sort' ? 'flex' : 'none';
+      $('scan-controls').style.display = lab === 'scan' ? 'flex' : 'none';
+      $('btn-animate').style.display = lab === 'sort' ? 'inline-flex' : 'none';
+      $('btn-turbo').textContent = lab === 'sort' ? 'Turbo Sort + Bench' : 'Run Scan + Bench';
+      resetDataAndStart(lab === 'sort');
+    }
+
+    $('btn-lab-sort').onclick = () => setLab('sort');
+    $('btn-lab-scan').onclick = () => setLab('scan');
+    $('btn-gpu').onclick = () => setEngine('gpu');
+    $('btn-cpu').onclick = () => setEngine('cpu');
+    $('btn-parity').onclick = () => verifyCpuGpuParity();
+    $('btn-animate').onclick = () => resetDataAndStart(true);
+    $('btn-turbo').onclick = () => state.lab === 'sort' ? runTurboSort() : runPrefixScan(true);
+
+    document.querySelectorAll('#order-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.orderTag = Number(btn.dataset.order);
+        document.querySelectorAll('#order-pills .pill').forEach((b) => b.classList.toggle('active', b === btn));
+        resetDataAndStart(true);
+      };
+    });
+
+    document.querySelectorAll('#vis-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.visMode = Number(btn.dataset.vis);
+        document.querySelectorAll('#vis-pills .pill').forEach((b) => b.classList.toggle('active-v', b === btn));
+      };
+    });
+
+    document.querySelectorAll('#scanop-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.scanOpTag = Number(btn.dataset.op);
+        document.querySelectorAll('#scanop-pills .pill').forEach((b) => b.classList.toggle('active', b === btn));
+        runPrefixScan(false);
+      };
+    });
+
+    document.querySelectorAll('#signal-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.signalPreset = btn.dataset.sig;
+        document.querySelectorAll('#signal-pills .pill').forEach((b) => b.classList.toggle('active-v', b === btn));
+        runPrefixScan(false);
+      };
+    });
+
+    document.querySelectorAll('#size-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.count = Number(btn.dataset.size);
+        syncSizePills();
+        resetDataAndStart(state.lab === 'sort' && state.count <= 65536);
+      };
+    });
+
+    // Code Drawer
+    let activeTab = 'purs';
+    function renderDrawer() {
+      $('drawer-code').textContent = sources[activeTab] || '';
+    }
+    $('btn-code').onclick = () => {
+      $('drawer').classList.toggle('open');
+      renderDrawer();
+    };
+    $('btn-drawer-close').onclick = () => $('drawer').classList.remove('open');
+    document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((tab) => {
+      tab.onclick = () => {
+        activeTab = tab.dataset.src;
+        document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderDrawer();
+      };
+    });
+
+    // =========================================================================
+    // BOOTSTRAP
+    // =========================================================================
+    state.gpuReady = await initWebGPU();
+    if (!state.gpuReady) {
+      state.engine = 'cpu';
+      canvasGpu.style.display = 'none';
+      canvasCpu.style.display = 'block';
+      $('btn-gpu').classList.remove('active-gpu');
+      $('btn-cpu').classList.add('active-cpu');
+      showToast('WebGPU unavailable: running live PureScript CPU reference (`Purwgsl.Workgroup.runWorkgroup`).');
+    }
+    await resetDataAndStart(true);
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

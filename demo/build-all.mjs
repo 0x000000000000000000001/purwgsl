@@ -83,6 +83,18 @@ const demos = [
       'filterlab.cpu.js', 'FilterLab.purs', 'sample-kingdom.jpg',
     ],
   },
+  {
+    slug: 'bitonic-scan',
+    files: [
+      'bitonic-local.wgsl', 'bitonic-local.layout.js',
+      'bitonic-global.wgsl', 'bitonic-global.layout.js',
+      'prefix-scan.wgsl', 'prefix-scan.layout.js',
+      'scan-combine.wgsl', 'scan-combine.layout.js',
+      'bitonic-vis.wgsl', 'bitonic-vis.layout.js',
+      'scan-vis.wgsl', 'scan-vis.layout.js',
+      'bitonicscan.cpu.js', 'BitonicScan.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

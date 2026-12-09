@@ -29,7 +29,7 @@ import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
-import Purwgsl.Options (WorkgroupSize)
+import Purwgsl.Options (WorkgroupKernelSpec, WorkgroupSize)
 import Purwgsl.Printer (printModule, printType)
 import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
 import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslStmt(..), WgslStruct, WgslType(..), sanitizeIdent, zeroExprForType)
@@ -37,6 +37,8 @@ import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, Wg
 type CompileConfig =
   { mainModule :: ModuleName
   , kernel :: Maybe String
+  , workgroupKernel :: Maybe WorkgroupKernelSpec
+  , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
   , fragment :: Maybe String
   , workgroupSize :: WorkgroupSize
@@ -75,6 +77,7 @@ type CGState =
   , nextTemp :: Int
   , needSafeNorm2 :: Boolean
   , needSafeNorm3 :: Boolean
+  , workgroupTotal :: Int
   , mainMod :: ModuleName
   }
 
@@ -152,6 +155,7 @@ compileToWgsl cfg rawTypes newtypes modules = do
       , nextTemp: 0
       , needSafeNorm2: false
       , needSafeNorm3: false
+      , workgroupTotal: cfg.workgroupSize.x * cfg.workgroupSize.y * cfg.workgroupSize.z
       , mainMod: cfg.mainModule
       }
   Tuple result finalState <- runStateT (compileProgram cfg modules) initState
@@ -233,8 +237,11 @@ type ProgramResult =
   }
 
 compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
-compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
-  Just kernelName, _, _ -> do
+compileProgram cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, cfg.fragment of
+  Just wgSpec, _, _, _ ->
+    compileWorkgroupProgram cfg wgSpec
+
+  Nothing, Just kernelName, _, _ -> do
     let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
     -- Pre-register nice struct names for kernel Params & Item records from TAST,
     -- and detect read-only storage array parameters (`Array InItem`).
@@ -286,7 +293,7 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
     fnSig <- ensureFunctionSpec qKernel initStorageBindings
     buildComputeEntrypoint cfg fnSig
 
-  Nothing, Just vsName, Just fsName -> do
+  Nothing, Nothing, Just vsName, Just fsName -> do
     let
       qVs = Qualified (Just cfg.mainModule) (Ident vsName)
       qFs = Qualified (Just cfg.mainModule) (Ident fsName)
@@ -356,7 +363,7 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
     fsSig <- ensureFunctionSpec qFs initFsBindings
     buildGraphicsEntrypoints vsSig fsSig
 
-  Nothing, Nothing, Just fragName -> do
+  Nothing, Nothing, Nothing, Just fragName -> do
     let qFrag = Qualified (Just cfg.mainModule) (Ident fragName)
     -- Pre-register nice struct name for fragment Params record and detect Texture/Sampler handles.
     st0 <- get
@@ -383,10 +390,10 @@ compileProgram cfg modules = case cfg.kernel, cfg.vertex, cfg.fragment of
     fnSig <- ensureFunctionSpec qFrag initFragBindings
     buildFragmentEntrypoints fnSig
 
-  Nothing, Just _, Nothing ->
+  Nothing, Nothing, Just _, Nothing ->
     failCG "--vertex requires --fragment to emit a complete graphics pipeline."
 
-  Nothing, Nothing, Nothing -> do
+  Nothing, Nothing, Nothing, Nothing -> do
     -- Library mode: compile all pure non-constructor bindings in mainModule
     case Array.find (\m -> m.name == cfg.mainModule) modules of
       Nothing -> failCG ("Main module not found: " <> unwrap cfg.mainModule)
@@ -438,6 +445,189 @@ formatWorkgroupAttr wg
   | wg.z > 1 = "@compute @workgroup_size(" <> show wg.x <> ", " <> show wg.y <> ", " <> show wg.z <> ")"
   | wg.y > 1 = "@compute @workgroup_size(" <> show wg.x <> ", " <> show wg.y <> ")"
   | otherwise = "@compute @workgroup_size(" <> show wg.x <> ")"
+
+-- | Compile a race-free cooperative `var<workgroup>` + `workgroupBarrier()` compute
+-- | pipeline from 3 pure PureScript phase functions:
+-- |   load  :: (Params ->) Array InItem -> WorkgroupInfo -> Shared
+-- |   step  :: (Params ->) Int -> Array Shared -> WorkgroupInfo -> Shared
+-- |   store :: (Params ->) Array Shared -> WorkgroupInfo -> OutItem
+-- | All threads in each workgroup participate uniformly in `load`, `rounds` synchronized
+-- | `workgroupBarrier()` steps over `var<workgroup> wg_shared: array<Shared, W>`, and
+-- | bounds-guarded global `store` into `buf_out`.
+compileWorkgroupProgram :: CompileConfig -> WorkgroupKernelSpec -> CG ProgramResult
+compileWorkgroupProgram cfg wgSpec = do
+  let
+    qLoad = Qualified (Just cfg.mainModule) (Ident wgSpec.loadFn)
+    qStep = Qualified (Just cfg.mainModule) (Ident wgSpec.stepFn)
+    qStore = Qualified (Just cfg.mainModule) (Ident wgSpec.storeFn)
+    wg = if cfg.explicitWorkgroupSize then cfg.workgroupSize else { x: 256, y: 1, z: 1 }
+    wgTotal = wg.x * wg.y * wg.z
+    wgAttr = formatWorkgroupAttr wg
+  modify_ (\s -> s { workgroupTotal = wgTotal })
+  st0 <- get
+  loadRaw <- case Map.lookup qLoad st0.globalTypes of
+    Just t -> pure (extractFuncSignature t)
+    Nothing -> failCG ("Unresolved workgroup load function: " <> wgSpec.loadFn)
+  stepRaw <- case Map.lookup qStep st0.globalTypes of
+    Just t -> pure (extractFuncSignature t)
+    Nothing -> failCG ("Unresolved workgroup step function: " <> wgSpec.stepFn)
+  storeRaw <- case Map.lookup qStore st0.globalTypes of
+    Just t -> pure (extractFuncSignature t)
+    Nothing -> failCG ("Unresolved workgroup store function: " <> wgSpec.storeFn)
+
+  { hasParams, loadBindings, stepBindings, storeBindings, wgInfoTy } <- case loadRaw.args of
+    [ paramsTy, arrTy, infoTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+      _ <- registerNamedRecordCG cfg.paramsName paramsTy
+      _ <- registerNamedRecordCG cfg.itemName inItemTy
+      infoW <- registerNamedRecordCG "WorkgroupInfo" infoTy
+      _ <- registerNamedRecordCG "WorkgroupShared" loadRaw.ret
+      pure
+        { hasParams: true
+        , loadBindings: [ Tuple 1 "buf_in" ]
+        , stepBindings: [ Tuple 2 "wg_shared" ]
+        , storeBindings: [ Tuple 1 "wg_shared" ]
+        , wgInfoTy: infoW
+        }
+    [ arrTy, infoTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+      _ <- registerNamedRecordCG cfg.itemName inItemTy
+      infoW <- registerNamedRecordCG "WorkgroupInfo" infoTy
+      _ <- registerNamedRecordCG "WorkgroupShared" loadRaw.ret
+      pure
+        { hasParams: false
+        , loadBindings: [ Tuple 0 "buf_in" ]
+        , stepBindings: [ Tuple 1 "wg_shared" ]
+        , storeBindings: [ Tuple 0 "wg_shared" ]
+        , wgInfoTy: infoW
+        }
+    _ ->
+      failCG ("Workgroup load function '" <> wgSpec.loadFn <> "' must have signature `(Params ->) Array InItem -> WorkgroupInfo -> Shared`.")
+
+  -- Sanity check step and store arities
+  when (Array.length stepRaw.args /= (if hasParams then 4 else 3)) $
+    failCG ("Workgroup step function '" <> wgSpec.stepFn <> "' must have signature `(Params ->) Int -> Array Shared -> WorkgroupInfo -> Shared`.")
+  when (Array.length storeRaw.args /= (if hasParams then 3 else 2)) $
+    failCG ("Workgroup store function '" <> wgSpec.storeFn <> "' must have signature `(Params ->) Array Shared -> WorkgroupInfo -> OutItem`.")
+
+  loadSig <- ensureFunctionSpec qLoad loadBindings
+  stepSig <- ensureFunctionSpec qStep stepBindings
+  storeSig <- ensureFunctionSpec qStore storeBindings
+
+  let
+    mbParamsTy = if hasParams then Array.head loadSig.params else Nothing
+    inItemTy = case (if hasParams then Array.index loadSig.params 1 else Array.head loadSig.params) of
+      Just (TArray el Nothing) -> el
+      _ -> loadSig.ret
+    sharedTy = loadSig.ret
+    outItemTy = storeSig.ret
+  when (stepSig.ret /= sharedTy) $
+    failCG ("Workgroup step function '" <> wgSpec.stepFn <> "' return type must match shared type of '" <> wgSpec.loadFn <> "'.")
+
+  -- Construct `WorkgroupInfo(...)` respecting exact field order registered from TAST
+  regFinal <- gets _.registry
+  wgInfoStructName <- case wgInfoTy of
+    TStruct n -> pure n
+    _ -> failCG "WorkgroupInfo parameter must be a PureScript record type."
+  wgInfoFields <- case lookupStruct wgInfoStructName regFinal of
+    Just { kind: RecordStruct fs } -> pure fs
+    _ -> failCG ("Expected record struct for WorkgroupInfo: " <> wgInfoStructName)
+  let
+    wgFieldExpr f = case f.psName of
+      "globalId" -> ECall "vec3<i32>" [ EVar "gid" ]
+      "localId" -> ECall "vec3<i32>" [ EVar "lid" ]
+      "localIndex" -> ECall "i32" [ EVar "lidx" ]
+      "workgroupId" -> ECall "vec3<i32>" [ EVar "wgid" ]
+      "numWorkgroups" -> ECall "vec3<i32>" [ EVar "nwgs" ]
+      _ -> zeroExprForType f.ty
+    wgInfoInit = SLet "wg_info" (Just wgInfoTy) (ECall wgInfoStructName (map wgFieldExpr wgInfoFields))
+
+    roundsLimitExpr = case cfg.workgroupRounds of
+      Just n -> ELitI32 n
+      Nothing ->
+        if hasParams then EField (EVar "u_params") "rounds"
+        else ELitI32 0
+
+    loadCall =
+      if hasParams then ECall loadSig.wgslName [ EVar "u_params", EVar "wg_info" ]
+      else ECall loadSig.wgslName [ EVar "wg_info" ]
+    stepCall =
+      if hasParams then ECall stepSig.wgslName [ EVar "u_params", EVar "_round", EVar "wg_info" ]
+      else ECall stepSig.wgslName [ EVar "_round", EVar "wg_info" ]
+    storeCall =
+      if hasParams then ECall storeSig.wgslName [ EVar "u_params", EVar "wg_info" ]
+      else ECall storeSig.wgslName [ EVar "wg_info" ]
+
+    barrierStmt = SExpr (ECall "workgroupBarrier" [])
+    roundLoop =
+      [ SVar "_round" (Just TI32) (Just (ELitI32 0))
+      , SLoop
+          [ SIf (EBinOp ">=" (EVar "_round") roundsLimitExpr) [ SBreak ] []
+          , SLet "_next_sh" (Just sharedTy) stepCall
+          , barrierStmt
+          , SAssign (EIndex (EVar "wg_shared") (EVar "lidx")) (EVar "_next_sh")
+          , barrierStmt
+          , SAssign (EVar "_round") (EBinOp "+" (EVar "_round") (ELitI32 1))
+          ]
+      ]
+    storeGuard =
+      SIf
+        (EBinOp "<" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_out") ]))
+        [ SAssign (EIndex (EVar "buf_out") (EField (EVar "gid") "x")) storeCall ]
+        []
+
+    entryFn :: WgslFn
+    entryFn =
+      { attrs: [ wgAttr ]
+      , name: "main"
+      , params:
+          [ { name: "gid", ty: TStruct "vec3<u32>", builtin: Just "global_invocation_id" }
+          , { name: "lid", ty: TStruct "vec3<u32>", builtin: Just "local_invocation_id" }
+          , { name: "lidx", ty: TU32, builtin: Just "local_invocation_index" }
+          , { name: "wgid", ty: TStruct "vec3<u32>", builtin: Just "workgroup_id" }
+          , { name: "nwgs", ty: TStruct "vec3<u32>", builtin: Just "num_workgroups" }
+          ]
+      , ret: TVoid
+      , retAttr: Nothing
+      , body:
+          [ wgInfoInit
+          , SAssign (EIndex (EVar "wg_shared") (EVar "lidx")) loadCall
+          , barrierStmt
+          ]
+            <> roundLoop
+            <> [ storeGuard ]
+      }
+
+    uniformNames = case mbParamsTy of
+      Just (TStruct n) -> Set.singleton n
+      _ -> Set.empty
+    bindings =
+      (case mbParamsTy of
+        Just pTy ->
+          [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy }
+          , { group: 0, binding: 1, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+          , { group: 0, binding: 2, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+          ]
+        Nothing ->
+          [ { group: 0, binding: 0, addrSpace: StorageRead, name: "buf_in", ty: TArray inItemTy Nothing }
+          , { group: 0, binding: 1, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray outItemTy Nothing }
+          ]
+      )
+        <> [ { group: 0, binding: 0, addrSpace: Workgroup, name: "wg_shared", ty: TArray sharedTy (Just wgTotal) } ]
+
+    pingPong = inItemTy == outItemTy
+    shaderMeta = Just $ ComputeShaderMeta
+      { paramsStruct: mbParamsTy >>= structNameOf
+      , inItemStruct: structNameOf inItemTy
+      , itemStruct: structNameOf outItemTy
+      , workgroup: wg
+      , dimensions: 1
+      , gridBinding: Nothing
+      , textureBinding: Nothing
+      , storageTextureBinding: Nothing
+      , storageTextureFormat: Nothing
+      , pingPong
+      , mode: if pingPong then "workgroup-ping-pong" else "workgroup-map"
+      }
+  pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
 
 buildComputeEntrypoint :: CompileConfig -> FnSig -> CG ProgramResult
 buildComputeEntrypoint cfg sig =
@@ -2517,9 +2707,14 @@ lowerBuiltinCall scope lowering argExprs = do
       [ x ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "floor" [ x ] ], ty: TI32 }
       _ -> failCG "WGSL Data.Int.floor expected 1 argument."
 
-    BuiltinArrayLength -> case es of
-      [ arr ] -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "arrayLength" [ ERef arr ] ], ty: TI32 }
-      _ -> failCG "WGSL Purwgsl.Buffer.length expected 1 argument."
+    BuiltinArrayLength -> case es, ts of
+      [ EVar "wg_shared" ], _ -> do
+        wt <- gets _.workgroupTotal
+        pure { stmts: preStmts, expr: ELitI32 wt, ty: TI32 }
+      [ _ ], [ TArray _ (Just n) ] ->
+        pure { stmts: preStmts, expr: ELitI32 n, ty: TI32 }
+      [ arr ], _ -> pure { stmts: preStmts, expr: ECall "i32" [ ECall "arrayLength" [ ERef arr ] ], ty: TI32 }
+      _, _ -> failCG "WGSL Purwgsl.Buffer.length expected 1 argument."
 
     BuiltinArrayIndex -> case es, ts of
       [ arr, idx ], [ arrTy, idxTy ] ->

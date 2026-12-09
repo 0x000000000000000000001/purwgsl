@@ -68,6 +68,7 @@ data WgslAddrSpace
   | StorageRead
   | StorageReadWrite
   | Handle
+  | Workgroup
 
 derive instance Eq WgslAddrSpace
 

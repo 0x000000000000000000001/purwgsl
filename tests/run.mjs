@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/13] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/14] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/13] Compiling & validating Smoke fixture ===');
+console.log('=== [2/14] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/13] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/14] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/13] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/14] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/13] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/14] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/13] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/14] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/13] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/14] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -824,7 +824,7 @@ function mat4Invert(m) {
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/13] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/14] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -1082,7 +1082,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
 // ---------------------------------------------------------------------------
-console.log('=== [9/13] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+console.log('=== [9/14] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
 const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
 const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
 const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
@@ -1317,7 +1317,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 10. 3D Cloud Flight Simulator (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets)
 // ---------------------------------------------------------------------------
-console.log('=== [10/13] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
+console.log('=== [10/14] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
 const cfDist = path.join(repoRoot, 'demo/cloud-flight/dist');
 const cfVolWgsl = path.join(cfDist, 'cloud-vol.wgsl');
 const cfSkyWgsl = path.join(cfDist, 'cloud-sky.wgsl');
@@ -1530,7 +1530,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 11. Sky Sanctuary (WGSL switch ADT lowering + Bitwise Purwgsl.Random PCG32 + 5-Shader Floating Garden)
 // ---------------------------------------------------------------------------
-console.log('=== [11/13] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
+console.log('=== [11/14] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
 const ssDist = path.join(repoRoot, 'demo/sky-sanctuary/dist');
 const ssVolWgsl = path.join(ssDist, 'sanctuary-vol.wgsl');
 const ssSkyWgsl = path.join(ssDist, 'sanctuary-sky.wgsl');
@@ -1700,7 +1700,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 12. Super PureScript Kingdom (Multi-Texture2D 2-Pass PCF Soft Shadows + 7-Shader Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [12/13] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
+console.log('=== [12/14] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
 const swDist = path.join(repoRoot, 'demo/super-world/dist');
 const swSkyWgsl = path.join(swDist, 'sw-sky.wgsl');
 const swShWorldWgsl = path.join(swDist, 'sw-shadow-world.wgsl');
@@ -1872,7 +1872,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 13. Live Image / Webcam Filter Lab (StorageTexture2D + FixedArray<T, N> + 7-Mode Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [13/13] Live Image Filter Lab (StorageTexture2D + FixedArray + 7-Mode Metal Parity) ===');
+console.log('=== [13/14] Live Image Filter Lab (StorageTexture2D + FixedArray + 7-Mode Metal Parity) ===');
 const flDist = path.join(repoRoot, 'demo/filter-lab/dist');
 const flCompWgsl = path.join(flDist, 'filter-compute.wgsl');
 const flPresWgsl = path.join(flDist, 'filter-present.wgsl');
@@ -1956,6 +1956,175 @@ if (hasWgpuVerify) {
     }
     assert.ok(flMaxDiff <= 2, `FilterLab [${mName}] CPU === GPU StorageTexture2D mismatch: maxDiff=${flMaxDiff}/255`);
     console.log(`  PASS FilterLab [${mName}] (${flW}x${flH} StorageTexture2D + FixedArray) CPU ≡ GPU ${flRes.adapter} (${flRes.gpuMs.toFixed(2)} ms, max Δ = ${flMaxDiff}/255)`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 14. GPU Bitonic Sort & Parallel Prefix Scan (var<workgroup> + workgroupBarrier() + Metal Parity)
+// ---------------------------------------------------------------------------
+console.log('=== [14/14] GPU Bitonic Sort & Prefix Scan (var<workgroup> + workgroupBarrier() + Metal Parity) ===');
+const bsDist = path.join(repoRoot, 'demo/bitonic-scan/dist');
+const bsLocalWgsl = path.join(bsDist, 'bitonic-local.wgsl');
+const bsGlobalWgsl = path.join(bsDist, 'bitonic-global.wgsl');
+const bsScanWgsl = path.join(bsDist, 'prefix-scan.wgsl');
+const bsCombWgsl = path.join(bsDist, 'scan-combine.wgsl');
+const bsVisWgsl = path.join(bsDist, 'bitonic-vis.wgsl');
+const bsScanVisWgsl = path.join(bsDist, 'scan-vis.wgsl');
+const bsAllWgsl = [bsLocalWgsl, bsGlobalWgsl, bsScanWgsl, bsCombWgsl, bsVisWgsl, bsScanVisWgsl];
+for (const p of bsAllWgsl) {
+  assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
+}
+const bsLocalText = fs.readFileSync(bsLocalWgsl, 'utf8');
+const bsScanText = fs.readFileSync(bsScanWgsl, 'utf8');
+assert.ok(bsLocalText.includes('var<workgroup> wg_shared: array<SortItem, 256>;'), 'Expected var<workgroup> shared array in bitonic-local.wgsl');
+assert.ok(bsLocalText.includes('workgroupBarrier();'), 'Expected workgroupBarrier() in bitonic-local.wgsl');
+assert.ok(
+  bsLocalText.includes('@builtin(local_invocation_id)') &&
+  bsLocalText.includes('@builtin(local_invocation_index)') &&
+  bsLocalText.includes('@builtin(workgroup_id)') &&
+  bsLocalText.includes('@builtin(num_workgroups)'),
+  'Expected all 5 workgroup topology builtins in bitonic-local.wgsl',
+);
+assert.ok(bsLocalText.includes('array<i32, 36>') && bsLocalText.includes('switch (params.order.tag)'), 'Expected FixedArray36 schedule and SortOrder switch in bitonic-local.wgsl');
+assert.ok(bsScanText.includes('var<workgroup> wg_shared: array<f32, 256>;') && bsScanText.includes('workgroupBarrier();'), 'Expected var<workgroup> + workgroupBarrier() in prefix-scan.wgsl');
+assert.ok(bsScanText.includes('switch (op.tag)'), 'Expected ScanOp switch in prefix-scan.wgsl');
+
+const BsPS = await import(pathToFileURL(path.join(bsDist, 'bitonicscan.cpu.js')).href);
+const BsLocalLayout = await import(pathToFileURL(path.join(bsDist, 'bitonic-local.layout.js')).href);
+const BsGlobalLayout = await import(pathToFileURL(path.join(bsDist, 'bitonic-global.layout.js')).href);
+const BsScanLayout = await import(pathToFileURL(path.join(bsDist, 'prefix-scan.layout.js')).href);
+const BsCombLayout = await import(pathToFileURL(path.join(bsDist, 'scan-combine.layout.js')).href);
+assert.equal(BsLocalLayout.SHADER.mode, 'workgroup-ping-pong');
+assert.equal(BsScanLayout.SHADER.mode, 'workgroup-ping-pong');
+assert.equal(BsLocalLayout.SHADER.workgroupSize, 256);
+assert.equal(BsScanLayout.SHADER.workgroupSize, 256);
+
+if (hasWgpuVerify) {
+  for (const p of bsAllWgsl) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  const runBsPingPong = (wgslPath, stride, paramsBytes, inputBytes) => {
+    const fP = path.join(tmpDir, 'bs.params');
+    const fI = path.join(tmpDir, 'bs.in');
+    const fO = path.join(tmpDir, 'bs.out');
+    fs.writeFileSync(fP, Buffer.from(paramsBytes.buffer, paramsBytes.byteOffset, paramsBytes.byteLength));
+    fs.writeFileSync(fI, Buffer.from(inputBytes.buffer, inputBytes.byteOffset, inputBytes.byteLength));
+    const json = JSON.parse(runChecked(wgpuVerifyBin, ['run-pingpong', wgslPath, '256', String(stride), fP, fI, fO, '1']).trim());
+    const raw = fs.readFileSync(fO);
+    return { bytes: new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)), adapter: json.adapter, gpuMs: json.gpuMs };
+  };
+
+  const mkSortItems = (n) => Array.from({ length: n }, (_, i) => ({
+    key: Math.fround(BsPS.rand01(BsPS.pcgHash((i * 2654435761 + 1337) | 0)) * 100.0),
+    value: i,
+  }));
+  const packSortItems = (items) => {
+    const buf = new ArrayBuffer(items.length * 8);
+    const dv = new DataView(buf);
+    for (let i = 0; i < items.length; i++) BsLocalLayout.packSortItem(items[i], dv, i * 8);
+    return new Uint8Array(buf);
+  };
+  const unpackSortItems = (bytes, n) => {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Array.from({ length: n }, (_, i) => BsLocalLayout.unpackSortItem(dv, i * 8));
+  };
+  const packSortP = (layout, params) => {
+    const buf = new ArrayBuffer(layout.LAYOUT.SortParams.size);
+    layout.packSortParams(params, new DataView(buf), 0);
+    return new Uint8Array(buf);
+  };
+  const packScanP = (layout, params) => {
+    const buf = new ArrayBuffer(layout.LAYOUT.ScanParams.size);
+    layout.packScanParams(params, new DataView(buf), 0);
+    return new Uint8Array(buf);
+  };
+
+  const sortOrders = [
+    ['Ascending', 0, BsPS.Ascending.create(0.0)],
+    ['Descending', 1, BsPS.Descending.create(0.0)],
+    ['WaveSplit', 2, BsPS.WaveSplit.create(0.0)],
+  ];
+
+  // 1. Hybrid multi-workgroup Bitonic Sort (N=1024 = 4 workgroups x 256) CPU runWorkgroup === Metal GPU
+  for (const [oName, oTag, oAdt] of sortOrders) {
+    const N = 1024;
+    const items = mkSortItems(N);
+    const pInit = { order: oAdt, roundOffset: 0, rounds: 36, globalBlock: 0, globalStride: 0, totalCount: N };
+    let cBuf = BsPS.runWorkgroup(256)(36)(BsPS.loadBitonic)(BsPS.stepBitonic)(BsPS.storeBitonic)(pInit)(items);
+    let gRes = runBsPingPong(bsLocalWgsl, 8, packSortP(BsLocalLayout, pInit), packSortItems(items));
+    for (let k = 512; k <= N; k <<= 1) {
+      for (let j = k >> 1; j >= 256; j >>= 1) {
+        const pGlob = { order: oAdt, roundOffset: 0, rounds: 0, globalBlock: k, globalStride: j, totalCount: N };
+        cBuf = cBuf.map((_, idx) => BsPS.stepBitonicGlobal(pGlob)(cBuf)(idx));
+        gRes = runBsPingPong(bsGlobalWgsl, 8, packSortP(BsGlobalLayout, pGlob), gRes.bytes);
+      }
+      const pLoc = { order: oAdt, roundOffset: 28, rounds: 8, globalBlock: k, globalStride: 0, totalCount: N };
+      cBuf = BsPS.runWorkgroup(256)(8)(BsPS.loadBitonic)(BsPS.stepBitonic)(BsPS.storeBitonic)(pLoc)(cBuf);
+      gRes = runBsPingPong(bsLocalWgsl, 8, packSortP(BsLocalLayout, pLoc), gRes.bytes);
+    }
+    const gOut = unpackSortItems(gRes.bytes, N);
+    const seen = new Set();
+    let mismatches = 0;
+    for (let i = 0; i < N; i++) {
+      seen.add(gOut[i].value);
+      if (gOut[i].value !== cBuf[i].value || Math.abs(gOut[i].key - cBuf[i].key) > 1e-6) mismatches++;
+      if (i > 0) {
+        if (oTag === 0) assert.ok(gOut[i].key >= gOut[i - 1].key, `Ascending violation at ${i}`);
+        if (oTag === 1) assert.ok(gOut[i].key <= gOut[i - 1].key, `Descending violation at ${i}`);
+        if (oTag === 2 && i < N / 2) assert.ok(gOut[i].key >= gOut[i - 1].key, `WaveSplit left violation at ${i}`);
+        if (oTag === 2 && i > N / 2) assert.ok(gOut[i].key <= gOut[i - 1].key, `WaveSplit right violation at ${i}`);
+      }
+    }
+    assert.equal(seen.size, N, `Permutation lost elements in ${oName}`);
+    assert.equal(mismatches, 0, `BitonicSort [${oName}] CPU runWorkgroup === Metal mismatch`);
+    console.log(`  PASS Hybrid BitonicSort [${oName}] (N=${N}, 4 wg x 256 var<workgroup>) CPU ≡ GPU ${gRes.adapter} (0 mismatches, 100% sorted)`);
+  }
+
+  // 2. Single-workgroup (N=256) & Hierarchical Multi-Block (N=4096) Prefix Scan CPU === Metal GPU
+  const scanOps = [
+    ['InclusiveSum', 0, BsPS.InclusiveSum.create(0.0)],
+    ['ExclusiveSum', 1, BsPS.ExclusiveSum.create(0.0)],
+    ['PrefixMax', 2, BsPS.PrefixMax.create(0.0)],
+  ];
+  for (const [opName, opTag, opAdt] of scanOps) {
+    // 2a. Single workgroup N=256 CPU runWorkgroup === GPU
+    const N1 = 256;
+    const vals1 = Array.from({ length: N1 }, (_, i) => Math.fround(((i * 37 + 11) % 29) * 0.25));
+    const p1 = { op: opAdt, rounds: 8, mode: 0, dataLen: N1, totalsOffset: N1, blockSize: 256 };
+    const c1 = BsPS.runWorkgroup(256)(8)(BsPS.loadScan)(BsPS.stepScan)(BsPS.storeScan)(p1)(vals1);
+    const g1 = runBsPingPong(bsScanWgsl, 4, packScanP(BsScanLayout, p1), new Uint8Array(new Float32Array(vals1).buffer));
+    const g1F = new Float32Array(g1.bytes.buffer, g1.bytes.byteOffset, N1);
+    let maxD1 = 0;
+    for (let i = 0; i < N1; i++) maxD1 = Math.max(maxD1, Math.abs(g1F[i] - c1[i]));
+    assert.ok(maxD1 < 1e-4, `PrefixScan N=256 [${opName}] CPU === GPU mismatch: ${maxD1}`);
+
+    // 2b. Multi-block N=4096 (16 workgroups) hierarchical scan on Metal GPU
+    const N2 = 4096;
+    const nb = N2 / 256;
+    const vals2 = Array.from({ length: N2 }, (_, i) => Math.fround(((i * 19 + 7) % 17) * 0.125));
+    const pad = new Float32Array(N2 + nb);
+    pad.set(vals2, 0);
+    const r1 = runBsPingPong(bsScanWgsl, 4, packScanP(BsScanLayout, { op: opAdt, rounds: 8, mode: 3, dataLen: N2, totalsOffset: N2, blockSize: 256 }), new Uint8Array(pad.buffer));
+    const r2 = runBsPingPong(bsCombWgsl, 4, packScanP(BsCombLayout, { op: opAdt, rounds: 8, mode: 1, dataLen: N2, totalsOffset: N2, blockSize: 256 }), r1.bytes);
+    const totAdt = opTag === 1 ? BsPS.InclusiveSum.create(0.0) : opAdt;
+    const totIn = new Float32Array(r2.bytes.buffer, r2.bytes.byteOffset + N2 * 4, nb).slice();
+    const r3 = runBsPingPong(bsScanWgsl, 4, packScanP(BsScanLayout, { op: totAdt, rounds: 8, mode: 0, dataLen: nb, totalsOffset: nb, blockSize: 256 }), new Uint8Array(totIn.buffer));
+    const combIn = new Uint8Array(r2.bytes);
+    combIn.set(r3.bytes, N2 * 4);
+    const r4 = runBsPingPong(bsCombWgsl, 4, packScanP(BsCombLayout, { op: opAdt, rounds: 8, mode: 2, dataLen: N2, totalsOffset: N2, blockSize: 256 }), combIn);
+    const g2F = new Float32Array(r4.bytes.buffer, r4.bytes.byteOffset, N2);
+    let acc = opTag === 2 ? -1e20 : 0;
+    let maxD2 = 0;
+    for (let i = 0; i < N2; i++) {
+      let ref;
+      if (opTag === 0) { acc += vals2[i]; ref = acc; }
+      else if (opTag === 1) { ref = acc; acc += vals2[i]; }
+      else { acc = Math.max(acc, vals2[i]); ref = acc; }
+      maxD2 = Math.max(maxD2, Math.abs(g2F[i] - ref));
+    }
+    assert.ok(maxD2 < 1e-2, `Multi-Block PrefixScan N=4096 [${opName}] mismatch: ${maxD2}`);
+    console.log(`  PASS PrefixScan [${opName}] (N=256 CPU ≡ GPU Δ=${maxD1.toExponential(1)}, N=4096 16-wg Δ=${maxD2.toExponential(1)}) on ${r4.adapter}`);
   }
 }
 

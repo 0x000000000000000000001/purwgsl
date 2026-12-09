@@ -1,6 +1,7 @@
 module Purwgsl.Options
   ( CliOptions
   , WorkgroupSize
+  , WorkgroupKernelSpec
   , parseOptions
   , usageText
   ) where
@@ -20,6 +21,12 @@ type WorkgroupSize =
   , z :: Int
   }
 
+type WorkgroupKernelSpec =
+  { loadFn :: String
+  , stepFn :: String
+  , storeFn :: String
+  }
+
 type CliOptions =
   { outputDir :: String
   , explicitOutput :: Boolean
@@ -36,6 +43,8 @@ type CliOptions =
   , censorCodes :: Array String
   , mainModule :: String
   , kernel :: Maybe String
+  , workgroupKernel :: Maybe WorkgroupKernelSpec
+  , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
   , fragment :: Maybe String
   , workgroupSize :: WorkgroupSize
@@ -70,6 +79,8 @@ defaultOptions =
   , censorCodes: []
   , mainModule: ""
   , kernel: Nothing
+  , workgroupKernel: Nothing
+  , workgroupRounds: Nothing
   , vertex: Nothing
   , fragment: Nothing
   , workgroupSize: { x: 64, y: 1, z: 1 }
@@ -89,7 +100,7 @@ defaultOptions =
 
 usageText :: String
 usageText =
-  """purwgsl — Autonomous PureScript-to-WebGPU WGSL compiler (embedded mu + PBO)
+  """purwgsl: Autonomous PureScript-to-WebGPU WGSL compiler (embedded mu + PBO)
 
 Usage:
   purwgsl --main <Module> [options]
@@ -97,6 +108,8 @@ Usage:
 Options:
   --main <Module>         Target PureScript module name (required)
   --kernel <name>         Exported pure step function to wrap as @compute entrypoint
+  --workgroup-kernel <load,step,store>  Cooperative var<workgroup> + workgroupBarrier() kernel
+  --workgroup-rounds <N>  Fixed round count for workgroup barrier loop (default: u_params.rounds)
   --vertex <name>         Exported pure vertex function (paired with --fragment)
   --fragment <name>       Exported pure fragment function (fullscreen or paired with --vertex)
   --workgroup-size <x[,y[,z]]>  Compute workgroup size (default: 64 for 1D, 8,8 for 2D)
@@ -153,6 +166,16 @@ parseOptions args =
           go rest' (opts { censorCodes = opts.censorCodes <> codes })
       "--main" -> needArg "--main" rest \val rest' -> go rest' (opts { mainModule = val })
       "--kernel" -> needArg "--kernel" rest \val rest' -> go rest' (opts { kernel = Just val })
+      "--workgroup-kernel" -> needArg "--workgroup-kernel" rest \val rest' ->
+        case map String.trim (String.split (Pattern ",") val) of
+          [ loadFn, stepFn, storeFn ] | loadFn /= "" && stepFn /= "" && storeFn /= "" ->
+            go rest' (opts { workgroupKernel = Just { loadFn, stepFn, storeFn } })
+          _ ->
+            Left ("Invalid --workgroup-kernel value '" <> val <> "'. Expected 'loadFn,stepFn,storeFn'.")
+      "--workgroup-rounds" -> needArg "--workgroup-rounds" rest \val rest' ->
+        case Int.fromString val of
+          Just n | n >= 0 -> go rest' (opts { workgroupRounds = Just n })
+          _ -> Left ("Invalid --workgroup-rounds value '" <> val <> "'. Expected non-negative integer.")
       "--vertex" -> needArg "--vertex" rest \val rest' -> go rest' (opts { vertex = Just val })
       "--fragment" -> needArg "--fragment" rest \val rest' -> go rest' (opts { fragment = Just val })
       "--out-dir" -> needArg "--out-dir" rest \val rest' -> go rest' (opts { outDir = val })

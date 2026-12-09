@@ -201,6 +201,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **11** | [**GPU Bitonic Sort & Prefix Scan**](https://0x000000000000000000001.github.io/purwgsl/bitonic-scan/) | Shared `var<workgroup>` memory & `workgroupBarrier()` (`Purwgsl.Workgroup`), topology builtins, CPU workgroup interpreter | [BitonicScan.purs](demo/bitonic-scan/src/BitonicScan.purs) → [bitonic-local.wgsl](demo/bitonic-scan/dist/bitonic-local.wgsl) |
 | **12** | [**Strange Attractors Heatmap**](https://0x000000000000000000001.github.io/purwgsl/attractors/) | WGSL atomics (`Purwgsl.Atomic`), automatic multi-binding derivation (`BINDINGS`) in `@compute` and `@fragment` | [Attractors.purs](demo/attractors/src/Attractors.purs) → [attractor-splat.wgsl](demo/attractors/dist/attractor-splat.wgsl) |
 | **13** | [**Digit Recognizer (Mini-MLP)**](https://0x000000000000000000001.github.io/purwgsl/digit-mlp/) | 2D `16x16` `var<workgroup>` tiled MatMul (`workgroup-tiled-2d`), `override` specialization constants (`Purwgsl.Override`), `UInt` (`u32`) & `pack4x8snorm` / `unpack4x8unorm` | [DigitMlp.purs](demo/digit-mlp/src/DigitMlp.purs) → [layer1-matmul.wgsl](demo/digit-mlp/dist/layer1-matmul.wgsl) |
+| **14** | [**3D Monte Carlo Path Tracer**](https://0x000000000000000000001.github.io/purwgsl/path-tracer/) | Static HOF defunctionalization/specialization (`Purwgsl.Hof`: `foldRange`, `iterateN`, `foldRangeWhile`, `sampleHemisphere`), floated `LetRec` loops, progressive `vec4<f32>` HDR accumulation | [PathTracer.purs](demo/path-tracer/src/PathTracer.purs) → [pathtrace-accum.wgsl](demo/path-tracer/dist/pathtrace-accum.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -209,7 +210,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | I want to… | Read |
 | --- | --- |
 | Try the live WebGPU demos and inspect generated WGSL | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Live demos table](#live-demos) |
-| Use GPU buffers, atomics, shared workgroup memory, overrides & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
+| Use GPU buffers, atomics, shared workgroup memory, overrides, HOFs & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [Hof](lib/src/Purwgsl/Hof.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
 | Use textures, PRNG, vectors, matrices & math builtins | [Texture](lib/src/Purwgsl/Texture.purs) · [Random](lib/src/Purwgsl/Random.purs) · [Vec](lib/src/Purwgsl/Vec.purs) · [Mat](lib/src/Purwgsl/Mat.purs) · [Math](lib/src/Purwgsl/Math.purs) |
 | Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, …) | Run `purwgsl --help` |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |

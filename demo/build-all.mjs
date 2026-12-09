@@ -114,6 +114,14 @@ const demos = [
       'mnist-mlp-int8.bin', 'mnist-samples.bin',
     ],
   },
+  {
+    slug: 'path-tracer',
+    files: [
+      'pathtrace-accum.wgsl', 'pathtrace-accum.layout.js',
+      'pathtrace-present.wgsl', 'pathtrace-present.layout.js',
+      'path-tracer.cpu.js', 'PathTracer.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

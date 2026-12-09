@@ -1,0 +1,14 @@
+package:
+  name: purwgsl-path-tracer-demo
+  dependencies:
+    - integers
+    - maybe
+    - numbers
+    - prelude
+    - purwgsl-lib
+workspace:
+  packageSet:
+    registry: 77.10.1
+  extraPackages:
+    purwgsl-lib:
+      path: ../../lib

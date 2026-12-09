@@ -291,11 +291,37 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>13 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>14 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
     <section class="mosaic" aria-label="purwgsl interactive demos">
+      <!-- POC #14: 3D Monte Carlo Path Tracer -->
+      <a class="tile" href="./path-tracer/">
+        <div class="tile-preview">
+          <canvas id="preview-pathtracer" width="480" height="270"></canvas>
+          <span class="tile-index">POC #14</span>
+          <span class="tile-stage">Static HOFs + Vec4 Accum</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>3D Monte Carlo Path Tracer</h2>
+            <span class="tile-cta">Trace →</span>
+          </div>
+          <p class="tile-desc">
+            Physically-based <strong>Cornell Box</strong> path tracer with <strong>glass refraction</strong> (Schlick Fresnel + Snell), brushed metal, area-light NEE, and 3 presets, written with idiomatic PureScript HOFs (<code>foldRange</code>, <code>iterateN</code>, <code>foldRangeWhile</code>, <code>sampleHemisphere</code>, <code>withClosestHit</code>) statically specialized into zero-closure WGSL loops with progressive <code>vec4&lt;f32&gt;</code> HDR accumulation.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">Static HOF Specialization</span>
+            <span class="cap-badge">Purwgsl.Hof</span>
+            <span class="cap-badge">Zero Closures</span>
+            <span class="cap-badge">Progressive Vec4 Accum</span>
+            <span class="cap-badge">Material Sum ADT</span>
+          </div>
+          <div class="tile-sig">tracePixel :: TraceParams -&gt; Array Vec4 -&gt; Vec2i -&gt; Vec2i -&gt; Vec4</div>
+        </div>
+      </a>
+
       <!-- POC #13: Interactive Digit Recognizer (Quantized Mini-MLP & Tiled MatMul) -->
       <a class="tile" href="./digit-mlp/">
         <div class="tile-preview">
@@ -1685,6 +1711,105 @@
         ctx.font = '700 11px ui-monospace, Menlo, monospace';
         ctx.fillStyle = '#94a3b8';
         ctx.fillText('16x16 var<workgroup> Tiled MatMul  |  int8 pack4x8snorm', W * 0.5, 246);
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animatePathTracerPreview() {
+      const canvas = document.getElementById('preview-pathtracer');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      function tick(now) {
+        const t = now * 0.001;
+        // Dark Cornell Box room walls
+        ctx.fillStyle = '#11131a';
+        ctx.fillRect(0, 0, W, H);
+
+        // Left red wall
+        const lGrad = ctx.createLinearGradient(0, 0, W * 0.28, 0);
+        lGrad.addColorStop(0, '#991b1b');
+        lGrad.addColorStop(1, '#26141a');
+        ctx.fillStyle = lGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(W * 0.25, H * 0.14);
+        ctx.lineTo(W * 0.25, H * 0.84); ctx.lineTo(0, H);
+        ctx.closePath(); ctx.fill();
+
+        // Right emerald wall
+        const rGrad = ctx.createLinearGradient(W, 0, W * 0.72, 0);
+        rGrad.addColorStop(0, '#047857');
+        rGrad.addColorStop(1, '#122620');
+        ctx.fillStyle = rGrad;
+        ctx.beginPath();
+        ctx.moveTo(W, 0); ctx.lineTo(W * 0.75, H * 0.14);
+        ctx.lineTo(W * 0.75, H * 0.84); ctx.lineTo(W, H);
+        ctx.closePath(); ctx.fill();
+
+        // Back wall & ceiling lamp glow
+        const bGrad = ctx.createRadialGradient(W * 0.5, H * 0.16, 12, W * 0.5, H * 0.45, W * 0.42);
+        bGrad.addColorStop(0, '#fde68a');
+        bGrad.addColorStop(0.28, '#475569');
+        bGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bGrad;
+        ctx.fillRect(W * 0.25, H * 0.14, W * 0.5, H * 0.70);
+
+        // Floor with color bleed
+        const fGrad = ctx.createLinearGradient(0, H * 0.84, 0, H);
+        fGrad.addColorStop(0, '#334155');
+        fGrad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, H); ctx.lineTo(W * 0.25, H * 0.84);
+        ctx.lineTo(W * 0.75, H * 0.84); ctx.lineTo(W, H);
+        ctx.closePath(); ctx.fill();
+
+        // Area ceiling light
+        ctx.fillStyle = '#fffbeb';
+        ctx.shadowColor = '#fbbf24';
+        ctx.shadowBlur = 26;
+        ctx.fillRect(W * 0.38, H * 0.05, W * 0.24, 14);
+        ctx.shadowBlur = 0;
+
+        // Glass refractive sphere (left)
+        const gx = W * 0.36, gy = H * 0.67, gr = 44;
+        const glassG = ctx.createRadialGradient(gx - 14, gy - 16, 4, gx, gy, gr);
+        glassG.addColorStop(0, 'rgba(224,242,254,0.95)');
+        glassG.addColorStop(0.35, 'rgba(56,189,248,0.35)');
+        glassG.addColorStop(0.75, 'rgba(248,113,113,0.28)');
+        glassG.addColorStop(1, 'rgba(186,230,253,0.85)');
+        ctx.fillStyle = glassG;
+        ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
+
+        // Brushed gold metal sphere (right)
+        const mx = W * 0.63, my = H * 0.63, mr = 50;
+        const metG = ctx.createRadialGradient(mx - 16, my - 18, 4, mx, my, mr);
+        metG.addColorStop(0, '#fef3c7');
+        metG.addColorStop(0.45, '#d97706');
+        metG.addColorStop(0.85, '#78350f');
+        metG.addColorStop(1, '#34d399');
+        ctx.fillStyle = metG;
+        ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+
+        // Emissive warm orb (front right)
+        const ex = W * 0.72, ey = H * 0.79, er = 18;
+        ctx.fillStyle = '#fed7aa';
+        ctx.shadowColor = '#f97316';
+        ctx.shadowBlur = 22 + 6 * Math.sin(t * 2.5);
+        ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Subtle Monte Carlo convergence grain sweep
+        const spp = 16 + Math.floor((t * 48) % 240);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+        ctx.fillRect(14, H - 30, 210, 20);
+        ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.textAlign = 'left';
+        ctx.fillText(`foldRange + sampleHemisphere · ${spp} spp`, 20, H - 16);
 
         requestAnimationFrame(tick);
       }

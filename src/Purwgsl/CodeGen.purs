@@ -14,7 +14,7 @@ import Data.Either (Either(..))
 import Data.Foldable (foldl)
 import Data.Map (Map)
 import Data.Map as Map
-import Data.Maybe (Maybe(..), fromMaybe, isNothing)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Newtype (unwrap)
 import Data.Set (Set)
 import Data.Set as Set
@@ -25,6 +25,7 @@ import Data.Tuple (Tuple(..))
 import PureScript.Backend.Optimizer.Convert (BackendModule)
 import PureScript.Backend.Optimizer.CoreFn (ConstructorType(..), ExprType(..), Ident(..), Literal(..), ModuleName(..), Prop(..), Qualified(..))
 import PureScript.Backend.Optimizer.Semantics (NeutralExpr(..))
+import PureScript.Backend.Optimizer.Substitute (substituteExprType)
 import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
@@ -96,11 +97,105 @@ type TailLoopTarget =
   , resultVar :: Maybe String
   }
 
+data HofArg
+  = HofArgStorage LocalInfo
+  | HofArgVal LocalInfo
+  | HofArgHof HofValue
+
+data HofHead
+  = HofHeadGlobal (Qualified Ident)
+  | HofHeadBuiltin (Qualified Ident) BuiltinLowering
+  | HofHeadCtor (Qualified Ident)
+
+data HofValue
+  = HofLambda
+      { params :: Array (Tuple (Maybe Ident) Level)
+      , body :: NeutralExpr
+      , capturedLocals :: Map Level LocalInfo
+      , capturedHofs :: Map Level HofValue
+      , capturedTypeSubst :: Map String ExprType
+      }
+  | HofPartial
+      { head :: HofHead
+      , args :: Array HofArg
+      , typeArgs :: Array ExprType
+      }
+  | HofLoop
+      { baseLvl :: Level
+      , fnExpr :: NeutralExpr
+      , capturedLocals :: Map Level LocalInfo
+      , capturedHofs :: Map Level HofValue
+      , capturedTypeSubst :: Map String ExprType
+      }
+
 type Scope =
   { locals :: Map Level LocalInfo
+  , hofLocals :: Map Level HofValue
+  , typeSubst :: Map String ExprType
+  , hofDepth :: Int
   , usedNames :: Set String
   , tailLoop :: Maybe TailLoopTarget
   }
+
+emptyScope :: Scope
+emptyScope =
+  { locals: Map.empty
+  , hofLocals: Map.empty
+  , typeSubst: Map.empty
+  , hofDepth: 0
+  , usedNames: Set.empty
+  , tailLoop: Nothing
+  }
+
+applyTypeSubst :: Scope -> ExprType -> ExprType
+applyTypeSubst scope ty =
+  if Map.isEmpty scope.typeSubst then ty
+  else substituteExprType scope.typeSubst ty
+
+hasUnresolvedOrFunc :: ExprType -> Boolean
+hasUnresolvedOrFunc = case _ of
+  ForAll _ inner -> hasUnresolvedOrFunc inner
+  ConstrainedType _ inner -> hasUnresolvedOrFunc inner
+  Func _ _ -> true
+  TypeVar _ -> true
+  Array el -> hasUnresolvedOrFunc el
+  ADT _ _ args -> Array.any hasUnresolvedOrFunc args
+  Record (Row fs _) -> Array.any (\(Tuple _ t) -> hasUnresolvedOrFunc t) fs
+  _ -> false
+
+tryResolveTypeCG :: Scope -> ExprType -> CG (Maybe WgslType)
+tryResolveTypeCG scope rawTy =
+  let subst = applyTypeSubst scope rawTy
+  in if hasUnresolvedOrFunc subst then pure Nothing
+     else Just <$> resolveTypeCG subst
+
+isFuncExprType :: ExprType -> Boolean
+isFuncExprType ty = case stripTypeWrappers ty of
+  Func _ _ -> true
+  _ -> false
+
+collectForAllVars :: ExprType -> Array String
+collectForAllVars = case _ of
+  ForAll vs inner -> vs <> collectForAllVars inner
+  ConstrainedType _ inner -> collectForAllVars inner
+  _ -> []
+
+unifyExprTypes :: ExprType -> ExprType -> Map String ExprType
+unifyExprTypes pat concrete = case stripTypeWrappers pat, stripTypeWrappers concrete of
+  TypeVar v, c | not (hasUnresolvedOrFunc c) -> Map.singleton v c
+  ADT f1 _ a1, ADT f2 _ a2 | f1 == f2 ->
+    foldl (\m (Tuple x y) -> Map.union m (unifyExprTypes x y)) Map.empty (Array.zip a1 a2)
+  Array a1, Array a2 -> unifyExprTypes a1 a2
+  Func p1 r1, Func p2 r2 ->
+    let mArgs = foldl (\m (Tuple x y) -> Map.union m (unifyExprTypes x y)) Map.empty (Array.zip p1 p2)
+    in Map.union mArgs (unifyExprTypes r1 r2)
+  Record (Row fs1 _), Record (Row fs2 _) ->
+    let m2 = Map.fromFoldable fs2
+    in foldl (\m (Tuple k t1) -> case Map.lookup k m2 of
+         Just t2 -> Map.union m (unifyExprTypes t1 t2)
+         Nothing -> m
+       ) Map.empty fs1
+  _, _ -> Map.empty
 
 type CG a = StateT CGState (Either String) a
 
@@ -2375,7 +2470,7 @@ ensureFunctionSpec qIdent storageBindings = do
                   in
                     pure { scope: scope', params: Array.snoc acc.params param, preStmts: acc.preStmts }
         )
-        (pure { scope: { locals: Map.empty, usedNames: Set.empty, tailLoop: Nothing }, params: [], preStmts: [] })
+        (pure { scope: emptyScope, params: [], preStmts: [] })
         (Array.mapWithIndex Tuple (Array.zip peeled.params paramWgslTypes))
 
       bodyStmts <- lowerReturn initScopeAndParams.scope (Just retWgslType) peeled.body
@@ -2449,11 +2544,23 @@ peelLambdas = go [] Nothing
     _ -> { params: acc, body: NeutralExpr syn, outerType: firstTy }
 
 -- | Lower an expression in tail (return) position.
+pickExpected :: Maybe WgslType -> Maybe WgslType -> Maybe WgslType
+pickExpected (Just w) _ = Just w
+pickExpected Nothing fallback = fallback
+
+identBase :: String -> Maybe Ident -> String
+identBase _ (Just (Ident n)) = sanitizeIdent n
+identBase def Nothing = def
+
+isHofArg :: HofArg -> Boolean
+isHofArg (HofArgHof _) = true
+isHofArg _ = false
+
 lowerReturn :: Scope -> Maybe WgslType -> NeutralExpr -> CG (Array WgslStmt)
 lowerReturn scope expectedTy expr = case expr of
   NeutralExpr (Typed ty inner) -> do
-    wTy <- resolveTypeCG ty
-    lowerReturn scope (Just wTy) inner
+    mbTy <- tryResolveTypeCG scope ty
+    lowerReturn scope (pickExpected mbTy expectedTy) inner
 
   NeutralExpr (Syn.TypeApp inner _) ->
     lowerReturn scope expectedTy inner
@@ -2536,8 +2643,8 @@ lowerExprReturn scope expectedTy expr = do
 lowerAssign :: Scope -> Maybe WgslType -> String -> NeutralExpr -> CG (Array WgslStmt)
 lowerAssign scope expectedTy targetVar expr = case expr of
   NeutralExpr (Typed ty inner) -> do
-    wTy <- resolveTypeCG ty
-    lowerAssign scope (Just wTy) targetVar inner
+    mbTy <- tryResolveTypeCG scope ty
+    lowerAssign scope (pickExpected mbTy expectedTy) targetVar inner
 
   NeutralExpr (Syn.TypeApp inner _) ->
     lowerAssign scope expectedTy targetVar inner
@@ -2593,42 +2700,57 @@ lowerLet
   -> NeutralExpr
   -> (Scope -> CG (Array WgslStmt))
   -> CG (Array WgslStmt)
-lowerLet scope mbIdent lvl valExpr cont =
+lowerLet scope mbIdent lvl valExpr cont = do
+  Tuple letStmts scope' <- bindLetLocal scope mbIdent lvl valExpr
+  restStmts <- cont scope'
+  pure (letStmts <> restStmts)
+
+bindLetLocal :: Scope -> Maybe Ident -> Level -> NeutralExpr -> CG (Tuple (Array WgslStmt) Scope)
+bindLetLocal scope mbIdent lvl valExpr =
   case lookupStorageBinding scope valExpr of
     Just storageInfo ->
       -- Alias a storage buffer binding without emitting an unconstructible `let arr: array<T>`
-      cont (scope { locals = Map.insert lvl storageInfo scope.locals })
+      pure (Tuple [] (scope { locals = Map.insert lvl storageInfo scope.locals }))
     Nothing -> do
-      let
-        rawBase = case mbIdent of
-          Just (Ident n) -> sanitizeIdent n
-          Nothing -> "tmp"
-      varName <- allocLocalName rawBase
-      if needsStatements valExpr then do
-        valTy <- inferExprWgslType scope valExpr
-        let assignScope = scope { usedNames = Set.insert varName scope.usedNames }
-        assignStmts <- lowerAssign assignScope (Just valTy) varName valExpr
-        let
-          scope' = assignScope
-            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: true } scope.locals
-            }
-        restStmts <- cont scope'
-        pure ([ SVar varName (Just valTy) Nothing ] <> assignStmts <> restStmts)
-      else do
-        { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
-        let
-          isFixedArr = case valTy of
-            TArray _ (Just _) -> true
-            _ -> false
-          declStmt =
-            if isFixedArr then SVar varName (Just valTy) (Just wgslVal)
-            else SLet varName (Just valTy) wgslVal
-          scope' = scope
-            { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: isFixedArr } scope.locals
-            , usedNames = Set.insert varName scope.usedNames
-            }
-        restStmts <- cont scope'
-        pure (preStmts <> [ declStmt ] <> restStmts)
+      mbHof <- tryLowerHofValue scope valExpr
+      case mbHof of
+        Just (Tuple hofStmts hofVal) ->
+          pure (Tuple hofStmts (scope { hofLocals = Map.insert lvl hofVal scope.hofLocals }))
+        Nothing -> do
+          let
+            rawBase = case mbIdent of
+              Just (Ident n) -> sanitizeIdent n
+              Nothing -> "tmp"
+          varName <- allocLocalName rawBase
+          if needsStatements valExpr then do
+            valTy <- inferExprWgslType scope valExpr
+            let assignScope = scope { usedNames = Set.insert varName scope.usedNames }
+            assignStmts <- lowerAssign assignScope (Just valTy) varName valExpr
+            let
+              scope' = assignScope
+                { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: true } scope.locals
+                }
+            pure (Tuple ([ SVar varName (Just valTy) Nothing ] <> assignStmts) scope')
+          else do
+            { stmts: preStmts, expr: wgslVal, ty: valTy } <- lowerExpr scope Nothing valExpr
+            let
+              isFixedArr = case valTy of
+                TArray _ (Just _) -> true
+                _ -> false
+              declStmt =
+                if isFixedArr then SVar varName (Just valTy) (Just wgslVal)
+                else SLet varName (Just valTy) wgslVal
+              scope' = scope
+                { locals = Map.insert lvl { name: varName, ty: valTy, isStorageBinding: false, isVar: isFixedArr } scope.locals
+                , usedNames = Set.insert varName scope.usedNames
+                }
+            pure (Tuple (preStmts <> [ declStmt ]) scope')
+
+lowerLetExpr :: Scope -> Maybe WgslType -> Maybe Ident -> Level -> NeutralExpr -> NeutralExpr -> CG LoweredExpr
+lowerLetExpr scope expectedTy mbIdent lvl valExpr bodyExpr = do
+  Tuple letStmts scope' <- bindLetLocal scope mbIdent lvl valExpr
+  res <- lowerExpr scope' expectedTy bodyExpr
+  pure (res { stmts = letStmts <> res.stmts })
 
 needsStatements :: NeutralExpr -> Boolean
 needsStatements (NeutralExpr syn) = case syn of
@@ -2709,6 +2831,20 @@ isUnreachableExpr (NeutralExpr syn) = case syn of
   PrimUndefined -> true
   _ -> false
 
+data LoopInitArg
+  = LoopInitStorage LocalInfo
+  | LoopInitHof (Array WgslStmt) HofValue
+  | LoopInitVal LoweredExpr
+
+lowerLoopInitArg :: Scope -> NeutralExpr -> CG LoopInitArg
+lowerLoopInitArg scope a = case lookupStorageBinding scope a of
+  Just info -> pure (LoopInitStorage info)
+  Nothing -> do
+    mbHof <- tryLowerHofValue scope a
+    case mbHof of
+      Just (Tuple stmts hv) -> pure (LoopInitHof stmts hv)
+      Nothing -> LoopInitVal <$> lowerExpr scope Nothing a
+
 -- | Lower a single self-tail-recursive `LetRec` (`let go a b = ... in go x y`)
 -- | into a WGSL `loop { ... }` with mutable state variables.
 lowerLetRec
@@ -2719,68 +2855,140 @@ lowerLetRec
   -> NEA.NonEmptyArray (Tuple Ident NeutralExpr)
   -> NeutralExpr
   -> CG (Array WgslStmt)
-lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
+lowerLetRec scope expectedTy mbTargetVar baseLvl bindings bodyExpr = do
+  { stmts, expr: resExpr } <- lowerLetRecCore scope expectedTy mbTargetVar baseLvl bindings bodyExpr
+  case mbTargetVar of
+    Nothing -> pure (Array.snoc stmts (SReturn (Just resExpr)))
+    Just _ -> pure stmts
+
+lowerLetRecExpr
+  :: Scope
+  -> Maybe WgslType
+  -> Level
+  -> NEA.NonEmptyArray (Tuple Ident NeutralExpr)
+  -> NeutralExpr
+  -> CG LoweredExpr
+lowerLetRecExpr scope expectedTy baseLvl bindings bodyExpr =
+  lowerLetRecCore scope expectedTy Nothing baseLvl bindings bodyExpr
+
+lowerLetRecCore
+  :: Scope
+  -> Maybe WgslType
+  -> Maybe String
+  -> Level
+  -> NEA.NonEmptyArray (Tuple Ident NeutralExpr)
+  -> NeutralExpr
+  -> CG LoweredExpr
+lowerLetRecCore scope expectedTy mbTargetVar baseLvl bindings bodyExpr =
   case NEA.toArray bindings of
     [ Tuple _ fnExpr ] -> do
-      let peeled = peelLambdas fnExpr
       case unwrapAppToLevel baseLvl bodyExpr of
-        Nothing ->
-          failCG "Only direct self-tail-recursive local loops (`let go ... in go ...`) are supported in WGSL."
-        Just initArgExprs -> do
-          when (Array.length initArgExprs /= Array.length peeled.params) $
-            failCG "Loop argument count mismatch in LetRec."
-          initLowered <- traverse (\a -> Tuple (lookupStorageBinding scope a) <$> lowerExpr scope Nothing a) initArgExprs
-          let preStmts = Array.concatMap (\(Tuple _ l) -> l.stmts) initLowered
-          setup <- foldl
-            (\accM (Tuple (Tuple mbIdent lvl) (Tuple mbStorage lowered)) -> do
-              acc <- accM
-              case mbStorage of
-                Just storageInfo ->
-                  let
-                    scope' = acc.scope
-                      { locals = Map.insert lvl storageInfo acc.scope.locals }
-                  in
-                    pure { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
-                Nothing -> do
-                  let
-                    base = case mbIdent of
-                      Just (Ident n) -> sanitizeIdent n
-                      Nothing -> "loop_v"
-                  vName <- allocLocalName base
-                  let
-                    scope' = acc.scope
-                      { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false, isVar: true } acc.scope.locals
-                      , usedNames = Set.insert vName acc.scope.usedNames
-                      }
-                    decl = SVar vName (Just lowered.ty) (Just lowered.expr)
-                  pure { scope: scope', vars: Array.snoc acc.vars (Just vName), decls: Array.snoc acc.decls decl }
-            )
-            (pure { scope, vars: [], decls: [] })
-            (Array.zip peeled.params initLowered)
+        Nothing -> do
+          -- PBO often floats `LetRec` above an outer `Let`, `PrimOp`, or `Branch`
+          -- (e.g. `let rec go = ... in not (go 0 false)`). Register `go` as a
+          -- `HofLoop` so every call site `go initArgs...` lowers into a native WGSL `loop`.
           let
-            loopScope = setup.scope
-              { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: mbTargetVar } }
+            loopHof = HofLoop
+              { baseLvl
+              , fnExpr
+              , capturedLocals: scope.locals
+              , capturedHofs: scope.hofLocals
+              , capturedTypeSubst: scope.typeSubst
+              }
+            bodyScope = scope { hofLocals = Map.insert baseLvl loopHof scope.hofLocals }
           case mbTargetVar of
-            Nothing -> do
+            Nothing -> lowerExpr bodyScope expectedTy bodyExpr
+            Just tv -> do
               resTy <- case expectedTy of
                 Just t -> pure t
-                Nothing -> inferExprWgslType loopScope peeled.body
-              resVar <- freshTemp "res"
-              let loopScope' = loopScope { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: Just resVar } }
-              stmts <- lowerAssign loopScope' (Just resTy) resVar peeled.body
-              pure
-                ( preStmts
-                    <> setup.decls
-                    <> [ SVar resVar (Just resTy) Nothing
-                       , SLoop (appendBreakToLeaves stmts)
-                       , SReturn (Just (EVar resVar))
-                       ]
-                )
-            Just tv -> do
-              stmts <- lowerAssign loopScope expectedTy tv peeled.body
-              pure (preStmts <> setup.decls <> [ SLoop (appendBreakToLeaves stmts) ])
+                Nothing -> inferExprWgslType bodyScope bodyExpr
+              stmts <- lowerAssign bodyScope (Just resTy) tv bodyExpr
+              pure { stmts, expr: EVar tv, ty: resTy }
+        Just initArgExprs ->
+          lowerDirectTailLoop scope scope expectedTy mbTargetVar baseLvl fnExpr initArgExprs
     _ ->
       failCG "Mutually recursive LetRec blocks are not supported in WGSL."
+
+lowerDirectTailLoop
+  :: Scope
+  -> Scope
+  -> Maybe WgslType
+  -> Maybe String
+  -> Level
+  -> NeutralExpr
+  -> Array NeutralExpr
+  -> CG LoweredExpr
+lowerDirectTailLoop argScope bodyBaseScope expectedTy mbTargetVar baseLvl fnExpr initArgExprs = do
+  let peeled = peelLambdas fnExpr
+  when (Array.length initArgExprs /= Array.length peeled.params) $
+    failCG "Loop argument count mismatch in LetRec."
+  initLowered <- traverse (lowerLoopInitArg argScope) initArgExprs
+  let
+    preStmts = Array.concatMap
+      (case _ of
+        LoopInitStorage _ -> []
+        LoopInitHof stmts _ -> stmts
+        LoopInitVal l -> l.stmts
+      )
+      initLowered
+  setup <- foldl
+    (\accM (Tuple (Tuple mbIdent lvl) initArg) -> do
+      acc <- accM
+      case initArg of
+        LoopInitStorage storageInfo ->
+          let
+            scope' = acc.scope
+              { locals = Map.insert lvl storageInfo acc.scope.locals }
+          in
+            pure { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
+        LoopInitHof _ hv ->
+          let
+            scope' = acc.scope
+              { hofLocals = Map.insert lvl hv acc.scope.hofLocals }
+          in
+            pure { scope: scope', vars: Array.snoc acc.vars Nothing, decls: acc.decls }
+        LoopInitVal lowered -> do
+          let
+            base = case mbIdent of
+              Just (Ident n) -> sanitizeIdent n
+              Nothing -> "loop_v"
+          vName <- allocLocalName base
+          let
+            scope' = acc.scope
+              { locals = Map.insert lvl { name: vName, ty: lowered.ty, isStorageBinding: false, isVar: true } acc.scope.locals
+              , usedNames = Set.insert vName acc.scope.usedNames
+              }
+            decl = SVar vName (Just lowered.ty) (Just lowered.expr)
+          pure { scope: scope', vars: Array.snoc acc.vars (Just vName), decls: Array.snoc acc.decls decl }
+    )
+    (pure { scope: bodyBaseScope, vars: [], decls: [] })
+    (Array.zip peeled.params initLowered)
+  let
+    loopScope = setup.scope
+      { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: mbTargetVar } }
+  case mbTargetVar of
+    Nothing -> do
+      resTy <- case expectedTy of
+        Just t -> pure t
+        Nothing -> inferExprWgslType loopScope peeled.body
+      resVar <- freshTemp "res"
+      let loopScope' = loopScope { tailLoop = Just { fnLevel: baseLvl, paramVars: setup.vars, resultVar: Just resVar } }
+      stmts <- lowerAssign loopScope' (Just resTy) resVar peeled.body
+      pure
+        { stmts: preStmts <> setup.decls <> [ SVar resVar (Just resTy) Nothing, SLoop (appendBreakToLeaves stmts) ]
+        , expr: EVar resVar
+        , ty: resTy
+        }
+    Just tv -> do
+      resTy <- case expectedTy of
+        Just t -> pure t
+        Nothing -> inferExprWgslType loopScope peeled.body
+      stmts <- lowerAssign loopScope (Just resTy) tv peeled.body
+      pure
+        { stmts: preStmts <> setup.decls <> [ SLoop (appendBreakToLeaves stmts) ]
+        , expr: EVar tv
+        , ty: resTy
+        }
 
 appendBreakToLeaves :: Array WgslStmt -> Array WgslStmt
 appendBreakToLeaves stmts = case Array.unsnoc stmts of
@@ -2841,8 +3049,8 @@ type LoweredExpr =
 lowerExpr :: Scope -> Maybe WgslType -> NeutralExpr -> CG LoweredExpr
 lowerExpr scope expectedTy expr = case expr of
   NeutralExpr (Typed ty inner) -> do
-    wTy <- resolveTypeCG ty
-    lowerExpr scope (Just wTy) inner
+    mbTy <- tryResolveTypeCG scope ty
+    lowerExpr scope (pickExpected mbTy expectedTy) inner
 
   NeutralExpr (Syn.TypeApp inner _) ->
     lowerExpr scope expectedTy inner
@@ -2871,10 +3079,12 @@ lowerExpr scope expectedTy expr = case expr of
   NeutralExpr (PrimOp op) ->
     lowerPrimOp scope expectedTy op
 
-  -- Statement-producing expressions hoisted into a fresh temporary
-  NeutralExpr (Let _ _ _ _) -> hoistToTemp scope expectedTy expr
+  -- Statement-producing expressions lowered directly or hoisted into a fresh temporary
+  NeutralExpr (Let mbIdent lvl valExpr bodyExpr) ->
+    lowerLetExpr scope expectedTy mbIdent lvl valExpr bodyExpr
   NeutralExpr (Branch _ _) -> hoistToTemp scope expectedTy expr
-  NeutralExpr (LetRec _ _ _) -> hoistToTemp scope expectedTy expr
+  NeutralExpr (LetRec baseLvl bindings bodyExpr) ->
+    lowerLetRecExpr scope expectedTy baseLvl bindings bodyExpr
 
   NeutralExpr (Abs _ _) ->
     failCG "Higher-order closures cannot be materialized as runtime WGSL values."
@@ -3058,8 +3268,32 @@ callZeroArgFn qIdent = do
 
 lowerApp :: Scope -> Maybe WgslType -> NeutralExpr -> CG LoweredExpr
 lowerApp scope expectedTy expr = do
-  let Tuple headExpr argExprs = collectAppSpine expr
+  let { headExpr, argExprs, typeArgs } = collectAppSpineWithTypes expr
   case stripTypeExpr headExpr of
+    NeutralExpr (Local _ lvl) ->
+      case Map.lookup lvl scope.hofLocals of
+        Just hv -> applyHofValue scope expectedTy hv argExprs typeArgs
+        Nothing -> failCG ("Unsupported indirect/closure function call in WGSL (local at level " <> show (unwrap lvl) <> " is not a static function).")
+    NeutralExpr (Abs _ _) ->
+      let peeled = peelLambdas headExpr
+          hv = HofLambda
+            { params: peeled.params
+            , body: peeled.body
+            , capturedLocals: scope.locals
+            , capturedHofs: scope.hofLocals
+            , capturedTypeSubst: scope.typeSubst
+            }
+      in applyHofValue scope expectedTy hv argExprs typeArgs
+    NeutralExpr (UncurriedAbs _ _) ->
+      let peeled = peelLambdas headExpr
+          hv = HofLambda
+            { params: peeled.params
+            , body: peeled.body
+            , capturedLocals: scope.locals
+            , capturedHofs: scope.hofLocals
+            , capturedTypeSubst: scope.typeSubst
+            }
+      in applyHofValue scope expectedTy hv argExprs typeArgs
     NeutralExpr (Var qIdent) ->
       case lookupBuiltin qIdent of
         Just BuiltinSeq -> case argExprs of
@@ -3113,33 +3347,601 @@ lowerApp scope expectedTy expr = do
                   let preStmts = Array.concatMap _.stmts loweredArgs
                   constructAdtFromInfo preStmts info ctorName (map _.expr loweredArgs)
                 Nothing -> do
-                  let
-                    indexedArgs = Array.mapWithIndex Tuple argExprs
-                    storageBindings = Array.mapMaybe
-                      (\(Tuple idx a) -> Tuple idx <<< _.name <$> lookupStorageBinding scope a)
-                      indexedArgs
-                    storageIndices = Set.fromFoldable (map (\(Tuple idx _) -> idx) storageBindings)
-                  sig <- ensureFunctionSpec qIdent storageBindings
-                  when (Array.length argExprs /= Array.length sig.params) $
-                    failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show (Array.length sig.params) <> " args, got " <> show (Array.length argExprs) <> ") is not supported in WGSL.")
-                  let
-                    runtimePairs = Array.mapMaybe
-                      (\(Tuple idx (Tuple a pTy)) ->
-                        if Set.member idx storageIndices then Nothing
-                        else Just (Tuple a pTy)
-                      )
-                      (Array.mapWithIndex Tuple (Array.zip argExprs sig.params))
-                  loweredArgs <- traverse
-                    (\(Tuple a pTy) -> lowerExpr scope (Just pTy) a)
-                    runtimePairs
-                  let preStmts = Array.concatMap _.stmts loweredArgs
-                  pure { stmts: preStmts, expr: ECall sig.wgslName (map _.expr loweredArgs), ty: sig.ret }
+                  shouldSpec <- shouldSpecializeGlobal scope qIdent argExprs
+                  if shouldSpec then
+                    inlineGlobalHof scope expectedTy qIdent argExprs typeArgs
+                  else do
+                    let
+                      indexedArgs = Array.mapWithIndex Tuple argExprs
+                      storageBindings = Array.mapMaybe
+                        (\(Tuple idx a) -> Tuple idx <<< _.name <$> lookupStorageBinding scope a)
+                        indexedArgs
+                      storageIndices = Set.fromFoldable (map (\(Tuple idx _) -> idx) storageBindings)
+                    sig <- ensureFunctionSpec qIdent storageBindings
+                    when (Array.length argExprs /= Array.length sig.params) $
+                      failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show (Array.length sig.params) <> " args, got " <> show (Array.length argExprs) <> ") is not supported in WGSL.")
+                    let
+                      runtimePairs = Array.mapMaybe
+                        (\(Tuple idx (Tuple a pTy)) ->
+                          if Set.member idx storageIndices then Nothing
+                          else Just (Tuple a pTy)
+                        )
+                        (Array.mapWithIndex Tuple (Array.zip argExprs sig.params))
+                    loweredArgs <- traverse
+                      (\(Tuple a pTy) -> lowerExpr scope (Just pTy) a)
+                      runtimePairs
+                    let preStmts = Array.concatMap _.stmts loweredArgs
+                    pure { stmts: preStmts, expr: ECall sig.wgslName (map _.expr loweredArgs), ty: sig.ret }
     _ ->
       failCG ("Unsupported indirect/closure function call in WGSL (callee is not a static function).")
+
+-- | Static HOF Defunctionalization / Specialization helpers.
+-- | Detects function-typed expressions (lambdas, local HOF variables, top-level functions,
+-- | partial applications) and beta-reduces / specializes them inline with zero WGSL closures.
+builtinExpectedArity :: BuiltinLowering -> Int
+builtinExpectedArity = case _ of
+  BuiltinFn _ n -> n
+  BuiltinUnary _ -> 1
+  BuiltinBinOp _ -> 2
+  BuiltinMatVecMul _ -> 2
+  BuiltinScale -> 2
+  BuiltinField _ -> 1
+  BuiltinIntField _ -> 1
+  BuiltinUintFieldToInt _ -> 1
+  BuiltinVec2uCtor -> 2
+  BuiltinVec3uCtor -> 3
+  BuiltinPack4x8Unorm -> 1
+  BuiltinSampleLevel -> 3
+  BuiltinTexLoad2D -> 2
+  BuiltinTexDims _ -> 1
+  BuiltinFixedArrayCtor -> 1
+  BuiltinFixedArrayIndex -> 2
+  BuiltinFixedArrayLength -> 1
+  BuiltinSafeNormalize _ -> 1
+  BuiltinCast _ -> 1
+  BuiltinBitcast _ -> 1
+  BuiltinFloorToInt -> 1
+  BuiltinArrayLength -> 1
+  BuiltinArrayIndex -> 2
+  BuiltinAtomicLoad _ -> 2
+  BuiltinAtomicStore _ -> 3
+  BuiltinAtomicOp _ _ -> 3
+  BuiltinAtomicCas _ _ -> 4
+  BuiltinSeq -> 2
+  BuiltinUIntOp _ _ -> 2
+  BuiltinUIntFn _ n _ -> n
+  BuiltinOverride _ -> 2
+
+globalExpectedArity :: Qualified Ident -> CG (Maybe Int)
+globalExpectedArity qIdent = do
+  st <- get
+  case Map.lookup qIdent st.globalExprs of
+    Just e ->
+      let n = Array.length (peelLambdas e).params
+      in if n > 0 then pure (Just n) else pure Nothing
+    Nothing -> case Map.lookup qIdent st.globalTypes of
+      Just t ->
+        let n = Array.length (extractFuncSignature t).args
+        in if n > 0 then pure (Just n) else pure Nothing
+      Nothing -> pure Nothing
+
+ctorExpectedArity :: Qualified Ident -> CG (Maybe Int)
+ctorExpectedArity qIdent = do
+  reg <- gets _.registry
+  let
+    ctorFqn = qualToFqn qIdent
+    Ident ctorName = unwrapQualIdent qIdent
+  case lookupSumCtor ctorFqn reg of
+    Just { structInfo: { kind: SumAdtStruct s }, ctorIndex } ->
+      case Array.find (\c -> c.tag == ctorIndex) s.constructors of
+        Just c | Array.length c.fields > 0 -> pure (Just (Array.length c.fields))
+        _ -> pure Nothing
+    _ -> case lookupProductCtor ctorFqn reg of
+      Just { kind: ProductAdtStruct p } | p.ctorName == ctorName && Array.length p.fields > 0 ->
+        pure (Just (Array.length p.fields))
+      _ -> pure Nothing
+
+isFunctionalExpr :: Scope -> NeutralExpr -> CG Boolean
+isFunctionalExpr scope expr = do
+  let mbOuterTy = extractOuterType expr
+  case mbOuterTy of
+    Just ty | isFuncExprType (applyTypeSubst scope ty) -> pure true
+    _ -> case stripTypeExpr expr of
+      NeutralExpr (Abs _ _) -> pure true
+      NeutralExpr (UncurriedAbs _ _) -> pure true
+      NeutralExpr (Local _ lvl) -> pure (Map.member lvl scope.hofLocals)
+      NeutralExpr (Var qIdent) ->
+        if qualToFqn qIdent == "Data.Unit.unit" || isJust (lookupBuiltinConst qIdent) then
+          pure false
+        else case lookupBuiltin qIdent of
+          Just l -> pure (builtinExpectedArity l > 0)
+          Nothing -> do
+            mbCtor <- ctorExpectedArity qIdent
+            case mbCtor of
+              Just _ -> pure true
+              Nothing -> isJust <$> globalExpectedArity qIdent
+      NeutralExpr (App _ _) -> isPartialAppExpr scope expr
+      NeutralExpr (UncurriedApp _ _) -> isPartialAppExpr scope expr
+      _ -> pure false
+
+isPartialAppExpr :: Scope -> NeutralExpr -> CG Boolean
+isPartialAppExpr scope expr = do
+  let { headExpr, argExprs } = collectAppSpineWithTypes expr
+  case stripTypeExpr headExpr of
+    NeutralExpr (Local _ lvl) -> case Map.lookup lvl scope.hofLocals of
+      Just (HofLambda lam) -> pure (Array.length argExprs < Array.length lam.params)
+      Just (HofPartial p) -> do
+        mbArity <- hofHeadArity p.head
+        pure (maybe false (\n -> Array.length p.args + Array.length argExprs < n) mbArity)
+      Just (HofLoop lp) ->
+        pure (Array.length argExprs < Array.length (peelLambdas lp.fnExpr).params)
+      Nothing -> pure false
+    NeutralExpr (Abs _ _) ->
+      pure (Array.length argExprs < Array.length (peelLambdas headExpr).params)
+    NeutralExpr (UncurriedAbs _ _) ->
+      pure (Array.length argExprs < Array.length (peelLambdas headExpr).params)
+    NeutralExpr (Var qIdent) -> case lookupBuiltin qIdent of
+      Just l -> pure (Array.length argExprs < builtinExpectedArity l)
+      Nothing -> do
+        mbCtor <- ctorExpectedArity qIdent
+        case mbCtor of
+          Just n -> pure (Array.length argExprs < n)
+          Nothing -> do
+            mbGlob <- globalExpectedArity qIdent
+            pure (maybe false (\n -> Array.length argExprs < n) mbGlob)
+    _ -> pure false
+
+hofHeadArity :: HofHead -> CG (Maybe Int)
+hofHeadArity = case _ of
+  HofHeadBuiltin _ l -> pure (Just (builtinExpectedArity l))
+  HofHeadCtor q -> ctorExpectedArity q
+  HofHeadGlobal q -> globalExpectedArity q
+
+shouldSpecializeGlobal :: Scope -> Qualified Ident -> Array NeutralExpr -> CG Boolean
+shouldSpecializeGlobal scope qIdent argExprs = do
+  st <- get
+  let
+    sigNeedsSpec = case Map.lookup qIdent st.globalTypes of
+      Just rawTy ->
+        let sig = extractFuncSignature rawTy
+        in Array.any hasUnresolvedOrFunc sig.args || hasUnresolvedOrFunc sig.ret
+      Nothing -> false
+  if sigNeedsSpec then pure true
+  else do
+    argFlags <- traverse (isFunctionalExpr scope) argExprs
+    pure (Array.any identity argFlags)
+
+bindArgToLocal :: String -> LoweredExpr -> CG (Tuple (Array WgslStmt) LocalInfo)
+bindArgToLocal rawBase lowered = do
+  varName <- allocLocalName rawBase
+  let
+    isFixedArr = case lowered.ty of
+      TArray _ (Just _) -> true
+      _ -> false
+    declStmt =
+      if isFixedArr then SVar varName (Just lowered.ty) (Just lowered.expr)
+      else SLet varName (Just lowered.ty) lowered.expr
+    info = { name: varName, ty: lowered.ty, isStorageBinding: false, isVar: isFixedArr }
+  pure (Tuple (Array.snoc lowered.stmts declStmt) info)
+
+lowerHofArg :: Scope -> String -> NeutralExpr -> CG (Tuple (Array WgslStmt) HofArg)
+lowerHofArg scope rawBase argExpr =
+  case lookupStorageBinding scope argExpr of
+    Just info -> pure (Tuple [] (HofArgStorage info))
+    Nothing -> do
+      mbHof <- tryLowerHofValue scope argExpr
+      case mbHof of
+        Just (Tuple stmts hv) -> pure (Tuple stmts (HofArgHof hv))
+        Nothing -> do
+          lowered <- lowerExpr scope Nothing argExpr
+          Tuple stmts info <- bindArgToLocal rawBase lowered
+          pure (Tuple stmts (HofArgVal info))
+
+tryLowerHofValue :: Scope -> NeutralExpr -> CG (Maybe (Tuple (Array WgslStmt) HofValue))
+tryLowerHofValue scope expr = do
+  let { headExpr, argExprs, typeArgs } = collectAppSpineWithTypes expr
+  if Array.null argExprs then
+    case stripTypeExpr headExpr of
+      NeutralExpr (Abs _ _) ->
+        let peeled = peelLambdas headExpr
+        in pure (Just (Tuple [] (HofLambda
+            { params: peeled.params
+            , body: peeled.body
+            , capturedLocals: scope.locals
+            , capturedHofs: scope.hofLocals
+            , capturedTypeSubst: scope.typeSubst
+            })))
+      NeutralExpr (UncurriedAbs _ _) ->
+        let peeled = peelLambdas headExpr
+        in pure (Just (Tuple [] (HofLambda
+            { params: peeled.params
+            , body: peeled.body
+            , capturedLocals: scope.locals
+            , capturedHofs: scope.hofLocals
+            , capturedTypeSubst: scope.typeSubst
+            })))
+      NeutralExpr (Local _ lvl) ->
+        pure (Tuple [] <$> Map.lookup lvl scope.hofLocals)
+      NeutralExpr (Var qIdent) ->
+        if qualToFqn qIdent == "Data.Unit.unit" || isJust (lookupBuiltinConst qIdent) then
+          pure Nothing
+        else case lookupBuiltin qIdent of
+          Just l | builtinExpectedArity l > 0 ->
+            pure (Just (Tuple [] (HofPartial { head: HofHeadBuiltin qIdent l, args: [], typeArgs })))
+          _ -> do
+            mbCtor <- ctorExpectedArity qIdent
+            case mbCtor of
+              Just _ -> pure (Just (Tuple [] (HofPartial { head: HofHeadCtor qIdent, args: [], typeArgs })))
+              Nothing -> do
+                mbGlob <- globalExpectedArity qIdent
+                case mbGlob of
+                  Just _ -> pure (Just (Tuple [] (HofPartial { head: HofHeadGlobal qIdent, args: [], typeArgs })))
+                  Nothing -> pure Nothing
+      _ -> pure Nothing
+  else do
+    isPart <- isPartialAppExpr scope expr
+    if not isPart then pure Nothing
+    else case stripTypeExpr headExpr of
+      NeutralExpr (Local _ lvl) -> case Map.lookup lvl scope.hofLocals of
+        Just hv -> Just <$> partialApplyHofValue scope hv argExprs typeArgs
+        Nothing -> pure Nothing
+      NeutralExpr (Abs _ _) ->
+        let peeled = peelLambdas headExpr
+            hv = HofLambda
+              { params: peeled.params
+              , body: peeled.body
+              , capturedLocals: scope.locals
+              , capturedHofs: scope.hofLocals
+              , capturedTypeSubst: scope.typeSubst
+              }
+        in Just <$> partialApplyHofValue scope hv argExprs typeArgs
+      NeutralExpr (UncurriedAbs _ _) ->
+        let peeled = peelLambdas headExpr
+            hv = HofLambda
+              { params: peeled.params
+              , body: peeled.body
+              , capturedLocals: scope.locals
+              , capturedHofs: scope.hofLocals
+              , capturedTypeSubst: scope.typeSubst
+              }
+        in Just <$> partialApplyHofValue scope hv argExprs typeArgs
+      NeutralExpr (Var qIdent) -> do
+        mbHead <- case lookupBuiltin qIdent of
+          Just l -> pure (Just (HofHeadBuiltin qIdent l))
+          Nothing -> do
+            mbCtor <- ctorExpectedArity qIdent
+            case mbCtor of
+              Just _ -> pure (Just (HofHeadCtor qIdent))
+              Nothing -> do
+                mbGlob <- globalExpectedArity qIdent
+                pure (const (HofHeadGlobal qIdent) <$> mbGlob)
+        case mbHead of
+          Nothing -> pure Nothing
+          Just h -> do
+            pairs <- traverse (\a -> lowerHofArg scope "parg" a) argExprs
+            let
+              stmts = Array.concatMap (\(Tuple s _) -> s) pairs
+              hArgs = map (\(Tuple _ a) -> a) pairs
+            pure (Just (Tuple stmts (HofPartial { head: h, args: hArgs, typeArgs })))
+      _ -> pure Nothing
+
+partialApplyHofValue
+  :: Scope
+  -> HofValue
+  -> Array NeutralExpr
+  -> Array ExprType
+  -> CG (Tuple (Array WgslStmt) HofValue)
+partialApplyHofValue scope hv argExprs typeArgs = case hv of
+  HofLambda lam -> do
+    let
+      nArgs = Array.length argExprs
+      boundParams = Array.take nArgs lam.params
+      remParams = Array.drop nArgs lam.params
+    bound <- foldl
+      (\accM (Tuple (Tuple mbIdent lvl) argExpr) -> do
+        acc <- accM
+        let rawBase = identBase "harg" mbIdent
+        Tuple s hArg <- lowerHofArg scope rawBase argExpr
+        let
+          nextLocals = case hArg of
+            HofArgStorage info -> Map.insert lvl info acc.locals
+            HofArgVal info -> Map.insert lvl info acc.locals
+            HofArgHof _ -> acc.locals
+          nextHofs = case hArg of
+            HofArgHof childHv -> Map.insert lvl childHv acc.hofs
+            _ -> acc.hofs
+        pure { stmts: acc.stmts <> s, locals: nextLocals, hofs: nextHofs }
+      )
+      (pure { stmts: [], locals: lam.capturedLocals, hofs: lam.capturedHofs })
+      (Array.zip boundParams argExprs)
+    pure (Tuple bound.stmts (HofLambda (lam { params = remParams, capturedLocals = bound.locals, capturedHofs = bound.hofs })))
+  HofPartial p -> do
+    pairs <- traverse (\a -> lowerHofArg scope "parg" a) argExprs
+    let
+      stmts = Array.concatMap (\(Tuple s _) -> s) pairs
+      hArgs = map (\(Tuple _ a) -> a) pairs
+    pure (Tuple stmts (HofPartial (p { args = p.args <> hArgs, typeArgs = p.typeArgs <> typeArgs })))
+  HofLoop _ ->
+    failCG "Partial application of a local tail-recursive loop is not supported in WGSL."
+
+applyHofValue
+  :: Scope
+  -> Maybe WgslType
+  -> HofValue
+  -> Array NeutralExpr
+  -> Array ExprType
+  -> CG LoweredExpr
+applyHofValue scope expectedTy hv argExprs typeArgs = do
+  when (scope.hofDepth >= 16) $
+    failCG "Exceeded maximum static HOF specialization depth (16) in WGSL codegen."
+  case hv of
+    HofLambda lam -> do
+      let
+        nParams = Array.length lam.params
+        nArgs = Array.length argExprs
+      when (nArgs < nParams) $
+        failCG ("Partial application of closure (expected " <> show nParams <> " args, got " <> show nArgs <> ") cannot be materialized as a runtime WGSL value.")
+      let
+        takenArgs = Array.take nParams argExprs
+        extraArgs = Array.drop nParams argExprs
+      bound <- foldl
+        (\accM (Tuple (Tuple mbIdent lvl) argExpr) -> do
+          acc <- accM
+          let rawBase = identBase "harg" mbIdent
+          Tuple s hArg <- lowerHofArg scope rawBase argExpr
+          let
+            nextLocals = case hArg of
+              HofArgStorage info -> Map.insert lvl info acc.locals
+              HofArgVal info -> Map.insert lvl info acc.locals
+              HofArgHof _ -> acc.locals
+            nextHofs = case hArg of
+              HofArgHof childHv -> Map.insert lvl childHv acc.hofs
+              _ -> acc.hofs
+          pure { stmts: acc.stmts <> s, locals: nextLocals, hofs: nextHofs }
+        )
+        (pure { stmts: [], locals: lam.capturedLocals, hofs: lam.capturedHofs })
+        (Array.zip lam.params takenArgs)
+      let
+        bodyScope =
+          { locals: bound.locals
+          , hofLocals: bound.hofs
+          , typeSubst: Map.union lam.capturedTypeSubst scope.typeSubst
+          , hofDepth: scope.hofDepth + 1
+          , usedNames: scope.usedNames
+          , tailLoop: Nothing
+          }
+      if Array.null extraArgs then do
+        res <- lowerExpr bodyScope expectedTy lam.body
+        pure (res { stmts = bound.stmts <> res.stmts })
+      else do
+        mbNext <- tryLowerHofValue bodyScope lam.body
+        case mbNext of
+          Just (Tuple s2 nextHv) -> do
+            res <- applyHofValue bodyScope expectedTy nextHv extraArgs []
+            pure (res { stmts = bound.stmts <> s2 <> res.stmts })
+          Nothing ->
+            failCG "Over-applied closure did not evaluate to a static function in WGSL."
+
+    HofPartial p -> do
+      pairs <- traverse (\a -> lowerHofArg scope "parg" a) argExprs
+      let
+        argStmts = Array.concatMap (\(Tuple s _) -> s) pairs
+        allArgs = p.args <> map (\(Tuple _ a) -> a) pairs
+        allTypeArgs = p.typeArgs <> typeArgs
+      res <- applyHofHead scope expectedTy p.head allArgs allTypeArgs (map extractOuterType argExprs)
+      pure (res { stmts = argStmts <> res.stmts })
+
+    HofLoop lp ->
+      let
+        bodyBaseScope =
+          { locals: lp.capturedLocals
+          , hofLocals: lp.capturedHofs
+          , typeSubst: Map.union lp.capturedTypeSubst scope.typeSubst
+          , hofDepth: scope.hofDepth + 1
+          , usedNames: scope.usedNames
+          , tailLoop: Nothing
+          }
+      in
+        lowerDirectTailLoop scope bodyBaseScope expectedTy Nothing lp.baseLvl lp.fnExpr argExprs
+
+applyHofHead
+  :: Scope
+  -> Maybe WgslType
+  -> HofHead
+  -> Array HofArg
+  -> Array ExprType
+  -> Array (Maybe ExprType)
+  -> CG LoweredExpr
+applyHofHead scope expectedTy head hArgs typeArgs argExprTypes = case head of
+  HofHeadBuiltin _ lowering -> do
+    loweredArgs <- traverse hofArgToLowered hArgs
+    let
+      synthScope = emptyScope
+      synthExprs = map (\_ -> NeutralExpr (Lit (LitInt 0))) loweredArgs
+    lowerBuiltinCallFromLowered synthScope lowering synthExprs loweredArgs
+
+  HofHeadCtor qIdent -> do
+    loweredArgs <- traverse hofArgToLowered hArgs
+    reg <- gets _.registry
+    let
+      ctorFqn = qualToFqn qIdent
+      Ident ctorName = unwrapQualIdent qIdent
+      matchedByExpected = case expectedTy of
+        Just (TStruct sName) -> case lookupStruct sName reg of
+          Just info@{ kind: SumAdtStruct s } ->
+            if Array.any (\c -> c.name == ctorName) s.constructors then Just info else Nothing
+          Just info@{ kind: ProductAdtStruct p } | p.ctorName == ctorName -> Just info
+          _ -> Nothing
+        _ -> Nothing
+    case matchedByExpected of
+      Just info -> constructAdtFromInfo [] info ctorName (map _.expr loweredArgs)
+      Nothing -> case lookupSumCtor ctorFqn reg of
+        Just { structInfo, ctorIndex } -> constructSumCtor structInfo ctorIndex (map _.expr loweredArgs)
+        Nothing -> case lookupProductCtor ctorFqn reg of
+          Just info -> constructAdtFromInfo [] info ctorName (map _.expr loweredArgs)
+          Nothing -> failCG ("Unknown ADT constructor in HOF specialization: " <> ctorFqn)
+
+  HofHeadGlobal qIdent -> do
+    let hasHofArg = Array.any isHofArg hArgs
+    st <- get
+    let
+      sigNeedsSpec = case Map.lookup qIdent st.globalTypes of
+        Just rawTy ->
+          let sig = extractFuncSignature rawTy
+          in Array.any hasUnresolvedOrFunc sig.args || hasUnresolvedOrFunc sig.ret
+        Nothing -> false
+    if hasHofArg || sigNeedsSpec then
+      inlineGlobalWithHofArgs scope expectedTy qIdent hArgs typeArgs argExprTypes
+    else do
+      let
+        indexed = Array.mapWithIndex Tuple hArgs
+        storageBindings = Array.mapMaybe
+          (\(Tuple idx a) -> case a of
+            HofArgStorage info -> Just (Tuple idx info.name)
+            _ -> Nothing
+          )
+          indexed
+      sig <- ensureFunctionSpec qIdent storageBindings
+      when (Array.length hArgs /= Array.length sig.params) $
+        failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show (Array.length sig.params) <> " args, got " <> show (Array.length hArgs) <> ") is not supported in WGSL.")
+      let
+        runtimeArgs = Array.mapMaybe
+          (case _ of
+            HofArgVal info -> Just (EVar info.name)
+            _ -> Nothing
+          )
+          hArgs
+      pure { stmts: [], expr: ECall sig.wgslName runtimeArgs, ty: sig.ret }
+
+hofArgToLowered :: HofArg -> CG LoweredExpr
+hofArgToLowered = case _ of
+  HofArgVal info -> pure { stmts: [], expr: EVar info.name, ty: info.ty }
+  HofArgStorage info -> pure { stmts: [], expr: EVar info.name, ty: info.ty }
+  HofArgHof _ -> failCG "Higher-order function passed to first-order WGSL builtin or constructor."
+
+inlineGlobalHof
+  :: Scope
+  -> Maybe WgslType
+  -> Qualified Ident
+  -> Array NeutralExpr
+  -> Array ExprType
+  -> CG LoweredExpr
+inlineGlobalHof scope expectedTy qIdent argExprs typeArgs = do
+  when (scope.hofDepth >= 16) $
+    failCG ("Exceeded maximum static HOF specialization depth (16) while specializing " <> showQual qIdent)
+  st <- get
+  fnExpr <- case Map.lookup qIdent st.globalExprs of
+    Just e -> pure e
+    Nothing -> failCG ("Unresolved PureScript HOF binding in WGSL codegen: " <> showQual qIdent)
+  let
+    peeled = peelLambdas fnExpr
+    paramCount = Array.length peeled.params
+  when (Array.length argExprs < paramCount) $
+    failCG ("Partial application of '" <> showQual qIdent <> "' (expected " <> show paramCount <> " args, got " <> show (Array.length argExprs) <> ") cannot be materialized in WGSL.")
+  let
+    takenArgs = Array.take paramCount argExprs
+    extraArgs = Array.drop paramCount argExprs
+  pairs <- traverse
+    (\(Tuple (Tuple mbIdent _) argExpr) ->
+      let rawBase = identBase "harg" mbIdent
+      in lowerHofArg scope rawBase argExpr
+    )
+    (Array.zip peeled.params takenArgs)
+  let
+    argStmts = Array.concatMap (\(Tuple s _) -> s) pairs
+    hArgs = map (\(Tuple _ a) -> a) pairs
+    argTypes = map extractOuterType takenArgs
+  if Array.null extraArgs then do
+    res <- inlineGlobalWithHofArgs scope expectedTy qIdent hArgs typeArgs argTypes
+    pure (res { stmts = argStmts <> res.stmts })
+  else do
+    bodyScope <- buildInlinedGlobalScope scope qIdent peeled hArgs typeArgs argTypes
+    mbNext <- tryLowerHofValue bodyScope peeled.body
+    case mbNext of
+      Just (Tuple s2 nextHv) -> do
+        res <- applyHofValue bodyScope expectedTy nextHv extraArgs []
+        pure (res { stmts = argStmts <> s2 <> res.stmts })
+      Nothing ->
+        failCG ("Over-applied function '" <> showQual qIdent <> "' did not evaluate to a static function in WGSL.")
+
+buildInlinedGlobalScope
+  :: Scope
+  -> Qualified Ident
+  -> { params :: Array (Tuple (Maybe Ident) Level), body :: NeutralExpr, outerType :: Maybe ExprType }
+  -> Array HofArg
+  -> Array ExprType
+  -> Array (Maybe ExprType)
+  -> CG Scope
+buildInlinedGlobalScope scope qIdent peeled hArgs typeArgs argOuterTypes = do
+  st <- get
+  let
+    rawType = case Map.lookup qIdent st.globalTypes of
+      Just t -> Just t
+      Nothing -> peeled.outerType
+    fromTypeApps = case rawType of
+      Just rt ->
+        let
+          tvs = collectForAllVars rt
+          substTypeArgs = map (applyTypeSubst scope) typeArgs
+        in Map.fromFoldable (Array.zip tvs substTypeArgs)
+      Nothing -> Map.empty
+    fromArgUnify = case rawType of
+      Just rt ->
+        let sig = extractFuncSignature rt
+        in foldl
+            (\m (Tuple patTy mbConc) -> case mbConc of
+              Just cTy -> Map.union m (unifyExprTypes patTy (applyTypeSubst scope cTy))
+              Nothing -> m
+            )
+            Map.empty
+            (Array.zip sig.args argOuterTypes)
+      Nothing -> Map.empty
+    fnTypeSubst = Map.union fromTypeApps fromArgUnify
+    bound = foldl
+      (\acc (Tuple (Tuple _ lvl) hArg) -> case hArg of
+        HofArgStorage info -> acc { locals = Map.insert lvl info acc.locals }
+        HofArgVal info -> acc { locals = Map.insert lvl info acc.locals }
+        HofArgHof hv -> acc { hofs = Map.insert lvl hv acc.hofs }
+      )
+      { locals: Map.empty, hofs: Map.empty }
+      (Array.zip peeled.params hArgs)
+  pure
+    { locals: bound.locals
+    , hofLocals: bound.hofs
+    , typeSubst: fnTypeSubst
+    , hofDepth: scope.hofDepth + 1
+    , usedNames: scope.usedNames
+    , tailLoop: Nothing
+    }
+
+inlineGlobalWithHofArgs
+  :: Scope
+  -> Maybe WgslType
+  -> Qualified Ident
+  -> Array HofArg
+  -> Array ExprType
+  -> Array (Maybe ExprType)
+  -> CG LoweredExpr
+inlineGlobalWithHofArgs scope expectedTy qIdent hArgs typeArgs argOuterTypes = do
+  when (scope.hofDepth >= 16) $
+    failCG ("Exceeded maximum static HOF specialization depth (16) while specializing " <> showQual qIdent)
+  st <- get
+  fnExpr <- case Map.lookup qIdent st.globalExprs of
+    Just e -> pure e
+    Nothing -> failCG ("Unresolved PureScript HOF binding in WGSL codegen: " <> showQual qIdent)
+  let peeled = peelLambdas fnExpr
+  when (Array.length hArgs /= Array.length peeled.params) $
+    failCG ("Arity mismatch while specializing '" <> showQual qIdent <> "' (expected " <> show (Array.length peeled.params) <> ", got " <> show (Array.length hArgs) <> ").")
+  bodyScope <- buildInlinedGlobalScope scope qIdent peeled hArgs typeArgs argOuterTypes
+  lowerExpr bodyScope expectedTy peeled.body
 
 lowerBuiltinCall :: Scope -> BuiltinLowering -> Array NeutralExpr -> CG LoweredExpr
 lowerBuiltinCall scope lowering argExprs = do
   lowered <- traverse (lowerExpr scope Nothing) argExprs
+  lowerBuiltinCallFromLowered scope lowering argExprs lowered
+
+lowerBuiltinCallFromLowered :: Scope -> BuiltinLowering -> Array NeutralExpr -> Array LoweredExpr -> CG LoweredExpr
+lowerBuiltinCallFromLowered scope lowering argExprs lowered = do
   let
     preStmts = Array.concatMap _.stmts lowered
     es = map _.expr lowered
@@ -3651,7 +4453,11 @@ ordOp = case _ of
 -- | structural propagation.
 inferExprWgslType :: Scope -> NeutralExpr -> CG WgslType
 inferExprWgslType scope expr = case expr of
-  NeutralExpr (Typed ty _) -> resolveTypeCG ty
+  NeutralExpr (Typed ty inner) -> do
+    mbTy <- tryResolveTypeCG scope ty
+    case mbTy of
+      Just w -> pure w
+      Nothing -> inferExprWgslType scope inner
   NeutralExpr (Syn.TypeApp inner _) -> inferExprWgslType scope inner
   NeutralExpr (Lit lit) -> case lit of
     LitNumber _ -> pure TF32
@@ -3661,10 +4467,18 @@ inferExprWgslType scope expr = case expr of
   NeutralExpr (Local _ lvl) -> case Map.lookup lvl scope.locals of
     Just info -> pure info.ty
     Nothing -> failCG ("Unbound local during type inference at level " <> show (unwrap lvl))
-  NeutralExpr (Let _ _ _ body) -> inferExprWgslType scope body
-  NeutralExpr (Branch branches _) ->
-    let Pair _ firstBody = NEA.head branches
-    in inferExprWgslType scope firstBody
+  NeutralExpr (Let mbIdent lvl valExpr body) -> do
+    Tuple _ scope' <- bindLetLocal scope mbIdent lvl valExpr
+    inferExprWgslType scope' body
+  NeutralExpr (Branch branches fallback) ->
+    let
+      candidates = Array.snoc (map (\(Pair _ b) -> b) (NEA.toArray branches)) fallback
+      nonTail = Array.find (\b -> not (isUnreachableExpr b) && not (isTailLoopExpr scope b)) candidates
+    in case nonTail of
+      Just b -> inferExprWgslType scope b
+      Nothing ->
+        let Pair _ firstBody = NEA.head branches
+        in inferExprWgslType scope firstBody
   NeutralExpr (LetRec _ _ body) -> inferExprWgslType scope body
   NeutralExpr (PrimOp op) -> case op of
     Op1 OpBooleanNot _ -> pure TBool
@@ -3686,15 +4500,31 @@ inferExprWgslType scope expr = case expr of
     res <- lowerExpr scope Nothing expr
     pure res.ty
 
-collectAppSpine :: NeutralExpr -> Tuple NeutralExpr (Array NeutralExpr)
-collectAppSpine = go []
+isTailLoopExpr :: Scope -> NeutralExpr -> Boolean
+isTailLoopExpr scope expr = case stripTypeExpr expr of
+  NeutralExpr (App fn args) -> case checkTailLoopCall scope fn (NEA.toArray args) of
+    Just _ -> true
+    Nothing -> false
+  NeutralExpr (UncurriedApp fn args) -> case checkTailLoopCall scope fn args of
+    Just _ -> true
+    Nothing -> false
+  NeutralExpr (Let _ _ _ body) -> isTailLoopExpr scope body
+  _ -> false
+
+collectAppSpineWithTypes :: NeutralExpr -> { headExpr :: NeutralExpr, argExprs :: Array NeutralExpr, typeArgs :: Array ExprType }
+collectAppSpineWithTypes = go [] []
   where
-  go acc (NeutralExpr syn) = case syn of
-    Typed _ inner -> go acc inner
-    Syn.TypeApp inner _ -> go acc inner
-    App f args -> go (NEA.toArray args <> acc) f
-    UncurriedApp f args -> go (args <> acc) f
-    other -> Tuple (NeutralExpr other) acc
+  go accArgs accTypes (NeutralExpr syn) = case syn of
+    Typed _ inner -> go accArgs accTypes inner
+    Syn.TypeApp inner ty -> go accArgs (Array.cons ty accTypes) inner
+    App f args -> go (NEA.toArray args <> accArgs) accTypes f
+    UncurriedApp f args -> go (args <> accArgs) accTypes f
+    other -> { headExpr: NeutralExpr other, argExprs: accArgs, typeArgs: accTypes }
+
+collectAppSpine :: NeutralExpr -> Tuple NeutralExpr (Array NeutralExpr)
+collectAppSpine expr =
+  let { headExpr, argExprs } = collectAppSpineWithTypes expr
+  in Tuple headExpr argExprs
 
 stripTypeExpr :: NeutralExpr -> NeutralExpr
 stripTypeExpr (NeutralExpr syn) = case syn of

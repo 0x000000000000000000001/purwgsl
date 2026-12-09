@@ -34,7 +34,7 @@
 | **11** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, topology builtins (`local_invocation_id`/`index`, `workgroup_id`, `num_workgroups`), `Purwgsl.Workgroup` CPU parity | ✅ Done |
 | **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`Purwgsl.Atomic`: `atomic<u32/i32>`, `atomicAdd`/`Max`/`Min`/`Exchange`/`CAS`), multiple heterogeneous storage bindings (`@binding(0..k)` + `BINDINGS`), 3-pass HDR veil | ✅ Done |
 | **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | 2D `16x16` `var<workgroup>` Tiled MatMul, `override` specialization constants, `Purwgsl.UInt` (`u32`), `pack4x8snorm`/`unpack4x8unorm`, 98.0% MNIST 50 KB int8 MLP | ✅ Done |
-| **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization, progressive multi-frame `vec4<f32>` accumulation | ⬜ Planned |
+| **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization (`Purwgsl.Hof`), floated `LetRec` loops, progressive multi-frame `vec4<f32>` HDR accumulation | ✅ Done |
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | Payload-free enum compaction (`u32`), bit-packed cell states, Margolus neighborhoods | ⬜ Planned |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (with `f32` fallback), workgroup reductions, bit-level FFT intrinsics & async readback | ⬜ Planned |
@@ -158,11 +158,13 @@
   - **First-class `Purwgsl.UInt` (`u32`) + quantized 4x8-bit packing intrinsics**: `UInt` arithmetic/bitwise/comparison ops + W3C WGSL §17.8 `pack4x8snorm`, `unpack4x8snorm`, `pack4x8unorm`, `unpack4x8unorm` with exact CPU JS parity.
 - **Demo highlights:** real 98.00% MNIST test accuracy 784->64->10 int8 quantized MLP (50 KB weights), interactive drawing pad with LeCun center-of-mass preprocessing, live 64-neuron activation grid & unpacked int8 receptive field viewer, live `override TEMPERATURE` / `LEAKY_SLOPE` pipeline switching, 10,000-digit batch GPU vs CPU benchmark (745k+ digits/sec on Apple M4 Pro Metal), and live `Verify CPU = GPU` parity checker.
 
-#### [ ] #14 · 3D Monte Carlo Path Tracer
+#### [x] #14 · 3D Monte Carlo Path Tracer
+- **Live:** [`docs/path-tracer/`](https://0x000000000000000000001.github.io/purwgsl/path-tracer/) (`demo/path-tracer/`).
 - **New `purwgsl` capabilities:**
-  - **Static HOF defunctionalization / specialization**: write idiomatic PureScript combinators (`foldRange`, `iterateN`, `sampleHemisphere`) taking function arguments, fully inlined/specialized before WGSL emission with zero runtime closures.
-  - Progressive multi-frame `vec4<f32>` accumulation building on `Purwgsl.Random`.
-- **Demo highlights:** Cornell Box with glass, metal, and emissive spheres converging smoothly at 60 FPS on GPU vs noisy crawl on CPU.
+  - **Static HOF defunctionalization / specialization (`Purwgsl.Hof`)**: write idiomatic PureScript combinators (`foldRange`, `iterateN`, `foldRangeWhile`, `sampleHemisphere`, `withClosestHit`) passing lambdas, local functions, top-level functions, and partial applications, fully beta-reduced & monomorphized into zero-closure WGSL `loop`s before emission.
+  - **Floated `LetRec` lowering (`HofLoop`)**: handles PBO-floated tail-recursive loops inside `Let`, `PrimOp`, or `Branch` expressions cleanly across nested HOF scopes.
+  - **Progressive multi-frame `vec4<f32>` HDR accumulation** (2D ping-pong `@compute` + zero-copy ACES filmic `@fragment` presenter reading `Array Vec4`).
+- **Demo highlights:** interactive Cornell Box with glass refraction (Schlick Fresnel + Snell's law + TIR), brushed gold/mirror metal spheres, area-light NEE, 3 `ScenePreset` ADTs (`ClassicCornell | PrismGallery | TwilightLantern`), 3D orbit camera, live CPU JS vs GPU toggle, and `Verify CPU = GPU` parity check.
 
 #### [ ] #15 · Falling Sand (Cellular Automata Rich Physics)
 - **New `purwgsl` capabilities:**

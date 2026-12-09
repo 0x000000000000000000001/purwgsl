@@ -209,27 +209,27 @@ fn mapScene(params: Params, p: vec3<f32>) -> Rec_d_matId {
 fn raymarch(params: Params, ro: vec3<f32>, rd: vec3<f32>, maxSteps: i32, maxDist: f32) -> Maybe_S_Rec_dist_pos_matId {
   var i: i32 = 0i;
   var t: f32 = 0.02;
-  var _res1: Maybe_S_Rec_dist_pos_matId;
+  var _res0: Maybe_S_Rec_dist_pos_matId;
   loop {
     if ((i >= maxSteps) || (t > maxDist)) {
-      _res1 = Maybe_S_Rec_dist_pos_matId(0u, Rec_dist_pos_matId());
+      _res0 = Maybe_S_Rec_dist_pos_matId(0u, Rec_dist_pos_matId());
       break;
     } else {
       let p: vec3<f32> = ro + (rd * t);
       let s: Rec_d_matId = mapScene(params, p);
       if (s.d < (0.0012 * max(1.0, t))) {
-        _res1 = Maybe_S_Rec_dist_pos_matId(1u, Rec_dist_pos_matId(t, p, s.matId));
+        _res0 = Maybe_S_Rec_dist_pos_matId(1u, Rec_dist_pos_matId(t, p, s.matId));
         break;
       } else {
-        let _next2: i32 = i + 1i;
-        let _next3: f32 = t + (s.d * 0.92);
-        i = _next2;
-        t = _next3;
+        let _next1: i32 = i + 1i;
+        let _next2: f32 = t + (s.d * 0.92);
+        i = _next1;
+        t = _next2;
         continue;
       }
     }
   }
-  return _res1;
+  return _res0;
 }
 
 fn skyColor(params: Params, rd: vec3<f32>) -> vec3<f32> {
@@ -430,27 +430,27 @@ fn shadePixel(params: Params, uv: vec2<f32>) -> vec4<f32> {
   let dy: f32 = uv.y - 0.5;
   let dx: f32 = uv.x - 0.5;
   let rd: vec3<f32> = purwgsl_normalize3(((right * (((uv.x * 2.0) - 1.0) * (params.resolution.x / max(1.0, params.resolution.y)))) + (cross(right, fwd) * (1.0 - (uv.y * 2.0)))) + (fwd * 1.65));
-  var _val0: vec3<f32>;
   let v1: Maybe_S_Rec_dist_pos_matId = raymarch(params, params.cameraPos, rd, 72i, 22.0);
+  var _val3: vec3<f32>;
   if (v1.tag == 0u) {
-    _val0 = skyColor(params, rd);
+    _val3 = skyColor(params, rd);
   } else {
     let shaded: Rec_color_reflectivity_normal = shadeSurface(params, rd, v1.c1_0);
     if (shaded.reflectivity > 0.02) {
       let reflDir: vec3<f32> = reflect(rd, shaded.normal);
-      var _val16: vec3<f32>;
       let v2: Maybe_S_Rec_dist_pos_matId = raymarch(params, v1.c1_0.pos + (shaded.normal * 0.015), reflDir, 36i, 14.0);
+      var _val16: vec3<f32>;
       if (v2.tag == 0u) {
         _val16 = skyColor(params, reflDir);
       } else {
         _val16 = shadeBounce(params, reflDir, v2.c1_0);
       }
-      _val0 = mix(shaded.color, _val16, shaded.reflectivity);
+      _val3 = mix(shaded.color, _val16, shaded.reflectivity);
     } else {
-      _val0 = shaded.color;
+      _val3 = shaded.color;
     }
   }
-  let finalCol: vec3<f32> = toneMap(_val0 * clamp(1.0 - (((dx * dx) + (dy * dy)) * 0.42), 0.65, 1.0));
+  let finalCol: vec3<f32> = toneMap(_val3 * clamp(1.0 - (((dx * dx) + (dy * dy)) * 0.42), 0.65, 1.0));
   return vec4<f32>(finalCol.x, finalCol.y, finalCol.z, 1.0);
 }
 

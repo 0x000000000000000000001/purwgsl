@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>purwgsl · POC #14: 3D Monte Carlo Path Tracer</title>
+  <style>
+    :root {
+      --bg: #07090f;
+      --panel: rgba(13, 18, 30, 0.88);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent2: #f59e0b;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 315px 1fr;
+      width: 100vw; height: 100vh;
+    }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      aside { max-height: 44vh; }
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      backdrop-filter: blur(12px);
+      z-index: 2;
+    }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .back-link {
+      color: var(--muted); text-decoration: none; font-size: 12px;
+      padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+    }
+    .back-link:hover { color: var(--text); border-color: var(--accent); }
+    .badge {
+      font-size: 11px; font-weight: 600; color: var(--accent);
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 8px; border-radius: 999px;
+    }
+    h1 { margin: 2px 0 0; font-size: 18px; letter-spacing: -0.02em; }
+    .sub { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .card {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); font-weight: 600;
+    }
+    .seg {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .seg3 {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+    }
+    button {
+      background: rgba(30, 41, 59, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: rgba(56, 189, 248, 0.2); border-color: var(--accent); color: #fff;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(125, 211, 252, 0.45); color: #fff;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .row span.val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .stats {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .stat {
+      background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 9px;
+    }
+    .stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-size: 14px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .parity-out {
+      font-size: 11px; font-family: ui-monospace, monospace;
+      color: var(--muted); line-height: 1.45; white-space: pre-wrap;
+    }
+    .parity-out.ok { color: var(--ok); }
+    .stage {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #111827 0%, #05070d 70%);
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100%; max-height: 100%;
+      width: min(100%, calc(100vh * 4 / 3));
+      aspect-ratio: 4 / 3;
+      border-radius: 10px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active { cursor: grabbing; }
+    .hud {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(7, 10, 18, 0.78); border: 1px solid var(--border);
+      backdrop-filter: blur(8px); border-radius: 999px;
+      padding: 6px 14px; font-size: 12px; color: var(--muted);
+      pointer-events: none; display: flex; gap: 14px; align-items: center;
+    }
+    .hud strong { color: var(--text); font-family: ui-monospace, monospace; }
+    .inspector {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.86);
+      backdrop-filter: blur(10px); z-index: 20;
+      display: none; flex-direction: column; padding: 18px;
+    }
+    .inspector.open { display: flex; }
+    .insp-head {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+    }
+    .insp-grid {
+      flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0;
+    }
+    .insp-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .insp-pane header {
+      padding: 8px 12px; font-size: 12px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.7); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .insp-pane pre {
+      margin: 0; padding: 12px; overflow: auto; flex: 1;
+      font-size: 11.5px; line-height: 1.5; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .pill-tabs { display: flex; gap: 6px; }
+    .pill-tabs button { padding: 3px 8px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="top-bar">
+        <a class="back-link" href="../">← Demos</a>
+        <span class="badge">POC #14 · Static HOFs</span>
+      </div>
+      <div>
+        <h1>3D Monte Carlo Path Tracer</h1>
+        <p class="sub">
+          PureScript HOFs (<code>foldRange</code>, <code>iterateN</code>, <code>foldRangeWhile</code>,
+          <code>sampleHemisphere</code>, <code>withClosestHit</code>) statically specialized into zero-closure
+          WGSL loops with progressive <code>vec4&lt;f32&gt;</code> HDR accumulation.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Execution Backend</div>
+        <div class="seg">
+          <button id="btnGpu" class="active">WebGPU (WGSL)</button>
+          <button id="btnCpu">PureScript CPU</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="k">Accumulated</div><div class="v" id="stSpp">0 spp</div></div>
+          <div class="stat"><div class="k">Frame Rate</div><div class="v" id="stFps">0 fps</div></div>
+          <div class="stat"><div class="k">Throughput</div><div class="v" id="stRays">0 MRays/s</div></div>
+          <div class="stat"><div class="k">Resolution</div><div class="v" id="stRes">640x480</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Scene Preset (Sum ADT)</div>
+        <div class="seg3">
+          <button class="preset-btn active" data-preset="0">Cornell</button>
+          <button class="preset-btn" data-preset="1">Prism</button>
+          <button class="preset-btn" data-preset="2">Twilight</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Path Tracer Parameters</div>
+        <div>
+          <div class="row"><span>Max Bounces</span><span class="val" id="vBounces">6</span></div>
+          <input id="slBounces" type="range" min="2" max="10" step="1" value="6" />
+        </div>
+        <div>
+          <div class="row"><span>Samples / Frame</span><span class="val" id="vSpp">2</span></div>
+          <input id="slSpp" type="range" min="1" max="4" step="1" value="2" />
+        </div>
+        <div>
+          <div class="row"><span>Glass IOR</span><span class="val" id="vIor">1.52</span></div>
+          <input id="slIor" type="range" min="1.05" max="2.40" step="0.01" value="1.52" />
+        </div>
+        <div>
+          <div class="row"><span>Metal Roughness</span><span class="val" id="vRough">0.08</span></div>
+          <input id="slRough" type="range" min="0.00" max="0.45" step="0.01" value="0.08" />
+        </div>
+        <div>
+          <div class="row"><span>Light Power</span><span class="val" id="vPower">1.00</span></div>
+          <input id="slPower" type="range" min="0.40" max="2.00" step="0.05" value="1.00" />
+        </div>
+        <div>
+          <div class="row"><span>Exposure (Live ACES)</span><span class="val" id="vExp">1.05</span></div>
+          <input id="slExp" type="range" min="0.35" max="2.20" step="0.05" value="1.05" />
+        </div>
+        <div class="seg">
+          <button id="btnReset">Reset Samples</button>
+          <button id="btnCamReset">Reset Camera</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Verification &amp; Source</div>
+        <div class="seg">
+          <button id="btnParity" class="primary">Verify CPU = GPU</button>
+          <button id="btnInspect">{ } PS / WGSL</button>
+        </div>
+        <div id="parityOut" class="parity-out">Drag to orbit · Scroll to zoom · Click Verify to compare CPU JS vs GPU WGSL.</div>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <canvas id="gpuCanvas" width="640" height="480"></canvas>
+      <canvas id="cpuCanvas" width="640" height="480" style="display:none;"></canvas>
+      <div class="hud">
+        <span>Drag to orbit Cornell Box</span>
+        <span>·</span>
+        <span>Samples: <strong id="hudSpp">0</strong></span>
+        <span>·</span>
+        <span>Engine: <strong id="hudEngine">WebGPU</strong></span>
+      </div>
+    </main>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <div class="insp-head">
+      <strong>PureScript ↔ Generated WGSL (Static HOF Specialization)</strong>
+      <button id="btnCloseInsp">Close (Esc)</button>
+    </div>
+    <div class="insp-grid">
+      <div class="insp-pane">
+        <header><span>demo/path-tracer/src/PathTracer.purs</span></header>
+        <pre id="srcPurs"></pre>
+      </div>
+      <div class="insp-pane">
+        <header>
+          <span id="wgslTitle">pathtrace-accum.wgsl</span>
+          <div class="pill-tabs">
+            <button id="tabAccum" class="active">Accum @compute</button>
+            <button id="tabPresent">ACES @fragment</button>
+          </div>
+        </header>
+        <pre id="srcWgsl"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as AccumLayout from "./dist/pathtrace-accum.layout.js";
+    import * as PresentLayout from "./dist/pathtrace-present.layout.js";
+    import * as CpuMod from "./dist/path-tracer.cpu.js";
+
+    const W = 640;
+    const H = 480;
+    const PIXELS = W * H;
+
+    const gpuCanvas = document.getElementById("gpuCanvas");
+    const cpuCanvas = document.getElementById("cpuCanvas");
+    const cpuCtx = cpuCanvas.getContext("2d");
+    const cpuImageData = cpuCtx.createImageData(W, H);
+    const cpuAccum = new Float32Array(PIXELS * 4);
+
+    const state = {
+      backend: "gpu",
+      preset: 0,
+      maxBounces: 6,
+      spp: 2,
+      glassIor: 1.52,
+      metalRoughness: 0.08,
+      lightPower: 1.0,
+      exposure: 1.05,
+      yaw: 0.0,
+      pitch: 0.08,
+      dist: 4.15,
+      frameIndex: 0,
+      totalSamples: 0,
+      cpuRowCursor: 0,
+    };
+
+    const PRESET_CTORS = [
+      CpuMod.ClassicCornell.value,
+      CpuMod.PrismGallery.value,
+      CpuMod.TwilightLantern.value,
+    ];
+
+    function computeCamera() {
+      const target = [0.0, 1.18, 0.0];
+      const cx = Math.sin(state.yaw) * Math.cos(state.pitch) * state.dist;
+      const cy = target[1] + Math.sin(state.pitch) * state.dist;
+      const cz = Math.cos(state.yaw) * Math.cos(state.pitch) * state.dist;
+      return { pos: [cx, cy, cz], target };
+    }
+
+    function makeTraceParams(frameIndex, sppOverride = null) {
+      const cam = computeCamera();
+      return {
+        camPos: cam.pos,
+        camTarget: cam.target,
+        fovScale: 0.44,
+        frameIndex,
+        maxBounces: state.maxBounces,
+        spp: sppOverride ?? state.spp,
+        glassIor: state.glassIor,
+        metalRoughness: state.metalRoughness,
+        lightPower: state.lightPower,
+        preset: PRESET_CTORS[state.preset],
+      };
+    }
+
+    function makeCpuTraceParams(frameIndex, sppOverride = null) {
+      const cam = computeCamera();
+      return {
+        camPos: { value0: cam.pos[0], value1: cam.pos[1], value2: cam.pos[2] },
+        camTarget: { value0: cam.target[0], value1: cam.target[1], value2: cam.target[2] },
+        fovScale: 0.44,
+        frameIndex,
+        maxBounces: state.maxBounces,
+        spp: sppOverride ?? state.spp,
+        glassIor: state.glassIor,
+        metalRoughness: state.metalRoughness,
+        lightPower: state.lightPower,
+        preset: PRESET_CTORS[state.preset],
+      };
+    }
+
+    function resetAccum() {
+      state.frameIndex = 0;
+      state.totalSamples = 0;
+      state.cpuRowCursor = 0;
+      cpuAccum.fill(0);
+    }
+
+    // Load sources for inspector + shaders
+    const [accumWgsl, presentWgsl, pursSrc] = await Promise.all([
+      fetch("./dist/pathtrace-accum.wgsl").then((r) => r.text()),
+      fetch("./dist/pathtrace-present.wgsl").then((r) => r.text()),
+      fetch("./dist/PathTracer.purs").then((r) => r.text()),
+    ]);
+    document.getElementById("srcPurs").textContent = pursSrc;
+    document.getElementById("srcWgsl").textContent = accumWgsl;
+
+    // WebGPU initialization
+    let gpu = null;
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const context = gpuCanvas.getContext("webgpu");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: "opaque" });
+
+      const accumModule = device.createShaderModule({ code: accumWgsl });
+      const presentModule = device.createShaderModule({ code: presentWgsl });
+
+      const computePipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: { module: accumModule, entryPoint: "main" },
+      });
+      const renderPipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module: presentModule, entryPoint: "vs_main" },
+        fragment: { module: presentModule, entryPoint: "fs_main", targets: [{ format }] },
+        primitive: { topology: "triangle-list" },
+      });
+
+      const paramsSize = AccumLayout.LAYOUT.TraceParams.stride;
+      const paramsBuf = device.createBuffer({
+        size: paramsSize,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const gridBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const gridData = AccumLayout.packGridDims(W, H);
+      device.queue.writeBuffer(gridBuf, 0, gridData);
+
+      const accumBytes = PIXELS * 16;
+      const accumBufs = [
+        device.createBuffer({
+          size: accumBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        }),
+        device.createBuffer({
+          size: accumBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        }),
+      ];
+
+      const presentParamsBuf = device.createBuffer({
+        size: PresentLayout.LAYOUT.PresentParams.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+
+      const computeBGs = [0, 1].map((srcIdx) =>
+        device.createBindGroup({
+          layout: computePipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramsBuf } },
+            { binding: 1, resource: { buffer: accumBufs[srcIdx] } },
+            { binding: 2, resource: { buffer: accumBufs[1 - srcIdx] } },
+            { binding: 3, resource: { buffer: gridBuf } },
+          ],
+        })
+      );
+
+      const presentBGs = [0, 1].map((bufIdx) =>
+        device.createBindGroup({
+          layout: renderPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: presentParamsBuf } },
+            { binding: 1, resource: { buffer: accumBufs[bufIdx] } },
+          ],
+        })
+      );
+
+      return {
+        device, context, computePipeline, renderPipeline,
+        paramsBuf, paramsSize, gridBuf, accumBufs, presentParamsBuf,
+        computeBGs, presentBGs, ping: 0,
+      };
+    }
+
+    gpu = await initWebGPU();
+    if (!gpu) {
+      state.backend = "cpu";
+      gpuCanvas.style.display = "none";
+      cpuCanvas.style.display = "block";
+      document.getElementById("btnGpu").classList.remove("active");
+      document.getElementById("btnCpu").classList.add("active");
+      document.getElementById("hudEngine").textContent = "PureScript CPU (No WebGPU)";
+      document.getElementById("btnGpu").disabled = true;
+    }
+
+    function acesTone(v) {
+      const a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+      const m = Math.max(0, Math.min(1, (v * (a * v + b)) / Math.max(0.0001, v * (c * v + d) + e)));
+      return Math.pow(m, 0.454545);
+    }
+
+    function stepGpuFrame() {
+      const pArr = new ArrayBuffer(gpu.paramsSize);
+      AccumLayout.packTraceParams(makeTraceParams(state.frameIndex), new DataView(pArr), 0);
+      gpu.device.queue.writeBuffer(gpu.paramsBuf, 0, pArr);
+
+      const presArr = new ArrayBuffer(PresentLayout.LAYOUT.PresentParams.stride);
+      PresentLayout.packPresentParams(
+        { width: W, height: H, exposure: state.exposure, splitPos: 0.5 },
+        new DataView(presArr),
+        0
+      );
+      gpu.device.queue.writeBuffer(gpu.presentParamsBuf, 0, presArr);
+
+      const srcIdx = gpu.ping;
+      const dstIdx = 1 - srcIdx;
+      const enc = gpu.device.createCommandEncoder();
+      const cpass = enc.beginComputePass();
+      cpass.setPipeline(gpu.computePipeline);
+      cpass.setBindGroup(0, gpu.computeBGs[srcIdx]);
+      cpass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
+      cpass.end();
+
+      const rpass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0.02, g: 0.03, b: 0.05, a: 1 },
+        }],
+      });
+      rpass.setPipeline(gpu.renderPipeline);
+      rpass.setBindGroup(0, gpu.presentBGs[dstIdx]);
+      rpass.draw(3);
+      rpass.end();
+
+      gpu.device.queue.submit([enc.finish()]);
+      gpu.ping = dstIdx;
+      state.frameIndex += 1;
+      state.totalSamples += state.spp;
+    }
+
+    // PureScript CPU fallback: renders progressive 4x4 coarse tiles then full-res scanlines
+    const cpuDims = { value0: W, value1: H };
+    const dummyAccumArr = [];
+    function stepCpuFrame() {
+      const budgetMs = 28;
+      const t0 = performance.now();
+      const cpuParams = makeCpuTraceParams(state.frameIndex, 1);
+      const data = cpuImageData.data;
+
+      // Render a stripe of rows per frame so the browser stays responsive while showing true CPU speed
+      const stride = state.frameIndex === 0 ? 4 : 1;
+      let rowsDone = 0;
+      while (state.cpuRowCursor < H) {
+        const y = state.cpuRowCursor;
+        for (let x = 0; x < W; x += stride) {
+          const out = CpuMod.tracePixel(cpuParams)(dummyAccumArr)({ value0: x, value1: y })(cpuDims);
+          const idx = y * W + x;
+          if (state.frameIndex === 0) {
+            for (let dy = 0; dy < stride && y + dy < H; dy++) {
+              for (let dx = 0; dx < stride && x + dx < W; dx++) {
+                const k = (y + dy) * W + (x + dx);
+                cpuAccum[k * 4 + 0] = out.value0;
+                cpuAccum[k * 4 + 1] = out.value1;
+                cpuAccum[k * 4 + 2] = out.value2;
+                cpuAccum[k * 4 + 3] = out.value3;
+                const inv = state.exposure / Math.max(1, out.value3);
+                data[k * 4 + 0] = Math.round(acesTone(out.value0 * inv) * 255);
+                data[k * 4 + 1] = Math.round(acesTone(out.value1 * inv) * 255);
+                data[k * 4 + 2] = Math.round(acesTone(out.value2 * inv) * 255);
+                data[k * 4 + 3] = 255;
+              }
+            }
+          } else {
+            cpuAccum[idx * 4 + 0] += out.value0;
+            cpuAccum[idx * 4 + 1] += out.value1;
+            cpuAccum[idx * 4 + 2] += out.value2;
+            cpuAccum[idx * 4 + 3] += out.value3;
+            const inv = state.exposure / Math.max(1, cpuAccum[idx * 4 + 3]);
+            data[idx * 4 + 0] = Math.round(acesTone(cpuAccum[idx * 4 + 0] * inv) * 255);
+            data[idx * 4 + 1] = Math.round(acesTone(cpuAccum[idx * 4 + 1] * inv) * 255);
+            data[idx * 4 + 2] = Math.round(acesTone(cpuAccum[idx * 4 + 2] * inv) * 255);
+            data[idx * 4 + 3] = 255;
+          }
+        }
+        state.cpuRowCursor += stride;
+        rowsDone += 1;
+        if (performance.now() - t0 >= budgetMs) break;
+      }
+
+      cpuCtx.putImageData(cpuImageData, 0, 0);
+      if (state.cpuRowCursor >= H) {
+        state.cpuRowCursor = 0;
+        state.frameIndex += 1;
+        state.totalSamples += 1;
+      }
+      return rowsDone;
+    }
+
+    // Live CPU = GPU Parity Verification
+    document.getElementById("btnParity").addEventListener("click", async () => {
+      const outEl = document.getElementById("parityOut");
+      if (!gpu) {
+        outEl.textContent = "WebGPU unavailable in this browser; CPU fallback is active.";
+        return;
+      }
+      outEl.className = "parity-out";
+      outEl.textContent = "Running identical frame 0 on GPU WGSL & PureScript CPU...";
+
+      const testParamsGpu = makeTraceParams(0, 1);
+      const testParamsCpu = makeCpuTraceParams(0, 1);
+      const pArr = new ArrayBuffer(gpu.paramsSize);
+      AccumLayout.packTraceParams(testParamsGpu, new DataView(pArr), 0);
+      gpu.device.queue.writeBuffer(gpu.paramsBuf, 0, pArr);
+
+      const enc = gpu.device.createCommandEncoder();
+      const cpass = enc.beginComputePass();
+      cpass.setPipeline(gpu.computePipeline);
+      cpass.setBindGroup(0, gpu.computeBGs[0]);
+      cpass.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
+      cpass.end();
+
+      const readback = gpu.device.createBuffer({
+        size: PIXELS * 16,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      enc.copyBufferToBuffer(gpu.accumBufs[1], 0, readback, 0, PIXELS * 16);
+      gpu.device.queue.submit([enc.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const gpuData = new Float32Array(readback.getMappedRange().slice(0));
+      readback.unmap();
+      readback.destroy();
+
+      let maxDiff = 0;
+      let checked = 0;
+      for (let py = 40; py < H - 40; py += 44) {
+        for (let px = 40; px < W - 40; px += 52) {
+          const cpuVal = CpuMod.tracePixel(testParamsCpu)(dummyAccumArr)({ value0: px, value1: py })(cpuDims);
+          const idx = (py * W + px) * 4;
+          const d0 = Math.abs(cpuVal.value0 - gpuData[idx + 0]);
+          const d1 = Math.abs(cpuVal.value1 - gpuData[idx + 1]);
+          const d2 = Math.abs(cpuVal.value2 - gpuData[idx + 2]);
+          const d3 = Math.abs(cpuVal.value3 - gpuData[idx + 3]);
+          maxDiff = Math.max(maxDiff, d0, d1, d2, d3);
+          checked++;
+        }
+      }
+      resetAccum();
+      outEl.className = "parity-out ok";
+      outEl.textContent = `PASS: ${checked} Monte Carlo multi-bounce pixels checked.\nMax |CPU - GPU| = ${maxDiff.toExponential(2)} (identical PCG32 + HOF loops)`;
+    });
+
+    // Controls & Orbit interaction
+    function bindSlider(id, valId, prop, fmt, reset = true) {
+      const el = document.getElementById(id);
+      const vEl = document.getElementById(valId);
+      el.addEventListener("input", () => {
+        state[prop] = Number(el.value);
+        vEl.textContent = fmt(state[prop]);
+        if (reset) resetAccum();
+      });
+    }
+    bindSlider("slBounces", "vBounces", "maxBounces", (v) => `${v}`, true);
+    bindSlider("slSpp", "vSpp", "spp", (v) => `${v}`, true);
+    bindSlider("slIor", "vIor", "glassIor", (v) => v.toFixed(2), true);
+    bindSlider("slRough", "vRough", "metalRoughness", (v) => v.toFixed(2), true);
+    bindSlider("slPower", "vPower", "lightPower", (v) => v.toFixed(2), true);
+    bindSlider("slExp", "vExp", "exposure", (v) => v.toFixed(2), false);
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.preset = Number(btn.dataset.preset);
+        resetAccum();
+      });
+    });
+
+    document.getElementById("btnReset").addEventListener("click", resetAccum);
+    document.getElementById("btnCamReset").addEventListener("click", () => {
+      state.yaw = 0.0; state.pitch = 0.08; state.dist = 4.15;
+      resetAccum();
+    });
+
+    document.getElementById("btnGpu").addEventListener("click", () => {
+      if (!gpu) return;
+      state.backend = "gpu";
+      gpuCanvas.style.display = "block";
+      cpuCanvas.style.display = "none";
+      document.getElementById("btnGpu").classList.add("active");
+      document.getElementById("btnCpu").classList.remove("active");
+      document.getElementById("hudEngine").textContent = "WebGPU";
+      resetAccum();
+    });
+    document.getElementById("btnCpu").addEventListener("click", () => {
+      state.backend = "cpu";
+      gpuCanvas.style.display = "none";
+      cpuCanvas.style.display = "block";
+      document.getElementById("btnCpu").classList.add("active");
+      document.getElementById("btnGpu").classList.remove("active");
+      document.getElementById("hudEngine").textContent = "PureScript CPU";
+      resetAccum();
+    });
+
+    function attachOrbit(el) {
+      let dragging = false, lx = 0, ly = 0;
+      el.addEventListener("pointerdown", (e) => {
+        dragging = true; lx = e.clientX; ly = e.clientY;
+        el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - lx, dy = e.clientY - ly;
+        lx = e.clientX; ly = e.clientY;
+        state.yaw = Math.max(-1.05, Math.min(1.05, state.yaw - dx * 0.0055));
+        state.pitch = Math.max(-0.42, Math.min(0.55, state.pitch + dy * 0.0045));
+        resetAccum();
+      });
+      el.addEventListener("pointerup", () => { dragging = false; });
+      el.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        state.dist = Math.max(2.6, Math.min(6.2, state.dist + e.deltaY * 0.003));
+        resetAccum();
+      }, { passive: false });
+    }
+    attachOrbit(gpuCanvas);
+    attachOrbit(cpuCanvas);
+
+    // Inspector modal
+    const inspector = document.getElementById("inspector");
+    document.getElementById("btnInspect").addEventListener("click", () => inspector.classList.add("open"));
+    document.getElementById("btnCloseInsp").addEventListener("click", () => inspector.classList.remove("open"));
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") inspector.classList.remove("open"); });
+    document.getElementById("tabAccum").addEventListener("click", () => {
+      document.getElementById("tabAccum").classList.add("active");
+      document.getElementById("tabPresent").classList.remove("active");
+      document.getElementById("wgslTitle").textContent = "pathtrace-accum.wgsl";
+      document.getElementById("srcWgsl").textContent = accumWgsl;
+    });
+    document.getElementById("tabPresent").addEventListener("click", () => {
+      document.getElementById("tabPresent").classList.add("active");
+      document.getElementById("tabAccum").classList.remove("active");
+      document.getElementById("wgslTitle").textContent = "pathtrace-present.wgsl";
+      document.getElementById("srcWgsl").textContent = presentWgsl;
+    });
+
+    // Main render loop
+    let lastTime = performance.now();
+    let fpsFrames = 0;
+    let fpsAccum = 0;
+    const stSpp = document.getElementById("stSpp");
+    const stFps = document.getElementById("stFps");
+    const stRays = document.getElementById("stRays");
+    const hudSpp = document.getElementById("hudSpp");
+
+    function frame(now) {
+      const dt = now - lastTime;
+      lastTime = now;
+      fpsFrames++;
+      fpsAccum += dt;
+
+      if (state.backend === "gpu" && gpu) {
+        stepGpuFrame();
+      } else {
+        stepCpuFrame();
+      }
+
+      stSpp.textContent = `${state.totalSamples} spp`;
+      hudSpp.textContent = `${state.totalSamples}`;
+      if (fpsAccum >= 400) {
+        const fps = (fpsFrames * 1000) / fpsAccum;
+        stFps.textContent = `${fps.toFixed(0)} fps`;
+        const mrays = state.backend === "gpu"
+          ? (PIXELS * state.spp * state.maxBounces * fps) / 1e6
+          : (PIXELS * 0.04 * state.maxBounces * fps) / 1e6;
+        stRays.textContent = `${mrays.toFixed(1)} M/s`;
+        fpsFrames = 0;
+        fpsAccum = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

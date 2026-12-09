@@ -2430,4 +2430,140 @@ if (hasWgpuVerify) {
   console.log(`  PASS DigitMlp (${dmCorrect}/${dmN} real MNIST, 0 digit diffs, maxH=${maxH.toExponential(2)}, maxConf=${maxC.toExponential(2)}, override T=0.25 ok) on ${m1.adapter} (${(m1.gpuMs + m2.gpuMs + m3.gpuMs).toFixed(2)} ms)`);
 }
 
+// ============================================================================
+// [17/17] PathTracer (POC #14: Static HOF Specialization + Progressive Vec4 Accum)
+// ============================================================================
+console.log('\n[17/17] Testing PathTracer (Static HOF Specialization + Progressive Vec4 Accum)...');
+const ptDir = path.join(repoRoot, 'demo/path-tracer');
+const ptDist = path.join(ptDir, 'dist');
+const ptAccumWgsl = path.join(ptDist, 'pathtrace-accum.wgsl');
+const ptPresentWgsl = path.join(ptDist, 'pathtrace-present.wgsl');
+if (!fs.existsSync(ptAccumWgsl) || !fs.existsSync(ptPresentWgsl)) {
+  runChecked(process.execPath, [path.join(ptDir, 'build.mjs')]);
+}
+const ptAccumSrc = fs.readFileSync(ptAccumWgsl, 'utf8');
+const ptPresentSrc = fs.readFileSync(ptPresentWgsl, 'utf8');
+assert.ok(ptAccumSrc.includes('@compute @workgroup_size(8, 8)'), 'Expected 8x8 2D @compute in pathtrace-accum.wgsl');
+assert.ok(ptAccumSrc.includes('switch (hit.mat.tag)'), 'Expected native switch on Material Sum ADT');
+assert.ok((ptAccumSrc.match(/loop \{/g) || []).length >= 3, 'Expected statically specialized zero-closure HOF loops (foldRange, foldRangeWhile, iterateN)');
+assert.ok(!ptAccumSrc.includes('withClosestHit(') && !ptAccumSrc.includes('foldRange(') && !ptAccumSrc.includes('sampleHemisphere('), 'Expected all HOFs statically specialized & inlined');
+assert.ok(ptPresentSrc.includes('@fragment') && ptPresentSrc.includes('buf_in_0'), 'Expected fullscreen @fragment reading Array Vec4 storage buffer');
+
+const PtAccumLayout = await import(pathToFileURL(path.join(ptDist, 'pathtrace-accum.layout.js')).href);
+const PtPresentLayout = await import(pathToFileURL(path.join(ptDist, 'pathtrace-present.layout.js')).href);
+const PtPS = await import(pathToFileURL(path.join(ptDist, 'path-tracer.cpu.js')).href);
+assert.equal(PtAccumLayout.SHADER.mode, 'ping-pong-2d');
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', ptAccumWgsl]).trim());
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', ptPresentWgsl]).trim());
+
+  const pw = 32, ph = 24, pCount = pw * ph;
+  const fPtP0 = path.join(tmpDir, 'pt_p0.bin');
+  const fPtP1 = path.join(tmpDir, 'pt_p1.bin');
+  const fPtGrid = path.join(tmpDir, 'pt_grid.bin');
+  const fPtB0 = path.join(tmpDir, 'pt_b0.bin');
+  const fPtB1 = path.join(tmpDir, 'pt_b1.bin');
+  const fPtB2 = path.join(tmpDir, 'pt_b2.bin');
+  const fPtPresP = path.join(tmpDir, 'pt_pres_p.bin');
+  const fPtRgba = path.join(tmpDir, 'pt_out.rgba');
+
+  const mkPtParams = (frameIndex) => ({
+    camPos: [0.0, 1.5, 4.1],
+    camTarget: [0.0, 1.18, 0.0],
+    fovScale: 0.44,
+    frameIndex,
+    maxBounces: 5,
+    spp: 2,
+    glassIor: 1.52,
+    metalRoughness: 0.08,
+    lightPower: 1.0,
+    preset: PtPS.ClassicCornell.value,
+  });
+  const mkPtCpuParams = (frameIndex) => ({
+    camPos: { value0: 0.0, value1: 1.5, value2: 4.1 },
+    camTarget: { value0: 0.0, value1: 1.18, value2: 0.0 },
+    fovScale: 0.44,
+    frameIndex,
+    maxBounces: 5,
+    spp: 2,
+    glassIor: 1.52,
+    metalRoughness: 0.08,
+    lightPower: 1.0,
+    preset: PtPS.ClassicCornell.value,
+  });
+
+  const p0Buf = new ArrayBuffer(PtAccumLayout.LAYOUT.TraceParams.stride);
+  PtAccumLayout.packTraceParams(mkPtParams(0), new DataView(p0Buf), 0);
+  fs.writeFileSync(fPtP0, Buffer.from(p0Buf));
+
+  const p1Buf = new ArrayBuffer(PtAccumLayout.LAYOUT.TraceParams.stride);
+  PtAccumLayout.packTraceParams(mkPtParams(1), new DataView(p1Buf), 0);
+  fs.writeFileSync(fPtP1, Buffer.from(p1Buf));
+
+  const gArr = PtAccumLayout.packGridDims(pw, ph);
+  fs.writeFileSync(fPtGrid, Buffer.from(gArr.buffer));
+  fs.writeFileSync(fPtB0, Buffer.alloc(pCount * 16));
+
+  // Frame 0 + Frame 1 progressive ping-pong accumulation on real Metal GPU
+  const mPt0 = JSON.parse(runChecked(wgpuVerifyBin, [
+    'run-multi', ptAccumWgsl, `${Math.ceil(pw / 8)},${Math.ceil(ph / 8)}`, fPtP0,
+    `ro:${fPtB0}`, `rw:${fPtB0}:${fPtB1}`, `u:${fPtGrid}`,
+  ]).trim());
+  const mPt1 = JSON.parse(runChecked(wgpuVerifyBin, [
+    'run-multi', ptAccumWgsl, `${Math.ceil(pw / 8)},${Math.ceil(ph / 8)}`, fPtP1,
+    `ro:${fPtB1}`, `rw:${fPtB0}:${fPtB2}`, `u:${fPtGrid}`,
+  ]).trim());
+
+  const raw2 = fs.readFileSync(fPtB2);
+  const gpuAccum2 = new Float32Array(raw2.buffer, raw2.byteOffset, raw2.byteLength / 4);
+
+  // Exact PureScript CPU 2-frame progressive accumulation parity check
+  const dimsCpu = { value0: pw, value1: ph };
+  const cpuP0 = mkPtCpuParams(0);
+  const cpuP1 = mkPtCpuParams(1);
+  const cpuFrame0 = new Array(pCount);
+  let maxPtDiff = 0;
+  let nonZeroPixels = 0;
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const idx = py * pw + px;
+      const v0 = PtPS.tracePixel(cpuP0)([])({ value0: px, value1: py })(dimsCpu);
+      cpuFrame0[idx] = v0;
+    }
+  }
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const idx = py * pw + px;
+      const v1 = PtPS.tracePixel(cpuP1)(cpuFrame0)({ value0: px, value1: py })(dimsCpu);
+      assert.equal(v1.value3, 4.0, 'Expected 4.0 accumulated samples after 2 frames x 2 spp');
+      const gOff = idx * 4;
+      const diff = Math.max(
+        Math.abs(v1.value0 - gpuAccum2[gOff + 0]),
+        Math.abs(v1.value1 - gpuAccum2[gOff + 1]),
+        Math.abs(v1.value2 - gpuAccum2[gOff + 2]),
+        Math.abs(v1.value3 - gpuAccum2[gOff + 3]),
+      );
+      if (diff > maxPtDiff) maxPtDiff = diff;
+      if (gpuAccum2[gOff + 0] + gpuAccum2[gOff + 1] + gpuAccum2[gOff + 2] > 0.05) nonZeroPixels++;
+    }
+  }
+  assert.ok(nonZeroPixels > pCount * 0.7, `Expected bright lit Cornell Box pixels, got ${nonZeroPixels}/${pCount}`);
+  assert.ok(maxPtDiff < 2e-2, `PathTracer 2-frame progressive CPU vs GPU parity failed: maxDiff=${maxPtDiff}`);
+
+  // Also execute the ACES filmic @fragment presenter on real Metal GPU
+  const presBuf = new ArrayBuffer(PtPresentLayout.LAYOUT.PresentParams.stride);
+  PtPresentLayout.packPresentParams({ width: pw, height: ph, exposure: 1.05, splitPos: 0.5 }, new DataView(presBuf), 0);
+  fs.writeFileSync(fPtPresP, Buffer.from(presBuf));
+  runChecked(wgpuVerifyBin, ['render-storage', ptPresentWgsl, String(pw), String(ph), fPtPresP, fPtRgba, fPtB2]);
+  const ptRgba = fs.readFileSync(fPtRgba);
+  assert.equal(ptRgba.length, pw * ph * 4);
+  let brightOut = 0;
+  for (let i = 0; i < ptRgba.length; i += 4) {
+    if (ptRgba[i] > 20 || ptRgba[i + 1] > 20 || ptRgba[i + 2] > 20) brightOut++;
+  }
+  assert.ok(brightOut > pCount * 0.7, `Expected lit ACES presented pixels, got ${brightOut}/${pCount}`);
+  console.log(`  PASS PathTracer (${pw}x${ph} x 2 frames = 4 spp, max |CPU-GPU| = ${maxPtDiff.toExponential(2)}, ACES present ok) on ${mPt0.adapter} (${(mPt0.gpuMs + mPt1.gpuMs).toFixed(2)} ms)`);
+}
+
 console.log('\nALL PURWGSL TESTS PASSED!');

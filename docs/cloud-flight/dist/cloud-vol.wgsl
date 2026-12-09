@@ -8,13 +8,9 @@ fn hashInt1(ix: i32, iy: i32, iz: i32, salt: i32) -> f32 {
   var m1: i32;
   let tmp: i32 = ((((ix * 374761i) + (iy * 668265i)) + (iz * 1147483i)) + (salt * 492871i)) + 123457i;
   m1 = tmp - ((tmp / 30011i) * 30011i);
-  var _val1: i32;
-  var _val2: i32;
   let tmp_2: i32 = ((m1 * m1) + (m1 * 173i)) + 31337i;
-  _val2 = (tmp_2 - ((tmp_2 / 30011i) * 30011i)) * 4093i;
-  let tmp_1: i32 = (_val2 + (m1 * 97i)) + 9157i;
-  _val1 = tmp_1 - ((tmp_1 / 4096i) * 4096i);
-  return f32(_val1) / 4096.0;
+  let tmp_1: i32 = (((tmp_2 - ((tmp_2 / 30011i) * 30011i)) * 4093i) + (m1 * 97i)) + 9157i;
+  return f32(tmp_1 - ((tmp_1 / 4096i) * 4096i)) / 4096.0;
 }
 
 fn hash33(ix: i32, iy: i32, iz: i32) -> vec3<f32> {
@@ -32,12 +28,12 @@ fn tileWorley3(p: vec3<f32>, cells: i32) -> f32 {
   let sz: f32 = p.z * cf;
   let iz: i32 = i32(floor(sz));
   let fz: f32 = sz - f32(iz);
-  var _val0: f32;
   var idx: i32 = 0i;
   var minD: f32 = 4.0;
+  var _res0: f32;
   loop {
     if (idx >= 27i) {
-      _val0 = minD;
+      _res0 = minD;
       break;
     } else {
       let izOff: i32 = idx / 9i;
@@ -46,27 +42,21 @@ fn tileWorley3(p: vec3<f32>, cells: i32) -> f32 {
       let iyOff: i32 = rem / 3i;
       let oyI: i32 = iyOff - 1i;
       let oxI: i32 = (rem - (iyOff * 3i)) - 1i;
-      var _val3: i32;
       let tmp: i32 = (ix + oxI) + (cells * 4i);
-      _val3 = tmp - ((tmp / cells) * cells);
-      var _val4: i32;
       let tmp_1: i32 = (iy + oyI) + (cells * 4i);
-      _val4 = tmp_1 - ((tmp_1 / cells) * cells);
-      var _val5: i32;
       let tmp_2: i32 = (iz + ozI) + (cells * 4i);
-      _val5 = tmp_2 - ((tmp_2 / cells) * cells);
-      let jitter: vec3<f32> = hash33(_val3, _val4, _val5);
+      let jitter: vec3<f32> = hash33(tmp - ((tmp / cells) * cells), tmp_1 - ((tmp_1 / cells) * cells), tmp_2 - ((tmp_2 / cells) * cells));
       let vx: f32 = (f32(oxI) + jitter.x) - fx;
       let vy: f32 = (f32(oyI) + jitter.y) - fy;
       let vz: f32 = (f32(ozI) + jitter.z) - fz;
-      let _next6: i32 = idx + 1i;
-      let _next7: f32 = min(minD, ((vx * vx) + (vy * vy)) + (vz * vz));
-      idx = _next6;
-      minD = _next7;
+      let _next1: i32 = idx + 1i;
+      let _next2: f32 = min(minD, ((vx * vx) + (vy * vy)) + (vz * vz));
+      idx = _next1;
+      minD = _next2;
       continue;
     }
   }
-  return clamp(1.0 - sqrt(_val0), 0.0, 1.0);
+  return clamp(1.0 - sqrt(_res0), 0.0, 1.0);
 }
 
 fn tileValueNoise3(p: vec3<f32>, period: i32) -> f32 {

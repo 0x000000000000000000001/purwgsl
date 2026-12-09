@@ -95,6 +95,15 @@ const demos = [
       'bitonicscan.cpu.js', 'BitonicScan.purs',
     ],
   },
+  {
+    slug: 'attractors',
+    files: [
+      'attractor-clear.wgsl', 'attractor-clear.layout.js',
+      'attractor-splat.wgsl', 'attractor-splat.layout.js',
+      'attractor-tonemap.wgsl', 'attractor-tonemap.layout.js',
+      'attractors.cpu.js', 'Attractors.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

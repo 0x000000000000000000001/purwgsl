@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::env;
 use std::fs;
 use std::process;
 use std::time::Instant;
+use wgpu::util::DeviceExt;
 
 fn validate_wgsl(path: &str) -> Result<String, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
@@ -2994,6 +2996,320 @@ fn run_image(
     })
 }
 
+fn run_multi(
+    wgsl_path: &str,
+    workgroups_x: u32,
+    params_path: &str,
+    specs: &[String],
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU adapter found".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("multi-compute"),
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        });
+
+        let mut bufs: Vec<wgpu::Buffer> = Vec::new();
+        let mut rw_outs: Vec<(usize, String, u64)> = Vec::new();
+        let mut entries_meta: Vec<(u32, usize)> = Vec::new();
+        let mut next_binding: u32 = 0;
+
+        if params_path != "-" {
+            let p_bytes = fs::read(params_path).map_err(|e| format!("Failed to read {params_path}: {e}"))?;
+            let p_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("params"),
+                contents: &p_bytes,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let idx = bufs.len();
+            bufs.push(p_buf);
+            entries_meta.push((next_binding, idx));
+            next_binding += 1;
+        }
+
+        for spec in specs {
+            if let Some(rest) = spec.strip_prefix("ro:") {
+                let data = fs::read(rest).map_err(|e| format!("Failed to read {rest}: {e}"))?;
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ro-buf"),
+                    contents: &data,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                let idx = bufs.len();
+                bufs.push(buf);
+                entries_meta.push((next_binding, idx));
+                next_binding += 1;
+            } else if let Some(rest) = spec.strip_prefix("rw:") {
+                let parts: Vec<&str> = rest.splitn(2, ':').collect();
+                if parts.len() != 2 {
+                    return Err(format!("Invalid rw spec '{spec}', expected rw:<in>:<out>"));
+                }
+                let data = fs::read(parts[0]).map_err(|e| format!("Failed to read {}: {e}", parts[0]))?;
+                let byte_len = data.len() as u64;
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("rw-buf"),
+                    contents: &data,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                });
+                let idx = bufs.len();
+                bufs.push(buf);
+                entries_meta.push((next_binding, idx));
+                rw_outs.push((idx, parts[1].to_string(), byte_len));
+                next_binding += 1;
+            } else {
+                return Err(format!("Unknown buffer spec '{spec}', expected ro:<in> or rw:<in>:<out>"));
+            }
+        }
+
+        let bind_entries: Vec<wgpu::BindGroupEntry> = entries_meta
+            .iter()
+            .map(|(b, idx)| wgpu::BindGroupEntry {
+                binding: *b,
+                resource: bufs[*idx].as_entire_binding(),
+            })
+            .collect();
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("multi-bg"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &bind_entries,
+        });
+
+        let t0 = Instant::now();
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("multi-enc") });
+        {
+            let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            cpass.set_pipeline(&pipeline);
+            cpass.set_bind_group(0, &bind_group, &[]);
+            cpass.dispatch_workgroups(workgroups_x.max(1), 1, 1);
+        }
+        queue.submit(Some(encoder.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        for (idx, out_path, byte_len) in rw_outs {
+            let staging = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("rw-readback"),
+                size: byte_len,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rw-copy") });
+            cenc.copy_buffer_to_buffer(&bufs[idx], 0, &staging, 0, byte_len);
+            queue.submit(Some(cenc.finish()));
+            let slice = staging.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+            device.poll(wgpu::Maintain::Wait);
+            rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+            let mapped = slice.get_mapped_range();
+            fs::write(&out_path, &mapped).map_err(|e| format!("Failed to write {out_path}: {e}"))?;
+            drop(mapped);
+            staging.unmap();
+        }
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"workgroupsX\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), workgroups_x, gpu_ms
+        );
+        Ok(())
+    })
+}
+
+fn run_render_storage(
+    wgsl_path: &str,
+    width: u32,
+    height: u32,
+    params_path: &str,
+    rgba_out_path: &str,
+    ro_paths: &[String],
+) -> Result<(), String> {
+    let source = validate_wgsl(wgsl_path)?;
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .ok_or_else(|| "No WebGPU adapter found".to_string())?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(wgsl_path),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
+        });
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("render-storage"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let mut bufs: Vec<wgpu::Buffer> = Vec::new();
+        let mut entries_meta: Vec<(u32, usize)> = Vec::new();
+        let mut next_binding: u32 = 0;
+
+        if params_path != "-" {
+            let p_bytes = fs::read(params_path).map_err(|e| format!("Failed to read {params_path}: {e}"))?;
+            let p_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("params"),
+                contents: &p_bytes,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let idx = bufs.len();
+            bufs.push(p_buf);
+            entries_meta.push((next_binding, idx));
+            next_binding += 1;
+        }
+        for ro in ro_paths {
+            let data = fs::read(ro).map_err(|e| format!("Failed to read {ro}: {e}"))?;
+            let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("frag-ro"),
+                contents: &data,
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+            let idx = bufs.len();
+            bufs.push(buf);
+            entries_meta.push((next_binding, idx));
+            next_binding += 1;
+        }
+
+        let bind_entries: Vec<wgpu::BindGroupEntry> = entries_meta
+            .iter()
+            .map(|(b, idx)| wgpu::BindGroupEntry {
+                binding: *b,
+                resource: bufs[*idx].as_entire_binding(),
+            })
+            .collect();
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("render-storage-bg"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &bind_entries,
+        });
+
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("render-storage-tex"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let unpadded_row = width * 4;
+        let padded_row = ((unpadded_row + 255) / 256) * 256;
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("render-storage-rb"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rs-enc") });
+        {
+            let mut rpass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("rs-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(&pipeline);
+            rpass.set_bind_group(0, &bind_group, &[]);
+            rpass.draw(0..3, 0..1);
+        }
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(enc.finish()));
+        device.poll(wgpu::Maintain::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
+        let mapped = slice.get_mapped_range();
+        let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+        for row in 0..height as usize {
+            let start = row * padded_row as usize;
+            tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+        }
+        fs::write(rgba_out_path, &tight).map_err(|e| format!("Failed to write {rgba_out_path}: {e}"))?;
+        drop(mapped);
+        readback.unmap();
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -3174,6 +3490,23 @@ fn main() {
                 let w: u32 = args[5].parse().unwrap_or(0);
                 let h: u32 = args[6].parse().unwrap_or(0);
                 run_image(&args[2], wg_x, wg_y, w, h, &args[7], &args[8], &args[9])
+            }
+        }
+        "run-multi" => {
+            if args.len() < 6 {
+                Err("Missing arguments for `run-multi`".to_string())
+            } else {
+                let wgs: u32 = args[3].parse().unwrap_or(1);
+                run_multi(&args[2], wgs, &args[4], &args[5..])
+            }
+        }
+        "render-storage" => {
+            if args.len() < 8 {
+                Err("Missing arguments for `render-storage`".to_string())
+            } else {
+                let w: u32 = args[3].parse().unwrap_or(0);
+                let h: u32 = args[4].parse().unwrap_or(0);
+                run_render_storage(&args[2], w, h, &args[5], &args[6], &args[7..])
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

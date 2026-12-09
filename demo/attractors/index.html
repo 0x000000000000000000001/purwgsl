@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Strange Attractors Density Heatmap (WGSL Atomics + Multi-Storage)</title>
+  <style>
+    :root {
+      --bg: #050812;
+      --panel: rgba(9, 14, 28, 0.82);
+      --border: rgba(148, 184, 255, 0.24);
+      --text: #f3f7ff;
+      --muted: #9eb4d8;
+      --accent: #38bdf8;
+      --violet: #c084fc;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #4ade80;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans); -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    .stage-wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: #050812;
+      cursor: grab;
+    }
+    .stage-wrap:active { cursor: grabbing; }
+    canvas.viewport {
+      width: 100vw; height: 100vh; display: block;
+    }
+    #canvas-cpu { display: none; image-rendering: auto; }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 12px;
+      pointer-events: auto;
+      box-shadow: 0 12px 32px rgba(4, 10, 24, 0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.07);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .brand h1 { font-size: 15px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--violet); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #bae6fd; font-size: 10.5px; }
+
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 700;
+      color: var(--text); background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.42); }
+    .btn.active-gpu { background: rgba(56, 189, 248, 0.24); border-color: var(--gpu); color: #e0f2fe; }
+    .btn.active-cpu { background: rgba(251, 191, 36, 0.24); border-color: var(--cpu); color: #fef3c7; }
+    .btn.active-violet { background: rgba(192, 132, 252, 0.26); border-color: var(--violet); color: #f5d0fe; }
+    .btn.active-ok { background: rgba(74, 222, 128, 0.22); border-color: var(--ok); color: #dcfce7; }
+
+    /* Telemetry Strip */
+    .telemetry {
+      position: fixed; top: 74px; left: 50%; transform: translateX(-50%); z-index: 12;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+      background: rgba(8, 14, 28, 0.78); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 184, 255, 0.22); border-radius: 999px;
+      padding: 6px 16px; font-family: var(--mono); font-size: 11px; color: #cbd5e1;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.4); pointer-events: none;
+    }
+    .telemetry b { color: #fff; font-weight: 700; }
+    .telemetry .hi-gpu { color: var(--gpu); }
+    .telemetry .hi-cpu { color: var(--cpu); }
+    .telemetry .hi-ok { color: var(--ok); }
+    .telemetry .hi-violet { color: var(--violet); }
+    .sep { color: rgba(148, 184, 255, 0.35); }
+
+    /* Parameter Sidebar (Left Floating Compact Panel) */
+    .param-panel {
+      position: fixed; left: 12px; top: 118px; width: 224px; z-index: 13;
+      display: flex; flex-direction: column; gap: 7px;
+      padding: 10px 12px;
+    }
+    .param-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted);
+    }
+    .slider-row {
+      display: flex; align-items: center; gap: 6px; font-size: 11px;
+    }
+    .slider-row label {
+      font-family: var(--mono); font-weight: 700; color: #cbd5e1; width: 42px; flex-shrink: 0;
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--violet); cursor: pointer; }
+    .slider-row span {
+      font-family: var(--mono); font-size: 10.5px; color: #e2e8f0; width: 40px; text-align: right;
+    }
+    .hint {
+      font-size: 10.5px; color: var(--muted); line-height: 1.4;
+      border-top: 1px solid rgba(148, 184, 255, 0.14); padding-top: 6px; margin-top: 2px;
+    }
+
+    /* Bottom Dock */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+      pointer-events: none; z-index: 14; flex-wrap: wrap;
+    }
+    .pill-group { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill {
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+      background: rgba(255,255,255,0.06); border: 1px solid transparent;
+      border-radius: 9px; padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+    }
+    .pill:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .pill.active {
+      color: #fff; background: rgba(192, 132, 252, 0.28); border-color: var(--violet);
+    }
+    .pill.active-c {
+      color: #fff; background: rgba(56, 189, 248, 0.24); border-color: var(--accent);
+    }
+    .lbl {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); margin-right: 4px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 116px; left: 50%; transform: translateX(-50%); z-index: 25;
+      background: rgba(10, 16, 32, 0.95); border: 1px solid var(--ok);
+      border-radius: 12px; padding: 10px 18px; font-size: 12px;
+      display: none; box-shadow: 0 16px 40px rgba(0,0,0,0.55); text-align: center;
+      max-width: min(680px, 92vw);
+    }
+    .toast.show { display: block; }
+    .toast.err { border-color: var(--err); }
+    .toast code { font-family: var(--mono); color: #93c5fd; font-size: 11px; }
+
+    /* Code Drawer */
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 96vw);
+      background: rgba(7, 11, 22, 0.96); backdrop-filter: blur(18px);
+      border-left: 1px solid var(--border); z-index: 30;
+      transform: translateX(100%); transition: transform 0.24s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-head h3 { font-size: 14px; font-weight: 800; color: var(--violet); }
+    .drawer-tabs {
+      display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-x: auto;
+    }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      color: var(--muted); background: rgba(255,255,255,0.05);
+      border: 1px solid transparent; border-radius: 7px; padding: 5px 9px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .drawer-tab.active {
+      color: #fff; background: rgba(192, 132, 252, 0.25); border-color: var(--violet);
+    }
+    .drawer-code {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      color: #dbeafe; white-space: pre; user-select: text;
+    }
+
+    @media (max-width: 820px) {
+      .brand p { display: none; }
+      .param-panel { display: none; }
+      .telemetry { top: 68px; font-size: 10px; padding: 5px 12px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap" id="stage">
+    <canvas id="canvas-gpu" class="viewport"></canvas>
+    <canvas id="canvas-cpu" class="viewport"></canvas>
+  </div>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="card brand">
+      <a class="back-link" href="../index.html">&larr; Hub</a>
+      <div>
+        <h1><span>purwgsl</span> Strange Attractors Density Heatmap</h1>
+        <p><code>atomic&lt;u32&gt;</code> (<code>atomicAdd</code>/<code>Max</code>/<code>Min</code>/<code>CAS</code>) + 5 heterogeneous bindings + 3-pass HDR veil</p>
+      </div>
+    </div>
+
+    <div class="card row">
+      <button id="btn-morph" class="btn active-violet">Auto Morph: ON</button>
+      <button id="btn-clear" class="btn">Clear / Refocus</button>
+      <span class="sep">|</span>
+      <button id="btn-gpu" class="btn active-gpu">WebGPU</button>
+      <button id="btn-cpu" class="btn">PureScript CPU</button>
+      <button id="btn-parity" class="btn">Verify CPU = GPU</button>
+      <button id="btn-code" class="btn">{ } PS / WGSL</button>
+    </div>
+  </div>
+
+  <!-- Telemetry Strip -->
+  <div class="telemetry">
+    <span>Engine: <b id="tel-engine" class="hi-gpu">WebGPU atomic&lt;u32&gt;</b></span>
+    <span class="sep">|</span>
+    <span>Rate: <b id="tel-rate" class="hi-violet">4.2M pts/frame</b></span>
+    <span class="sep">|</span>
+    <span>Accumulated: <b id="tel-total" class="hi-ok">0M</b></span>
+    <span class="sep">|</span>
+    <span>FPS: <b id="tel-fps">60</b></span>
+  </div>
+
+  <!-- Parameter Sliders Panel -->
+  <div class="card param-panel" id="param-panel">
+    <div class="param-title">
+      <span id="preset-name">Clifford Silk Shell</span>
+      <button id="btn-next-preset" class="pill" style="padding:3px 7px; font-size:10px;">Preset &rarr;</button>
+    </div>
+    <div class="slider-row"><label>a</label><input id="sl-a" type="range" min="-3.0" max="3.0" step="0.01" value="-1.40" /><span id="val-a">-1.40</span></div>
+    <div class="slider-row"><label>b</label><input id="sl-b" type="range" min="-3.0" max="3.0" step="0.01" value="1.60" /><span id="val-b">1.60</span></div>
+    <div class="slider-row"><label>c</label><input id="sl-c" type="range" min="-3.0" max="3.0" step="0.01" value="1.00" /><span id="val-c">1.00</span></div>
+    <div class="slider-row"><label>d</label><input id="sl-d" type="range" min="-7.0" max="7.0" step="0.01" value="0.70" /><span id="val-d">0.70</span></div>
+    <div class="slider-row"><label>Exp</label><input id="sl-exp" type="range" min="0.4" max="6.0" step="0.1" value="1.8" /><span id="val-exp">1.8</span></div>
+    <div class="slider-row"><label>Glow</label><input id="sl-glow" type="range" min="0.0" max="1.6" step="0.05" value="0.85" /><span id="val-glow">0.85</span></div>
+    <div class="slider-row"><label>Vel</label><input id="sl-mix" type="range" min="0.0" max="1.0" step="0.05" value="0.65" /><span id="val-mix">0.65</span></div>
+    <div class="hint">Drag canvas to pan, wheel to zoom, double-click to reset view. Pause <b>Auto Morph</b> for infinite 100M+ point convergence.</div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Bottom Controls Dock -->
+  <div class="hud-bottom">
+    <div class="card row">
+      <span class="lbl">Attractor ADT</span>
+      <div class="pill-group" id="kind-pills">
+        <button class="pill active" data-kind="0">Clifford</button>
+        <button class="pill" data-kind="1">Peter de Jong</button>
+        <button class="pill" data-kind="2">Ikeda</button>
+        <button class="pill" data-kind="3">Svensson</button>
+      </div>
+    </div>
+
+    <div class="card row">
+      <span class="lbl">Palette LUT (buf_in_3)</span>
+      <div class="pill-group" id="palette-pills">
+        <button class="pill active-c" data-pal="nebula">Cosmic Nebula</button>
+        <button class="pill" data-pal="solar">Solar Gold</button>
+        <button class="pill" data-pal="bio">Bioluminescent</button>
+        <button class="pill" data-pal="sakura">Sakura Velvet</button>
+        <button class="pill" data-pal="plasma">Electric Plasma</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inspector Drawer -->
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript Source &amp; Compiled WGSL</h3>
+      <button id="btn-drawer-close" class="btn">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs">
+      <button class="drawer-tab active" data-src="purs">Attractors.purs</button>
+      <button class="drawer-tab" data-src="clear">attractor-clear.wgsl</button>
+      <button class="drawer-tab" data-src="splat">attractor-splat.wgsl</button>
+      <button class="drawer-tab" data-src="tonemap">attractor-tonemap.wgsl</button>
+      <button class="drawer-tab" data-src="bindings">BINDINGS (layout.js)</button>
+    </div>
+    <pre class="drawer-code" id="drawer-code">Loading...</pre>
+  </div>
+
+  <script type="module">
+    import * as cpu from './dist/attractors.cpu.js';
+    import * as clearLayout from './dist/attractor-clear.layout.js';
+    import * as splatLayout from './dist/attractor-splat.layout.js';
+    import * as tonemapLayout from './dist/attractor-tonemap.layout.js';
+
+    const $ = (id) => document.getElementById(id);
+    const canvasGpu = $('canvas-gpu');
+    const canvasCpu = $('canvas-cpu');
+    const ctx2d = canvasCpu.getContext('2d');
+
+    const sources = {
+      purs: await (await fetch('./dist/Attractors.purs')).text(),
+      clear: await (await fetch('./dist/attractor-clear.wgsl')).text(),
+      splat: await (await fetch('./dist/attractor-splat.wgsl')).text(),
+      tonemap: await (await fetch('./dist/attractor-tonemap.wgsl')).text(),
+      bindings:
+        '// Pass 1 (attractor-clear.layout.js)\nexport const CLEAR_BINDINGS = ' + JSON.stringify(clearLayout.BINDINGS, null, 2) +
+        ';\n\n// Pass 2 (attractor-splat.layout.js)\nexport const SPLAT_BINDINGS = ' + JSON.stringify(splatLayout.BINDINGS, null, 2) +
+        ';\n\n// Pass 3 (attractor-tonemap.layout.js)\nexport const TONEMAP_BINDINGS = ' + JSON.stringify(tonemapLayout.BINDINGS, null, 2) + ';',
+    };
+
+    // =========================================================================
+    // CURATED STRANGE ATTRACTOR PRESETS & HDR PALETTES
+    // =========================================================================
+    const PRESETS = {
+      0: [
+        { name: 'Clifford Silk Shell', a: -1.40, b: 1.60, c: 1.00, d: 0.70, zoom: 0.44, panX: 0.0, panY: 0.0 },
+        { name: 'Clifford Dragon Wing', a: -1.70, b: 1.80, c: -0.90, d: -0.40, zoom: 0.42, panX: 0.0, panY: 0.0 },
+        { name: 'Clifford Glass Veil', a: 1.50, b: -1.80, c: 1.60, d: 0.90, zoom: 0.36, panX: 0.0, panY: 0.0 },
+        { name: 'Clifford Aureole', a: -1.80, b: -2.00, c: -0.50, d: -0.90, zoom: 0.42, panX: 0.0, panY: 0.0 },
+      ],
+      1: [
+        { name: 'de Jong Cathedral Veil', a: 1.40, b: -2.30, c: 2.40, d: -2.10, zoom: 0.45, panX: 0.0, panY: 0.0 },
+        { name: 'de Jong Ghost Ribbon', a: -2.24, b: 0.43, c: -0.65, d: -2.43, zoom: 0.44, panX: 0.0, panY: 0.0 },
+        { name: 'de Jong Vortex Shell', a: 2.01, b: -2.53, c: 1.61, d: -0.33, zoom: 0.44, panX: 0.0, panY: 0.0 },
+        { name: 'de Jong Lotus', a: -2.00, b: -2.00, c: -1.20, d: 2.00, zoom: 0.44, panX: 0.0, panY: 0.0 },
+      ],
+      2: [
+        { name: 'Ikeda Laser Spiral', a: 0.918, b: 0.918, c: 0.40, d: 6.00, zoom: 0.34, panX: 0.55, panY: -0.25 },
+        { name: 'Ikeda Double Galaxy', a: 0.88, b: 0.92, c: 0.50, d: 7.20, zoom: 0.36, panX: 0.45, panY: -0.15 },
+        { name: 'Ikeda Chaos Ring', a: 0.94, b: 0.91, c: 0.35, d: 5.50, zoom: 0.32, panX: 0.50, panY: -0.30 },
+      ],
+      3: [
+        { name: 'Svensson Plasma Butterfly', a: 1.40, b: 1.56, c: 1.40, d: -6.56, zoom: 0.14, panX: 0.0, panY: 0.0 },
+        { name: 'Svensson Lotus Fold', a: 1.78, b: 1.29, c: -1.65, d: 1.95, zoom: 0.30, panX: 0.0, panY: 0.0 },
+        { name: 'Svensson Orbit Loom', a: -1.91, b: 1.38, c: -1.80, d: 1.65, zoom: 0.30, panX: 0.0, panY: 0.0 },
+      ],
+    };
+
+    const PALETTE_STOPS = {
+      nebula: [
+        [0.04, 0.05, 0.16],
+        [0.24, 0.14, 0.68],
+        [0.64, 0.24, 0.88],
+        [0.22, 0.82, 0.98],
+        [0.98, 0.94, 0.86],
+      ],
+      solar: [
+        [0.08, 0.03, 0.05],
+        [0.58, 0.09, 0.14],
+        [0.94, 0.42, 0.08],
+        [0.99, 0.82, 0.28],
+        [1.00, 0.98, 0.92],
+      ],
+      bio: [
+        [0.02, 0.07, 0.14],
+        [0.04, 0.32, 0.62],
+        [0.08, 0.76, 0.72],
+        [0.42, 0.98, 0.76],
+        [0.94, 1.00, 0.96],
+      ],
+      sakura: [
+        [0.09, 0.04, 0.14],
+        [0.54, 0.14, 0.46],
+        [0.92, 0.42, 0.66],
+        [0.99, 0.76, 0.82],
+        [1.00, 0.96, 0.98],
+      ],
+      plasma: [
+        [0.05, 0.03, 0.18],
+        [0.26, 0.12, 0.92],
+        [0.12, 0.84, 0.96],
+        [0.62, 0.98, 0.36],
+        [0.98, 1.00, 0.84],
+      ],
+    };
+
+    function buildPaletteLut(name) {
+      const stops = PALETTE_STOPS[name] || PALETTE_STOPS.nebula;
+      const f32 = new Float32Array(256 * 4);
+      const psVecs = new Array(256);
+      const segs = stops.length - 1;
+      for (let i = 0; i < 256; i++) {
+        const t = i / 255;
+        const pos = t * segs;
+        const s0 = Math.min(segs - 1, Math.floor(pos));
+        const f = pos - s0;
+        const sm = f * f * (3 - 2 * f);
+        const a = stops[s0], b = stops[s0 + 1];
+        const r = Math.fround(a[0] + (b[0] - a[0]) * sm);
+        const g = Math.fround(a[1] + (b[1] - a[1]) * sm);
+        const bl = Math.fround(a[2] + (b[2] - a[2]) * sm);
+        f32[i * 4] = r; f32[i * 4 + 1] = g; f32[i * 4 + 2] = bl; f32[i * 4 + 3] = 1.0;
+        psVecs[i] = new cpu.Vec4(r, g, bl, 1.0);
+      }
+      return { f32, psVecs };
+    }
+
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    const state = {
+      engine: 'gpu',
+      gpuReady: false,
+      kind: 0,
+      presetIdx: 0,
+      a: -1.40, b: 1.60, c: 1.00, d: 0.70,
+      baseA: -1.40, baseB: 1.60, baseC: 1.00, baseD: 0.70,
+      zoom: 0.44, panX: 0.0, panY: 0.0,
+      exposure: 1.8, gamma: 2.15, colorMix: 0.65, glow: 0.85,
+      paletteName: 'nebula',
+      palette: buildPaletteLut('nebula'),
+      autoMorph: true,
+      morphPhase: 0,
+      needsHardClear: true,
+      frameIndex: 0,
+      totalAccumPoints: 0,
+      verifying: false,
+      // Histogram resolution (high-DPI crisp 1024x576 on GPU, 320x180 on CPU)
+      histW: 1024,
+      histH: 576,
+      cpuW: 320,
+      cpuH: 180,
+      gpuThreads: 65536,
+      gpuIters: 64, // 4,194,304 points per frame!
+      cpuThreads: 1024,
+      cpuIters: 32, // 32,768 points per frame on CPU JS
+      fps: 60,
+      fpsAcc: 0,
+      fpsFrames: 0,
+      lastFpsMark: performance.now(),
+    };
+
+    function makeKindAdt(k) {
+      if (k === 0) return cpu.Clifford.create(0);
+      if (k === 1) return cpu.PeterDeJong.create(0);
+      if (k === 2) return cpu.Ikeda.create(0);
+      return cpu.Svensson.create(0);
+    }
+
+    // Heterogeneous Seed buffer (4096 seeds)
+    const SEED_COUNT = 4096;
+    const cpuSeeds = new Array(SEED_COUNT);
+    const seedBytes = new ArrayBuffer(SEED_COUNT * splatLayout.LAYOUT.Seed.stride);
+    {
+      const dv = new DataView(seedBytes);
+      for (let i = 0; i < SEED_COUNT; i++) {
+        const h1 = cpu.pcgHash((i * 19937 + 17) | 0);
+        const h2 = cpu.pcgHash((h1 + 31337) | 0);
+        const s = {
+          start: new cpu.Vec2(Math.fround(cpu.randRange(h1)(-1.6)(1.6)), Math.fround(cpu.randRange(h2)(-1.6)(1.6))),
+          salt: (i * 2654435761) | 0,
+          weight: Math.fround(0.5 + 0.5 * cpu.rand01(h1)),
+        };
+        cpuSeeds[i] = s;
+        splatLayout.packSeed(s, dv, i * splatLayout.LAYOUT.Seed.stride);
+      }
+    }
+
+    // CPU atomic accumulation buffers
+    let cpuHistD = cpu.newAtomicU32Buffer(state.cpuW * state.cpuH);
+    let cpuHistV = cpu.newAtomicU32Buffer(state.cpuW * state.cpuH);
+    let cpuStats = cpu.newAtomicU32Buffer(4);
+    let cpuImgData = null;
+
+    let toastTimer = null;
+    function showToast(html, isErr = false, ms = 6500) {
+      const el = $('toast');
+      el.innerHTML = html;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast'; }, ms);
+    }
+
+    function syncSlidersFromState() {
+      $('sl-a').value = state.a.toFixed(2); $('val-a').textContent = state.a.toFixed(2);
+      $('sl-b').value = state.b.toFixed(2); $('val-b').textContent = state.b.toFixed(2);
+      $('sl-c').value = state.c.toFixed(2); $('val-c').textContent = state.c.toFixed(2);
+      $('sl-d').value = state.d.toFixed(2); $('val-d').textContent = state.d.toFixed(2);
+      $('sl-exp').value = state.exposure.toFixed(1); $('val-exp').textContent = state.exposure.toFixed(1);
+      $('sl-glow').value = state.glow.toFixed(2); $('val-glow').textContent = state.glow.toFixed(2);
+      $('sl-mix').value = state.colorMix.toFixed(2); $('val-mix').textContent = state.colorMix.toFixed(2);
+    }
+
+    function applyPreset(kind, idx) {
+      const list = PRESETS[kind];
+      state.kind = kind;
+      state.presetIdx = idx % list.length;
+      const p = list[state.presetIdx];
+      state.a = state.baseA = p.a;
+      state.b = state.baseB = p.b;
+      state.c = state.baseC = p.c;
+      state.d = state.baseD = p.d;
+      state.zoom = p.zoom;
+      state.panX = p.panX;
+      state.panY = p.panY;
+      state.morphPhase = 0;
+      state.needsHardClear = true;
+      state.totalAccumPoints = 0;
+      $('preset-name').textContent = p.name;
+      document.querySelectorAll('#kind-pills .pill').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.kind) === kind);
+      });
+      syncSlidersFromState();
+    }
+
+    // =========================================================================
+    // WEBGPU 3-PASS ATOMIC PIPELINE
+    // =========================================================================
+    let gpu = null;
+
+    async function initWebGPU() {
+      if (!navigator.gpu) return false;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return false;
+      const device = await adapter.requestDevice();
+      const context = canvasGpu.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'premultiplied' });
+
+      const pipeClear = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: sources.clear }), entryPoint: 'main' },
+      });
+      const pipeSplat = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: sources.splat }), entryPoint: 'main' },
+      });
+      const pipeTonemap = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: device.createShaderModule({ code: sources.tonemap }), entryPoint: 'vs_main' },
+        fragment: {
+          module: device.createShaderModule({ code: sources.tonemap }),
+          entryPoint: 'fs_main',
+          targets: [{ format }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+
+      const pixCount = state.histW * state.histH;
+      const histDensityBuf = device.createBuffer({
+        size: pixCount * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      const histVelocityBuf = device.createBuffer({
+        size: pixCount * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      const statsBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      const seedsBuf = device.createBuffer({
+        size: seedBytes.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(seedsBuf, 0, seedBytes);
+
+      const paletteBuf = device.createBuffer({
+        size: 256 * 16,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(paletteBuf, 0, state.palette.f32);
+
+      const uClear = device.createBuffer({ size: clearLayout.LAYOUT.ClearParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const uSplat = device.createBuffer({ size: splatLayout.LAYOUT.SplatParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const uTonemap = device.createBuffer({ size: tonemapLayout.LAYOUT.TonemapParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+      const bgClear = device.createBindGroup({
+        layout: pipeClear.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uClear } },
+          { binding: 1, resource: { buffer: histDensityBuf } },
+          { binding: 2, resource: { buffer: histVelocityBuf } },
+          { binding: 3, resource: { buffer: statsBuf } },
+        ],
+      });
+      const bgSplat = device.createBindGroup({
+        layout: pipeSplat.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uSplat } },
+          { binding: 1, resource: { buffer: histDensityBuf } },
+          { binding: 2, resource: { buffer: histVelocityBuf } },
+          { binding: 3, resource: { buffer: statsBuf } },
+          { binding: 4, resource: { buffer: seedsBuf } },
+        ],
+      });
+      const bgTonemap = device.createBindGroup({
+        layout: pipeTonemap.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uTonemap } },
+          { binding: 1, resource: { buffer: histDensityBuf } },
+          { binding: 2, resource: { buffer: histVelocityBuf } },
+          { binding: 3, resource: { buffer: statsBuf } },
+          { binding: 4, resource: { buffer: paletteBuf } },
+        ],
+      });
+
+      gpu = {
+        device, context, format,
+        pipeClear, pipeSplat, pipeTonemap,
+        histDensityBuf, histVelocityBuf, statsBuf, seedsBuf, paletteBuf,
+        uClear, uSplat, uTonemap,
+        bgClear, bgSplat, bgTonemap,
+      };
+      return true;
+    }
+
+    // =========================================================================
+    // LIVE VERIFY CPU === GPU PARITY ON USER HARDWARE
+    // =========================================================================
+    async function verifyCpuGpuParity() {
+      if (!state.gpuReady) {
+        showToast('WebGPU unavailable: PureScript CPU mode is active.', true);
+        return;
+      }
+      if (state.verifying) return;
+      state.verifying = true;
+      try {
+        const W = 128, H = 96, PIX = W * H;
+        const THREADS = 2048, ITERS = 32;
+        const dBuf = gpu.device.createBuffer({ size: PIX * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        const vBuf = gpu.device.createBuffer({ size: PIX * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        const sBuf = gpu.device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        const uc = gpu.device.createBuffer({ size: clearLayout.LAYOUT.ClearParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        const us = gpu.device.createBuffer({ size: splatLayout.LAYOUT.SplatParams.stride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+        const clearP = { pixelCount: PIX, decayNum: 0 };
+        const clearB = new ArrayBuffer(clearLayout.LAYOUT.ClearParams.stride);
+        clearLayout.packClearParams(clearP, new DataView(clearB), 0);
+        gpu.device.queue.writeBuffer(uc, 0, clearB);
+
+        const splatP = {
+          kind: makeKindAdt(state.kind),
+          a: state.a, b: state.b, c: state.c, d: state.d,
+          zoom: state.zoom, panX: state.panX, panY: state.panY,
+          width: W, height: H, numThreads: THREADS, itersPerThread: ITERS, frameSeed: 42,
+        };
+        const splatB = new ArrayBuffer(splatLayout.LAYOUT.SplatParams.stride);
+        splatLayout.packSplatParams(splatP, new DataView(splatB), 0);
+        gpu.device.queue.writeBuffer(us, 0, splatB);
+
+        const bgC = gpu.device.createBindGroup({
+          layout: gpu.pipeClear.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: uc } },
+            { binding: 1, resource: { buffer: dBuf } },
+            { binding: 2, resource: { buffer: vBuf } },
+            { binding: 3, resource: { buffer: sBuf } },
+          ],
+        });
+        const bgS = gpu.device.createBindGroup({
+          layout: gpu.pipeSplat.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: us } },
+            { binding: 1, resource: { buffer: dBuf } },
+            { binding: 2, resource: { buffer: vBuf } },
+            { binding: 3, resource: { buffer: sBuf } },
+            { binding: 4, resource: { buffer: gpu.seedsBuf } },
+          ],
+        });
+
+        const stgD = gpu.device.createBuffer({ size: PIX * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const stgS = gpu.device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const enc = gpu.device.createCommandEncoder();
+        const cp1 = enc.beginComputePass();
+        cp1.setPipeline(gpu.pipeClear); cp1.setBindGroup(0, bgC); cp1.dispatchWorkgroups(Math.ceil(PIX / 256)); cp1.end();
+        const cp2 = enc.beginComputePass();
+        cp2.setPipeline(gpu.pipeSplat); cp2.setBindGroup(0, bgS); cp2.dispatchWorkgroups(Math.ceil(THREADS / 256)); cp2.end();
+        enc.copyBufferToBuffer(dBuf, 0, stgD, 0, PIX * 4);
+        enc.copyBufferToBuffer(sBuf, 0, stgS, 0, 16);
+        gpu.device.queue.submit([enc.finish()]);
+
+        await Promise.all([stgD.mapAsync(GPUMapMode.READ), stgS.mapAsync(GPUMapMode.READ)]);
+        const gpuD = new Uint32Array(stgD.getMappedRange()).slice();
+        const gpuS = new Uint32Array(stgS.getMappedRange()).slice();
+        stgD.unmap(); stgS.unmap();
+        dBuf.destroy(); vBuf.destroy(); sBuf.destroy(); uc.destroy(); us.destroy(); stgD.destroy(); stgS.destroy();
+
+        // Exact PureScript CPU execution
+        const cD = cpu.newAtomicU32Buffer(PIX);
+        const cV = cpu.newAtomicU32Buffer(PIX);
+        const cS = cpu.newAtomicU32Buffer(4);
+        for (let i = 0; i < PIX; i++) cpu.clearBuffers(clearP)(cD)(cV)(cS)(i);
+        for (let t = 0; t < THREADS; t++) cpu.splatAttractor(splatP)(cD)(cV)(cS)(cpuSeeds)(t);
+
+        let sumD = 0, peakD = 0;
+        for (let i = 0; i < PIX; i++) {
+          sumD += gpuD[i];
+          if (gpuD[i] > peakD) peakD = gpuD[i];
+        }
+        const kindName = ['Clifford', 'PeterDeJong', 'Ikeda', 'Svensson'][state.kind];
+        const ok = (sumD === gpuS[1]) && (peakD === gpuS[0]) && (gpuS[3] > 0) && (Math.abs(gpuS[1] - cS[1]) <= THREADS);
+        if (ok) {
+          showToast(
+            `<b>CPU = GPU ATOMIC PARITY PASS (${kindName})</b>: ` +
+            `<code>atomicAdd</code> sum = <b>${gpuS[1].toLocaleString()}</b> (CPU ${cS[1].toLocaleString()}), ` +
+            `<code>atomicMax</code> peak = <b>${gpuS[0]}</b> (exact bin max ${peakD}), ` +
+            `<code>CAS</code> claim = <b>#${gpuS[3]}</b>!`
+          );
+        } else {
+          showToast(`Parity discrepancy: GPU sum=${sumD} stats[1]=${gpuS[1]} peak=${peakD}/${gpuS[0]}`, true);
+        }
+      } finally {
+        state.verifying = false;
+      }
+    }
+
+    // =========================================================================
+    // FRAME LOOP
+    // =========================================================================
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      if (canvasGpu.width !== w || canvasGpu.height !== h) {
+        canvasGpu.width = w;
+        canvasGpu.height = h;
+      }
+      if (canvasCpu.width !== state.cpuW || canvasCpu.height !== state.cpuH) {
+        canvasCpu.width = state.cpuW;
+        canvasCpu.height = state.cpuH;
+        cpuImgData = ctx2d.createImageData(state.cpuW, state.cpuH);
+      }
+    }
+
+    function stepMorph(dt) {
+      if (!state.autoMorph) return;
+      state.morphPhase += dt * 0.42;
+      const amp = state.kind === 2 ? 0.035 : state.kind === 3 ? 0.14 : 0.12;
+      state.a = Math.fround(state.baseA + Math.sin(state.morphPhase * 0.91) * amp);
+      state.b = Math.fround(state.baseB + Math.cos(state.morphPhase * 0.73) * amp);
+      state.c = Math.fround(state.baseC + Math.sin(state.morphPhase * 0.57 + 1.1) * amp * 0.8);
+      state.d = Math.fround(state.baseD + Math.cos(state.morphPhase * 0.64 + 0.4) * amp * 0.8);
+      $('val-a').textContent = state.a.toFixed(2);
+      $('val-b').textContent = state.b.toFixed(2);
+      $('val-c').textContent = state.c.toFixed(2);
+      $('val-d').textContent = state.d.toFixed(2);
+    }
+
+    function renderGpuFrame() {
+      if (!gpu || state.verifying) return;
+      const pixCount = state.histW * state.histH;
+      const enc = gpu.device.createCommandEncoder();
+
+      // Pass 1: Hard clear (decayNum=0) OR smooth silky trail decay when morphing (decayNum=76)
+      const shouldClear = state.needsHardClear || state.autoMorph;
+      if (shouldClear) {
+        const decayNum = state.needsHardClear ? 0 : 76;
+        const cb = new ArrayBuffer(clearLayout.LAYOUT.ClearParams.stride);
+        clearLayout.packClearParams({ pixelCount: pixCount, decayNum }, new DataView(cb), 0);
+        gpu.device.queue.writeBuffer(gpu.uClear, 0, cb);
+        const cp = enc.beginComputePass();
+        cp.setPipeline(gpu.pipeClear);
+        cp.setBindGroup(0, gpu.bgClear);
+        cp.dispatchWorkgroups(Math.ceil(pixCount / 256));
+        cp.end();
+        if (state.needsHardClear) {
+          state.needsHardClear = false;
+          state.totalAccumPoints = 0;
+        }
+      }
+
+      // Pass 2: Atomic Splat (4.19M points/frame across 65,536 threads!)
+      const sb = new ArrayBuffer(splatLayout.LAYOUT.SplatParams.stride);
+      splatLayout.packSplatParams({
+        kind: makeKindAdt(state.kind),
+        a: state.a, b: state.b, c: state.c, d: state.d,
+        zoom: state.zoom, panX: state.panX, panY: state.panY,
+        width: state.histW, height: state.histH,
+        numThreads: state.gpuThreads, itersPerThread: state.gpuIters,
+        frameSeed: state.frameIndex,
+      }, new DataView(sb), 0);
+      gpu.device.queue.writeBuffer(gpu.uSplat, 0, sb);
+      {
+        const cp = enc.beginComputePass();
+        cp.setPipeline(gpu.pipeSplat);
+        cp.setBindGroup(0, gpu.bgSplat);
+        cp.dispatchWorkgroups(Math.ceil(state.gpuThreads / 256));
+        cp.end();
+      }
+      if (state.autoMorph) {
+        state.totalAccumPoints = state.gpuThreads * state.gpuIters;
+      } else {
+        state.totalAccumPoints += state.gpuThreads * state.gpuIters;
+      }
+
+      // Pass 3: Zero-Copy Fullscreen Logarithmic HDR Density Veil Tonemap
+      const tb = new ArrayBuffer(tonemapLayout.LAYOUT.TonemapParams.stride);
+      tonemapLayout.packTonemapParams({
+        width: state.histW, height: state.histH,
+        exposure: state.exposure, gamma: state.gamma,
+        colorMix: state.colorMix, glow: state.glow,
+      }, new DataView(tb), 0);
+      gpu.device.queue.writeBuffer(gpu.uTonemap, 0, tb);
+      {
+        const view = gpu.context.getCurrentTexture().createView();
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{
+            view,
+            clearValue: { r: 0.018, g: 0.026, b: 0.056, a: 1.0 },
+            loadOp: 'clear',
+            storeOp: 'store',
+          }],
+        });
+        rp.setPipeline(gpu.pipeTonemap);
+        rp.setBindGroup(0, gpu.bgTonemap);
+        rp.draw(3, 1);
+        rp.end();
+      }
+
+      gpu.device.queue.submit([enc.finish()]);
+    }
+
+    function renderCpuFrame() {
+      const W = state.cpuW, H = state.cpuH, PIX = W * H;
+      if (state.needsHardClear || state.autoMorph) {
+        const decayNum = state.needsHardClear ? 0 : 72;
+        const cp = { pixelCount: PIX, decayNum };
+        for (let i = 0; i < PIX; i++) cpu.clearBuffers(cp)(cpuHistD)(cpuHistV)(cpuStats)(i);
+        if (state.needsHardClear) {
+          state.needsHardClear = false;
+          state.totalAccumPoints = 0;
+        }
+      }
+      const sp = {
+        kind: makeKindAdt(state.kind),
+        a: state.a, b: state.b, c: state.c, d: state.d,
+        zoom: state.zoom, panX: state.panX, panY: state.panY,
+        width: W, height: H,
+        numThreads: state.cpuThreads, itersPerThread: state.cpuIters,
+        frameSeed: state.frameIndex,
+      };
+      for (let t = 0; t < state.cpuThreads; t++) {
+        cpu.splatAttractor(sp)(cpuHistD)(cpuHistV)(cpuStats)(cpuSeeds)(t);
+      }
+      state.totalAccumPoints = state.autoMorph
+        ? state.cpuThreads * state.cpuIters
+        : state.totalAccumPoints + state.cpuThreads * state.cpuIters;
+
+      const tp = {
+        width: W, height: H,
+        exposure: state.exposure * 1.4, gamma: state.gamma,
+        colorMix: state.colorMix, glow: state.glow,
+      };
+      const dArr = cpu.toIntArrayU32(cpuHistD);
+      const vArr = cpu.toIntArrayU32(cpuHistV);
+      const sArr = cpu.toIntArrayU32(cpuStats);
+      const pal = state.palette.psVecs;
+      const data = cpuImgData.data;
+      const toneFn = cpu.tonemapAttractor(tp)(dArr)(vArr)(sArr)(pal);
+      for (let y = 0; y < H; y++) {
+        const v = (y + 0.5) / H;
+        for (let x = 0; x < W; x++) {
+          const u = (x + 0.5) / W;
+          const col = toneFn(new cpu.Vec2(u, v));
+          const off = (y * W + x) * 4;
+          data[off] = Math.round(col.value0 * 255);
+          data[off + 1] = Math.round(col.value1 * 255);
+          data[off + 2] = Math.round(col.value2 * 255);
+          data[off + 3] = 255;
+        }
+      }
+      ctx2d.putImageData(cpuImgData, 0, 0);
+    }
+
+    let prevMs = performance.now();
+    function tick(nowMs) {
+      const dt = Math.min(0.05, (nowMs - prevMs) * 0.001);
+      prevMs = nowMs;
+      resizeCanvases();
+      stepMorph(dt);
+      state.frameIndex = (state.frameIndex + 1) | 0;
+
+      if (state.engine === 'gpu' && state.gpuReady) {
+        renderGpuFrame();
+      } else {
+        renderCpuFrame();
+      }
+
+      state.fpsFrames++;
+      if (nowMs - state.lastFpsMark >= 400) {
+        state.fps = Math.round((state.fpsFrames * 1000) / (nowMs - state.lastFpsMark));
+        state.fpsFrames = 0;
+        state.lastFpsMark = nowMs;
+        $('tel-fps').textContent = String(state.fps);
+        const rateM = ((state.engine === 'gpu' ? state.gpuThreads * state.gpuIters : state.cpuThreads * state.cpuIters) / 1e6);
+        $('tel-rate').textContent = rateM >= 1 ? `${rateM.toFixed(1)}M pts/frame` : `${Math.round(rateM * 1000)}K pts/frame`;
+        const totM = state.totalAccumPoints / 1e6;
+        $('tel-total').textContent = totM >= 1 ? `${totM.toFixed(1)}M` : `${Math.round(totM * 1000)}K`;
+      }
+      requestAnimationFrame(tick);
+    }
+
+    // =========================================================================
+    // INTERACTION & UI WIRING
+    // =========================================================================
+    function setEngine(eng) {
+      if (eng === 'gpu' && !state.gpuReady) {
+        showToast('WebGPU unavailable: staying in PureScript CPU mode.', true);
+        return;
+      }
+      state.engine = eng;
+      canvasGpu.style.display = eng === 'gpu' ? 'block' : 'none';
+      canvasCpu.style.display = eng === 'cpu' ? 'block' : 'none';
+      $('btn-gpu').classList.toggle('active-gpu', eng === 'gpu');
+      $('btn-cpu').classList.toggle('active-cpu', eng === 'cpu');
+      const telEng = $('tel-engine');
+      telEng.textContent = eng === 'gpu' ? 'WebGPU atomic<u32>' : 'PureScript CPU Atomic';
+      telEng.className = eng === 'gpu' ? 'hi-gpu' : 'hi-cpu';
+      state.needsHardClear = true;
+    }
+
+    $('btn-gpu').onclick = () => setEngine('gpu');
+    $('btn-cpu').onclick = () => setEngine('cpu');
+    $('btn-parity').onclick = () => verifyCpuGpuParity();
+    $('btn-clear').onclick = () => { state.needsHardClear = true; state.totalAccumPoints = 0; };
+    $('btn-morph').onclick = () => {
+      state.autoMorph = !state.autoMorph;
+      $('btn-morph').textContent = state.autoMorph ? 'Auto Morph: ON' : 'Auto Morph: OFF (Infinite Accum)';
+      $('btn-morph').classList.toggle('active-violet', state.autoMorph);
+      $('btn-morph').classList.toggle('active-ok', !state.autoMorph);
+      if (!state.autoMorph) {
+        state.baseA = state.a; state.baseB = state.b; state.baseC = state.c; state.baseD = state.d;
+        syncSlidersFromState();
+        state.needsHardClear = true;
+      }
+    };
+    $('btn-next-preset').onclick = () => applyPreset(state.kind, state.presetIdx + 1);
+
+    document.querySelectorAll('#kind-pills .pill').forEach((btn) => {
+      btn.onclick = () => applyPreset(Number(btn.dataset.kind), 0);
+    });
+
+    document.querySelectorAll('#palette-pills .pill').forEach((btn) => {
+      btn.onclick = () => {
+        state.paletteName = btn.dataset.pal;
+        state.palette = buildPaletteLut(state.paletteName);
+        if (gpu) gpu.device.queue.writeBuffer(gpu.paletteBuf, 0, state.palette.f32);
+        document.querySelectorAll('#palette-pills .pill').forEach((b) => b.classList.toggle('active-c', b === btn));
+      };
+    });
+
+    for (const [id, key, baseKey] of [['sl-a', 'a', 'baseA'], ['sl-b', 'b', 'baseB'], ['sl-c', 'c', 'baseC'], ['sl-d', 'd', 'baseD']]) {
+      $(id).oninput = (e) => {
+        const v = parseFloat(e.target.value);
+        state[key] = v;
+        state[baseKey] = v;
+        $('val-' + key).textContent = v.toFixed(2);
+        state.needsHardClear = true;
+      };
+    }
+    $('sl-exp').oninput = (e) => { state.exposure = parseFloat(e.target.value); $('val-exp').textContent = state.exposure.toFixed(1); };
+    $('sl-glow').oninput = (e) => { state.glow = parseFloat(e.target.value); $('val-glow').textContent = state.glow.toFixed(2); };
+    $('sl-mix').oninput = (e) => { state.colorMix = parseFloat(e.target.value); $('val-mix').textContent = state.colorMix.toFixed(2); };
+
+    // Mouse / touch pan & wheel zoom
+    let dragging = false, lastX = 0, lastY = 0;
+    const stage = $('stage');
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.target.tagName !== 'CANVAS') return;
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      const scale = (window.innerHeight * 0.5) * state.zoom;
+      state.panX -= dx / Math.max(20, scale);
+      state.panY += dy / Math.max(20, scale);
+      state.needsHardClear = true;
+    });
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      state.zoom = Math.max(0.06, Math.min(8.0, state.zoom * factor));
+      state.needsHardClear = true;
+    }, { passive: false });
+    stage.addEventListener('dblclick', () => applyPreset(state.kind, state.presetIdx));
+
+    // Drawer
+    let activeTab = 'purs';
+    function renderDrawer() { $('drawer-code').textContent = sources[activeTab] || ''; }
+    $('btn-code').onclick = () => { $('drawer').classList.toggle('open'); renderDrawer(); };
+    $('btn-drawer-close').onclick = () => $('drawer').classList.remove('open');
+    document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((tab) => {
+      tab.onclick = () => {
+        activeTab = tab.dataset.src;
+        document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderDrawer();
+      };
+    });
+
+    // =========================================================================
+    // BOOTSTRAP
+    // =========================================================================
+    state.gpuReady = await initWebGPU();
+    applyPreset(0, 0);
+    if (!state.gpuReady) {
+      setEngine('cpu');
+      showToast('WebGPU unavailable: running live PureScript CPU reference (`Purwgsl.Atomic`).');
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

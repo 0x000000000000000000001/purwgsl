@@ -43,6 +43,12 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "ScanParams" },
+  { group: 0, binding: 1, name: "buf_in", addressSpace: "storage, read", type: "array<f32>" },
+  { group: 0, binding: 2, name: "buf_out", addressSpace: "storage, read_write", type: "array<f32>" }
+];
+
 export const KERNEL = {
   paramsStruct: "ScanParams",
   inItemStruct: null,

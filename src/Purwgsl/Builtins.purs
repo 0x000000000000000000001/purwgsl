@@ -44,6 +44,11 @@ data BuiltinLowering
   | BuiltinFixedArrayCtor
   | BuiltinFixedArrayIndex
   | BuiltinFixedArrayLength
+  | BuiltinAtomicLoad Boolean
+  | BuiltinAtomicStore Boolean
+  | BuiltinAtomicOp String Boolean
+  | BuiltinAtomicCas Boolean Boolean
+  | BuiltinSeq
 
 lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
 lookupBuiltin q = Map.lookup q builtinMap
@@ -237,6 +242,35 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Random" "imul") (BuiltinBinOp "*")
   , Tuple (qIdent "Purwgsl.Random" "bitcastF32") (BuiltinBitcast "f32")
   , Tuple (qIdent "Purwgsl.Random" "bitcastI32") (BuiltinBitcast "i32")
+
+  -- Purwgsl.Atomic (WGSL atomic<u32> & atomic<i32> storage operations + strict sequencing)
+  , Tuple (qIdent "Purwgsl.Atomic" "lengthU32") BuiltinArrayLength
+  , Tuple (qIdent "Purwgsl.Atomic" "lengthI32") BuiltinArrayLength
+  , Tuple (qIdent "Purwgsl.Atomic" "loadU32") (BuiltinAtomicLoad true)
+  , Tuple (qIdent "Purwgsl.Atomic" "storeU32") (BuiltinAtomicStore true)
+  , Tuple (qIdent "Purwgsl.Atomic" "addU32") (BuiltinAtomicOp "atomicAdd" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "subU32") (BuiltinAtomicOp "atomicSub" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "maxU32") (BuiltinAtomicOp "atomicMax" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "minU32") (BuiltinAtomicOp "atomicMin" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "andU32") (BuiltinAtomicOp "atomicAnd" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "orU32") (BuiltinAtomicOp "atomicOr" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "xorU32") (BuiltinAtomicOp "atomicXor" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "exchangeU32") (BuiltinAtomicOp "atomicExchange" true)
+  , Tuple (qIdent "Purwgsl.Atomic" "casOldU32") (BuiltinAtomicCas true false)
+  , Tuple (qIdent "Purwgsl.Atomic" "casExchangedU32") (BuiltinAtomicCas true true)
+  , Tuple (qIdent "Purwgsl.Atomic" "loadI32") (BuiltinAtomicLoad false)
+  , Tuple (qIdent "Purwgsl.Atomic" "storeI32") (BuiltinAtomicStore false)
+  , Tuple (qIdent "Purwgsl.Atomic" "addI32") (BuiltinAtomicOp "atomicAdd" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "subI32") (BuiltinAtomicOp "atomicSub" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "maxI32") (BuiltinAtomicOp "atomicMax" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "minI32") (BuiltinAtomicOp "atomicMin" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "andI32") (BuiltinAtomicOp "atomicAnd" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "orI32") (BuiltinAtomicOp "atomicOr" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "xorI32") (BuiltinAtomicOp "atomicXor" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "exchangeI32") (BuiltinAtomicOp "atomicExchange" false)
+  , Tuple (qIdent "Purwgsl.Atomic" "casOldI32") (BuiltinAtomicCas false false)
+  , Tuple (qIdent "Purwgsl.Atomic" "casExchangedI32") (BuiltinAtomicCas false true)
+  , Tuple (qIdent "Purwgsl.Atomic" "doAtomic") BuiltinSeq
   ]
 
 -- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to

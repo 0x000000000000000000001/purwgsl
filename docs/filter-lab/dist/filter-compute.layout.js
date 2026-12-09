@@ -42,6 +42,12 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "FilterParams" },
+  { group: 0, binding: 1, name: "tex_0", addressSpace: "handle", type: "texture_2d<f32>" },
+  { group: 0, binding: 2, name: "tex_out", addressSpace: "handle", type: "texture_storage_2d<rgba8unorm, write>" }
+];
+
 export const KERNEL = {
   paramsStruct: "FilterParams",
   inItemStruct: null,

@@ -32,7 +32,7 @@
 | **09** | **Super PureScript Kingdom (2.5D Platformer)** | 2.5D Game | Multi-`Texture2D` bindings (`tex_0` + `tex_1` + `smp_0`) in static & instanced dual-stage shaders, 2-pass 16-bit 5-tap PCF soft shadow mapping, 7-shader Switch-style World 1-1 | ✅ Done |
 | **10** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`), multi-`Texture2D` split comparator | ✅ Done |
 | **11** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, topology builtins (`local_invocation_id`/`index`, `workgroup_id`, `num_workgroups`), `Purwgsl.Workgroup` CPU parity | ✅ Done |
-| **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`atomic<u32>`, `atomicAdd`), multiple heterogeneous storage bindings, multi-pass | ⬜ Planned |
+| **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`Purwgsl.Atomic`: `atomic<u32/i32>`, `atomicAdd`/`Max`/`Min`/`Exchange`/`CAS`), multiple heterogeneous storage bindings (`@binding(0..k)` + `BINDINGS`), 3-pass HDR veil | ✅ Done |
 | **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization, progressive multi-frame `vec4<f32>` accumulation | ⬜ Planned |
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | Payload-free enum compaction (`u32`), bit-packed cell states, Margolus neighborhoods | ⬜ Planned |
@@ -142,12 +142,13 @@
 
 ### Tier 3: Atomics, PureScript Expressiveness & Multi-Pass Architectures
 
-#### [ ] #12 · Strange Attractors Density Heatmap
+#### [x] #12 · Strange Attractors Density Heatmap
+- **Live:** [`docs/attractors/`](https://0x000000000000000000001.github.io/purwgsl/attractors/) (`demo/attractors/`).
 - **New `purwgsl` capabilities:**
-  - **WGSL atomics** (`Purwgsl.Atomic`: `atomic<u32>`, `atomic<i32>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicExchange`, `atomicCompareExchangeWeak`).
-  - **Multiple heterogeneous storage bindings** in a single kernel (`@binding(0..k)` derived automatically from PureScript function parameters).
-  - Multi-pass pipeline (`clear` -> atomic `splat` -> logarithmic `tonemap`).
-- **Demo highlights:** 2M+ iterations per frame of Clifford, Peter de Jong, and Ikeda attractors (Sum ADT) rendered as luminous density veils.
+  - **WGSL atomics (`Purwgsl.Atomic`)**: `AtomicU32Buffer` (`array<atomic<u32>>`), `AtomicI32Buffer` (`array<atomic<i32>>`), `load`/`store`, `add`/`sub`/`max`/`min`/`and`/`or`/`xor`/`exchange`, `casOld`/`casExchanged` (`atomicCompareExchangeWeak`), and strict tail-loop-preserving `doAtomic` sequencing (protected from PBO dead-code elimination).
+  - **Multiple heterogeneous storage bindings**: automatic sequential `@binding(0..k)` derivation from PureScript function parameters for arbitrary combinations of `AtomicU32Buffer`, `AtomicI32Buffer`, and `Array T` across both `@compute` (including `Unit`-returning scatter kernels) and fullscreen `@fragment` shaders, exported as `BINDINGS` in `*.layout.js`.
+  - **3-pass atomic density pipeline**: `clearBuffers` (clear or silky trail decay via `atomicStore`/`atomicExchange`) -> `splatAttractor` (5 bindings: `SplatParams`, density histogram, velocity histogram, stats `[max, hits, min, cas]`, heterogeneous `Array Seed`) -> `tonemapAttractor` (`--fragment` reading 4 zero-copy storage buffers including a 256-entry `Array Vec4` HDR palette LUT).
+- **Demo highlights:** 4.2M+ points/frame (798M pts/sec on Apple M4 Pro Metal) of Clifford, Peter de Jong, Ikeda, and Svensson strange attractors (Sum ADT `switch`) with infinite accumulation or live Auto Morph silk trails, pan/zoom, 5 instant HDR palettes, PureScript CPU fallback, and live `Verify CPU = GPU` parity check.
 
 #### [ ] #13 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
 - **New `purwgsl` capabilities:**

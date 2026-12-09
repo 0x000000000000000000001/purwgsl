@@ -5,6 +5,11 @@ export const LAYOUT = {
 
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "buf_out", addressSpace: "storage, read_write", type: "array<i32>" },
+  { group: 0, binding: 1, name: "u_grid", addressSpace: "uniform", type: "vec4<u32>" }
+];
+
 export const KERNEL = {
   paramsStruct: null,
   inItemStruct: null,

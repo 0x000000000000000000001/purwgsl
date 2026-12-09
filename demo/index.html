@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>11 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>12 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -579,6 +579,32 @@
             <span class="cap-badge">1M Elements</span>
           </div>
           <div class="tile-sig">stepBitonic :: SortParams -&gt; Int -&gt; Array SortItem -&gt; WorkgroupInfo -&gt; SortItem</div>
+        </div>
+      </a>
+
+      <!-- POC #12: Strange Attractors Density Heatmap -->
+      <a class="tile" href="./attractors/">
+        <div class="tile-preview">
+          <canvas id="preview-attractors" width="480" height="270"></canvas>
+          <span class="tile-index">POC #12</span>
+          <span class="tile-stage">atomic&lt;u32&gt; + Multi-Storage</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Strange Attractors Heatmap</h2>
+            <span class="tile-cta">Explore →</span>
+          </div>
+          <p class="tile-desc">
+            Real-time chaotic density veils splatting <strong>4.2M+ points per frame</strong> into <code>array&lt;atomic&lt;u32&gt;&gt;</code> histograms via <code>atomicAdd</code>, <code>atomicMax</code>, <code>atomicMin</code>, <code>atomicExchange</code>, and <code>atomicCompareExchangeWeak</code> across <strong>5 heterogeneous storage bindings</strong>, rendered by a 4-buffer logarithmic HDR <code>@fragment</code> tonemapper (Clifford, Peter de Jong, Ikeda, Svensson ADTs).
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">Purwgsl.Atomic</span>
+            <span class="cap-badge">atomicAdd / Max / CAS</span>
+            <span class="cap-badge">5 Storage Bindings</span>
+            <span class="cap-badge">3-Pass Pipeline</span>
+            <span class="cap-badge">4.2M pts/frame</span>
+          </div>
+          <div class="tile-sig">splatAttractor :: SplatParams -&gt; AtomicU32Buffer -&gt; AtomicU32Buffer -&gt; AtomicU32Buffer -&gt; Array Seed -&gt; Int -&gt; Unit</div>
         </div>
       </a>
     </section>
@@ -1531,6 +1557,45 @@
 
         requestAnimationFrame(tick);
       }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateAttractorsPreview() {
+      const canvas = document.getElementById('preview-attractors');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      let x = 0.1, y = 0.1;
+
+      function tick(now) {
+        const t = now * 0.00055;
+        const a = -1.4 + Math.sin(t) * 0.16;
+        const b = 1.6 + Math.cos(t * 0.8) * 0.14;
+        const c = 1.0 + Math.sin(t * 0.6) * 0.12;
+        const d = 0.7 + Math.cos(t * 0.7) * 0.12;
+
+        ctx.fillStyle = 'rgba(5, 8, 18, 0.18)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < 3600; i++) {
+          const nx = Math.sin(a * y) + c * Math.cos(a * x);
+          const ny = Math.sin(b * x) + d * Math.cos(b * y);
+          const spd = Math.hypot(nx - x, ny - y);
+          x = nx; y = ny;
+          const px = W * 0.5 + x * 64;
+          const py = H * 0.5 - y * 60;
+          if (px >= 0 && px < W && py >= 0 && py < H) {
+            const hue = 225 + Math.min(115, spd * 42);
+            ctx.fillStyle = `hsla(${hue}, 94%, 66%, 0.22)`;
+            ctx.fillRect(px, py, 1.35, 1.35);
+          }
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        requestAnimationFrame(tick);
+      }
+      ctx.fillStyle = '#050812';
+      ctx.fillRect(0, 0, W, H);
       requestAnimationFrame(tick);
     })();
   </script>

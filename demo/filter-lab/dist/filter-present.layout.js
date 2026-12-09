@@ -17,6 +17,13 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "SplitParams" },
+  { group: 0, binding: 1, name: "tex_0", addressSpace: "handle", type: "texture_2d<f32>" },
+  { group: 0, binding: 2, name: "tex_1", addressSpace: "handle", type: "texture_2d<f32>" },
+  { group: 0, binding: 3, name: "smp_0", addressSpace: "handle", type: "sampler" }
+];
+
 export const SHADER = {
   stage: "fragment",
   vertexEntryPoint: "vs_main",

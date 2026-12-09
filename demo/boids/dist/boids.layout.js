@@ -65,6 +65,12 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "Params" },
+  { group: 0, binding: 1, name: "buf_in", addressSpace: "storage, read", type: "array<Boid>" },
+  { group: 0, binding: 2, name: "buf_out", addressSpace: "storage, read_write", type: "array<Boid>" }
+];
+
 export const KERNEL = {
   paramsStruct: "Params",
   inItemStruct: "Boid",

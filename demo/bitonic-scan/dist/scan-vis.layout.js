@@ -36,6 +36,11 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "VisParams" },
+  { group: 0, binding: 1, name: "buf_instances", addressSpace: "storage, read", type: "array<f32>" }
+];
+
 export const SHADER = {
   stage: "graphics",
   vertexEntryPoint: "vs_main",

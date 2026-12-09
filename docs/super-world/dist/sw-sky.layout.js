@@ -49,6 +49,10 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "WorldParams" }
+];
+
 export const SHADER = {
   stage: "fragment",
   vertexEntryPoint: "vs_main",

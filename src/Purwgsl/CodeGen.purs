@@ -173,7 +173,7 @@ compileToWgsl cfg rawTypes newtypes modules = do
       , functions: helpers <> finalState.emittedFns <> result.entrypoints
       }
     wgsl = printModule wgslModule
-    layoutJs = emitLayoutJs (unwrap cfg.mainModule) result.shaderMeta layoutBundle finalState.registry
+    layoutJs = emitLayoutJs (unwrap cfg.mainModule) result.shaderMeta result.bindings layoutBundle finalState.registry
   Right { wgsl, layoutJs, layoutBundle, wgslModule }
 
 collectModuleExprs :: Map (Qualified Ident) NeutralExpr -> BackendModule -> Map (Qualified Ident) NeutralExpr
@@ -244,12 +244,14 @@ compileProgram cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, c
   Nothing, Just kernelName, _, _ -> do
     let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
     -- Pre-register nice struct names for kernel Params & Item records from TAST,
-    -- and detect read-only storage array parameters (`Array InItem`).
+    -- and detect read-only storage arrays, atomic buffers, or texture handles.
     st0 <- get
-    initStorageBindings <- case Map.lookup qKernel st0.globalTypes of
+    Tuple initStorageBindings isVoidReturn <- case Map.lookup qKernel st0.globalTypes of
       Just rawSig -> do
-        let sig = extractFuncSignature rawSig
-        case sig.args of
+        let
+          sig = extractFuncSignature rawSig
+          voidRet = isUnitExprType sig.ret
+        binds <- case sig.args of
           [ paramsTy, arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             _ <- registerNamedRecordCG cfg.itemName inItemTy
@@ -287,11 +289,13 @@ compileProgram cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, c
           [ itemTy ] -> do
             _ <- registerNamedRecordCG cfg.itemName itemTy
             pure []
-          _ -> pure []
-      Nothing -> pure []
+          args ->
+            detectMultiStorageComputeArgs cfg args sig.ret
+        pure (Tuple binds voidRet)
+      Nothing -> pure (Tuple [] false)
 
     fnSig <- ensureFunctionSpec qKernel initStorageBindings
-    buildComputeEntrypoint cfg fnSig
+    buildComputeEntrypoint cfg fnSig isVoidReturn
 
   Nothing, Nothing, Just vsName, Just fsName -> do
     let
@@ -384,7 +388,8 @@ compileProgram cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, c
           [ paramsTy, _uvTy ] -> do
             _ <- registerNamedRecordCG cfg.paramsName paramsTy
             pure []
-          _ -> pure []
+          args ->
+            detectMultiStorageFragArgs cfg args
       Nothing -> pure []
 
     fnSig <- ensureFunctionSpec qFrag initFragBindings
@@ -433,6 +438,138 @@ isSamplerExprType :: ExprType -> Boolean
 isSamplerExprType raw = case stripTypeWrappers raw of
   ADT "Purwgsl.Texture.Sampler" _ _ -> true
   _ -> false
+
+isAtomicExprType :: ExprType -> Boolean
+isAtomicExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Atomic.AtomicU32Buffer" _ _ -> true
+  ADT "Purwgsl.Atomic.AtomicI32Buffer" _ _ -> true
+  _ -> false
+
+isStorageBufExprType :: ExprType -> Boolean
+isStorageBufExprType raw = case stripTypeWrappers raw of
+  Array _ -> true
+  other -> isAtomicExprType other
+
+isUnitExprType :: ExprType -> Boolean
+isUnitExprType raw = case stripTypeWrappers raw of
+  Unit -> true
+  ADT "Data.Unit.Unit" _ _ -> true
+  _ -> false
+
+isAtomicWgslType :: WgslType -> Boolean
+isAtomicWgslType = case _ of
+  TArray TAtomicU32 Nothing -> true
+  TArray TAtomicI32 Nothing -> true
+  _ -> false
+
+isStorageBufWgslType :: WgslType -> Boolean
+isStorageBufWgslType = case _ of
+  TArray _ Nothing -> true
+  _ -> false
+
+isIntExprType :: ExprType -> Boolean
+isIntExprType raw = case stripTypeWrappers raw of
+  Int -> true
+  ADT "Prim.Int" _ _ -> true
+  _ -> false
+
+isVec2ExprType :: ExprType -> Boolean
+isVec2ExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Vec.Vec2" _ _ -> true
+  _ -> false
+
+isVec2iExprType :: ExprType -> Boolean
+isVec2iExprType raw = case stripTypeWrappers raw of
+  ADT "Purwgsl.Vec.Vec2i" _ _ -> true
+  _ -> false
+
+-- | Assign sequential WGSL module variable names (`buf_atomic_0..`, `buf_in_0..`)
+-- | for a list of heterogeneous storage/atomic buffer parameters.
+assignStorageParamNames :: Int -> Array ExprType -> Array (Tuple Int String)
+assignStorageParamNames startIdx bufTys =
+  (foldl step { idx: startIdx, atomicN: 0, roN: 0, acc: [] } bufTys).acc
+  where
+  step st ty =
+    if isAtomicExprType ty then
+      { idx: st.idx + 1, atomicN: st.atomicN + 1, roN: st.roN, acc: Array.snoc st.acc (Tuple st.idx ("buf_atomic_" <> show st.atomicN)) }
+    else
+      { idx: st.idx + 1, atomicN: st.atomicN, roN: st.roN + 1, acc: Array.snoc st.acc (Tuple st.idx ("buf_in_" <> show st.roN)) }
+
+assignStorageWgslBindings :: Int -> Array WgslType -> Array WgslBinding
+assignStorageWgslBindings startBinding bufTys =
+  (foldl step { bIdx: startBinding, atomicN: 0, roN: 0, acc: [] } bufTys).acc
+  where
+  step st ty =
+    if isAtomicWgslType ty then
+      let b = { group: 0, binding: st.bIdx, addrSpace: StorageReadWrite, name: "buf_atomic_" <> show st.atomicN, ty }
+      in { bIdx: st.bIdx + 1, atomicN: st.atomicN + 1, roN: st.roN, acc: Array.snoc st.acc b }
+    else
+      let b = { group: 0, binding: st.bIdx, addrSpace: StorageRead, name: "buf_in_" <> show st.roN, ty }
+      in { bIdx: st.bIdx + 1, atomicN: st.atomicN, roN: st.roN + 1, acc: Array.snoc st.acc b }
+
+-- | Detect arbitrary multi-storage or atomic compute kernel signatures:
+-- |   `(Params ->)? B_0 -> ... -> B_{m-1} -> Int -> Ret`
+-- |   `(Params ->)? B_0 -> ... -> B_{m-1} -> Vec2i -> Vec2i -> Ret`
+detectMultiStorageComputeArgs :: CompileConfig -> Array ExprType -> ExprType -> CG (Array (Tuple Int String))
+detectMultiStorageComputeArgs cfg args retTy = do
+  let n = Array.length args
+  let
+    mbTailLen =
+      if n >= 3 && isVec2iExprType (fromMaybe Int (Array.index args (n - 1))) && isVec2iExprType (fromMaybe Int (Array.index args (n - 2))) then
+        Just 2
+      else if n >= 2 && isIntExprType (fromMaybe Unit (Array.index args (n - 1))) then
+        Just 1
+      else
+        Nothing
+  case mbTailLen of
+    Nothing -> pure []
+    Just tailLen -> do
+      let prefix = Array.take (n - tailLen) args
+      case Array.uncons prefix of
+        Nothing -> pure []
+        Just { head: firstArg, tail: restPrefix } -> do
+          let
+            hasParams = not (isStorageBufExprType firstArg)
+            bufArgs = if hasParams then restPrefix else prefix
+            startIdx = if hasParams then 1 else 0
+          if not (Array.null bufArgs) && Array.all isStorageBufExprType bufArgs then do
+            when hasParams $ void (registerNamedRecordCG cfg.paramsName firstArg)
+            let
+              nonAtomicElems = Array.mapMaybe (\t -> case stripTypeWrappers t of
+                Array el -> Just el
+                _ -> Nothing) bufArgs
+            case nonAtomicElems of
+              [ singleEl ] -> void (registerNamedRecordCG cfg.itemName singleEl)
+              _ -> pure unit
+            when (not (isUnitExprType retTy)) $ void (registerNamedRecordCG cfg.itemName retTy)
+            pure (assignStorageParamNames startIdx bufArgs)
+          else
+            pure []
+
+-- | Detect fullscreen fragment shaders reading arbitrary heterogeneous storage buffers:
+-- |   `(Params ->)? Array T_0 -> ... -> Array T_{m-1} -> Vec2 -> Vec4`
+detectMultiStorageFragArgs :: CompileConfig -> Array ExprType -> CG (Array (Tuple Int String))
+detectMultiStorageFragArgs cfg args = do
+  let n = Array.length args
+  if n < 2 || not (isVec2ExprType (fromMaybe Unit (Array.index args (n - 1)))) then
+    pure []
+  else do
+    let prefix = Array.take (n - 1) args
+    case Array.uncons prefix of
+      Nothing -> pure []
+      Just { head: firstArg, tail: restPrefix } -> do
+        let
+          hasParams = not (isStorageBufExprType firstArg)
+          bufArgs = if hasParams then restPrefix else prefix
+          startIdx = if hasParams then 1 else 0
+          isReadOnlyArr t = case stripTypeWrappers t of
+            Array _ -> true
+            _ -> false
+        if not (Array.null bufArgs) && Array.all isReadOnlyArr bufArgs then do
+          when hasParams $ void (registerNamedRecordCG cfg.paramsName firstArg)
+          pure (assignStorageParamNames startIdx bufArgs)
+        else
+          pure []
 
 isConstructorExpr :: NeutralExpr -> Boolean
 isConstructorExpr (NeutralExpr syn) = case syn of
@@ -629,8 +766,8 @@ compileWorkgroupProgram cfg wgSpec = do
       }
   pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
 
-buildComputeEntrypoint :: CompileConfig -> FnSig -> CG ProgramResult
-buildComputeEntrypoint cfg sig =
+buildComputeEntrypoint :: CompileConfig -> FnSig -> Boolean -> CG ProgramResult
+buildComputeEntrypoint cfg sig isVoidReturn =
   let
     wg1D = cfg.workgroupSize
     wg2D = if cfg.explicitWorkgroupSize then cfg.workgroupSize else { x: 8, y: 8, z: 1 }
@@ -1290,10 +1427,105 @@ buildComputeEntrypoint cfg sig =
         pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: Set.empty, shaderMeta }
 
       _ ->
-        failCG
-          ( "Kernel '" <> sig.wgslName
-              <> "' must have signature `Item -> Item`, `Params -> Item -> Item`, `Params -> Int -> Item -> Item`, `Array In -> Int -> Out`, `Params -> Array In -> Int -> Out`, `(Params ->) Texture2D -> Vec2i -> Vec2i -> Vec4`, or `(Params ->) (Array In ->) Vec2i/Vec3i -> Vec2i/Vec3i -> Out`."
-          )
+        -- General multi-storage / atomic compute kernel:
+        --   (Params ->)? B_0 -> ... -> B_{m-1} -> Int -> Ret
+        --   (Params ->)? B_0 -> ... -> B_{m-1} -> Vec2i -> Vec2i -> Ret
+        let
+          pn = Array.length sig.params
+          is2D = pn >= 3
+            && Array.index sig.params (pn - 1) == Just TVec2i
+            && Array.index sig.params (pn - 2) == Just TVec2i
+          is1D = pn >= 2
+            && Array.index sig.params (pn - 1) == Just TI32
+          tailLen = if is2D then 2 else if is1D then 1 else 0
+          prefix = if tailLen > 0 then Array.take (pn - tailLen) sig.params else []
+          mbMulti = case Array.uncons prefix of
+            Nothing -> Nothing
+            Just { head: firstP, tail: restP } ->
+              let
+                hasParams = not (isStorageBufWgslType firstP)
+                bufParams = if hasParams then restP else prefix
+              in
+                if tailLen > 0 && not (Array.null bufParams) && Array.all isStorageBufWgslType bufParams then
+                  Just { hasParams, paramsTy: firstP, bufParams, is2D }
+                else
+                  Nothing
+        in
+          case mbMulti of
+            Just multi -> do
+              let
+                uniformNames =
+                  if multi.hasParams then case multi.paramsTy of
+                    TStruct n -> Set.singleton n
+                    _ -> Set.empty
+                  else Set.empty
+                uBindings =
+                  if multi.hasParams then
+                    [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: multi.paramsTy } ]
+                  else []
+                bufStartBind = Array.length uBindings
+                storageBinds = assignStorageWgslBindings bufStartBind multi.bufParams
+                afterBufBind = bufStartBind + Array.length storageBinds
+                outBinds =
+                  if isVoidReturn then []
+                  else [ { group: 0, binding: afterBufBind, addrSpace: StorageReadWrite, name: "buf_out", ty: TArray sig.ret Nothing } ]
+                gridBindIdx = afterBufBind + Array.length outBinds
+                gridBinds =
+                  if multi.is2D then
+                    [ { group: 0, binding: gridBindIdx, addrSpace: Uniform, name: "u_grid", ty: TStruct "vec4<u32>" } ]
+                  else []
+                bindings = uBindings <> storageBinds <> outBinds <> gridBinds
+                callArgs =
+                  (if multi.hasParams then [ EVar "u_params" ] else [])
+                    <> (if multi.is2D then [ coord2DExpr, dims2DExpr ] else [ ECall "i32" [ EField (EVar "gid") "x" ] ])
+                callExpr = ECall sig.wgslName callArgs
+                outGuard1D = SIf
+                  (EBinOp ">=" (EField (EVar "gid") "x") (ECall "arrayLength" [ ERef (EVar "buf_out") ]))
+                  [ SReturn Nothing ]
+                  []
+                body =
+                  if multi.is2D then
+                    if isVoidReturn then
+                      [ guardStmt2D, SAssign (EVar "_") callExpr ]
+                    else
+                      [ guardStmt2D, idxStmt2D, SAssign (EIndex (EVar "buf_out") (EVar "idx")) callExpr ]
+                  else
+                    if isVoidReturn then
+                      [ SAssign (EVar "_") callExpr ]
+                    else
+                      [ outGuard1D, idxStmt, SAssign (EIndex (EVar "buf_out") (EVar "idx")) callExpr ]
+                entryFn =
+                  { attrs: [ if multi.is2D then wgAttr2D else wgAttr ]
+                  , name: "main"
+                  , params: [ gidParam ]
+                  , ret: TVoid
+                  , retAttr: Nothing
+                  , body
+                  }
+                hasAtomics = Array.any isAtomicWgslType multi.bufParams
+                modeStr =
+                  (if hasAtomics then "atomic" else "multi-storage")
+                    <> (if multi.is2D then "-2d" else "")
+                    <> (if isVoidReturn then "-scatter" else "-map")
+                shaderMeta = Just $ ComputeShaderMeta
+                  { paramsStruct: if multi.hasParams then structNameOf multi.paramsTy else Nothing
+                  , inItemStruct: Nothing
+                  , itemStruct: if isVoidReturn then Nothing else structNameOf sig.ret
+                  , workgroup: if multi.is2D then wg2D else wg1D
+                  , dimensions: if multi.is2D then 2 else 1
+                  , gridBinding: if multi.is2D then Just gridBindIdx else Nothing
+                  , textureBinding: Nothing
+                  , storageTextureBinding: Nothing
+                  , storageTextureFormat: Nothing
+                  , pingPong: false
+                  , mode: modeStr
+                  }
+              pure { extraStructs: [], bindings, entrypoints: [ entryFn ], uniformStructs: uniformNames, shaderMeta }
+            Nothing ->
+              failCG
+                ( "Kernel '" <> sig.wgslName
+                    <> "' must have a supported compute signature (`Item -> Item`, `Params -> Item -> Item`, `Array In -> Int -> Out`, `(Params ->) (Buffer... ->) Int/Vec2i -> Ret`, or `Texture2D -> Vec2i -> Vec2i -> Vec4`)."
+                )
 
 -- | Emit a fullscreen triangle `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
 -- | graphics pipeline wrapping a pure PureScript pixel shader (`Params -> Vec2 -> Vec4`
@@ -1491,6 +1723,58 @@ buildFragmentEntrypoints sig =
           , uniformStructs: Set.empty
           , shaderMeta
           }
+
+      params, TVec4 ->
+        -- General fullscreen fragment shader reading arbitrary heterogeneous storage buffers:
+        --   (Params ->)? Array T_0 -> ... -> Array T_{m-1} -> Vec2 -> Vec4
+        let
+          pn = Array.length params
+          endsWithUv = pn >= 2 && Array.index params (pn - 1) == Just TVec2
+          prefix = if endsWithUv then Array.take (pn - 1) params else []
+          mbFragMulti = case Array.uncons prefix of
+            Nothing -> Nothing
+            Just { head: firstP, tail: restP } ->
+              let
+                hasParams = not (isStorageBufWgslType firstP)
+                bufParams = if hasParams then restP else prefix
+              in
+                if endsWithUv && not (Array.null bufParams) && Array.all (\t -> isStorageBufWgslType t && not (isAtomicWgslType t)) bufParams then
+                  Just { hasParams, paramsTy: firstP, bufParams }
+                else
+                  Nothing
+        in
+          case mbFragMulti of
+            Just fm -> do
+              let
+                uniformNames =
+                  if fm.hasParams then case fm.paramsTy of
+                    TStruct n -> Set.singleton n
+                    _ -> Set.empty
+                  else Set.empty
+                uBinds =
+                  if fm.hasParams then
+                    [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: fm.paramsTy } ]
+                  else []
+                sBinds = assignStorageWgslBindings (Array.length uBinds) fm.bufParams
+                bindings = uBinds <> sBinds
+                callArgs = (if fm.hasParams then [ EVar "u_params" ] else []) <> [ EField (EVar "vs_in") "uv" ]
+                fsFn = mkFsFn (ECall sig.wgslName callArgs)
+                shaderMeta = Just $ FragmentShaderMeta
+                  { paramsStruct: if fm.hasParams then structNameOf fm.paramsTy else Nothing
+                  , vertexEntryPoint: "vs_main"
+                  , fragmentEntryPoint: "fs_main"
+                  , textureBinding: Nothing
+                  , textureDimension: Nothing
+                  , textureBindings: []
+                  , textureDimensions: []
+                  , samplerBinding: Nothing
+                  }
+              pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: uniformNames, shaderMeta }
+            Nothing ->
+              failCG
+                ( "Fragment shader '" <> sig.wgslName
+                    <> "' must have signature `Vec2 -> Vec4`, `Params -> Vec2 -> Vec4`, `(Params ->) Texture -> Sampler -> Vec2 -> Vec4`, or `(Params ->) (Array T ->)+ Vec2 -> Vec4`."
+                )
 
       _, _ ->
         failCG
@@ -1975,14 +2259,62 @@ lowerReturn scope expectedTy expr = case expr of
   NeutralExpr (App fn args) ->
     case checkTailLoopCall scope fn (NEA.toArray args) of
       Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
-      Nothing -> lowerExprReturn scope expectedTy expr
+      Nothing -> case checkSeqCallExpr expr of
+        Just (Tuple effExpr contExpr) -> do
+          effStmts <- lowerEffectExpr scope effExpr
+          restStmts <- lowerReturn scope expectedTy contExpr
+          pure (effStmts <> restStmts)
+        Nothing -> lowerExprReturn scope expectedTy expr
 
   NeutralExpr (UncurriedApp fn args) ->
     case checkTailLoopCall scope fn args of
       Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
-      Nothing -> lowerExprReturn scope expectedTy expr
+      Nothing -> case checkSeqCallExpr expr of
+        Just (Tuple effExpr contExpr) -> do
+          effStmts <- lowerEffectExpr scope effExpr
+          restStmts <- lowerReturn scope expectedTy contExpr
+          pure (effStmts <> restStmts)
+        Nothing -> lowerExprReturn scope expectedTy expr
 
   _ -> lowerExprReturn scope expectedTy expr
+
+-- | Detect `Purwgsl.Atomic.doAtomic eff cont` in curried or uncurried call spines.
+checkSeqCallExpr :: NeutralExpr -> Maybe (Tuple NeutralExpr NeutralExpr)
+checkSeqCallExpr expr =
+  let Tuple headExpr argExprs = collectAppSpine expr
+  in case stripTypeExpr headExpr, argExprs of
+    NeutralExpr (Var qIdent), [ effExpr, contExpr ] ->
+      case lookupBuiltin qIdent of
+        Just BuiltinSeq -> Just (Tuple effExpr contExpr)
+        _ -> Nothing
+    _, _ -> Nothing
+
+-- | Lower a side-effecting expression (such as `atomicAdd` / `atomicStore` / branching atomic ops)
+-- | into statements without dropping side effects or emitting redundant phony assignments for literals.
+lowerEffectExpr :: Scope -> NeutralExpr -> CG (Array WgslStmt)
+lowerEffectExpr scope expr = case expr of
+  NeutralExpr (Typed _ inner) -> lowerEffectExpr scope inner
+  NeutralExpr (Syn.TypeApp inner _) -> lowerEffectExpr scope inner
+  NeutralExpr (Let mbIdent lvl valExpr bodyExpr) ->
+    lowerLet scope mbIdent lvl valExpr \scope' -> lowerEffectExpr scope' bodyExpr
+  NeutralExpr (Branch branches fallback) ->
+    lowerBranch scope Nothing branches fallback (\sc _ e -> lowerEffectExpr sc e)
+  _ -> case checkSeqCallExpr expr of
+    Just (Tuple a b) -> do
+      sa <- lowerEffectExpr scope a
+      sb <- lowerEffectExpr scope b
+      pure (sa <> sb)
+    Nothing -> do
+      { stmts, expr: wgslExpr, ty } <- lowerExpr scope Nothing expr
+      case wgslExpr of
+        ELitU32 _ -> pure stmts
+        ELitI32 _ -> pure stmts
+        ELitF32 _ -> pure stmts
+        ELitBool _ -> pure stmts
+        EVar _ -> pure stmts
+        _ ->
+          if ty == TVoid then pure (Array.snoc stmts (SExpr wgslExpr))
+          else pure (Array.snoc stmts (SAssign (EVar "_") wgslExpr))
 
 lowerExprReturn :: Scope -> Maybe WgslType -> NeutralExpr -> CG (Array WgslStmt)
 lowerExprReturn scope expectedTy expr = do
@@ -2011,16 +2343,26 @@ lowerAssign scope expectedTy targetVar expr = case expr of
   NeutralExpr (App fn args) ->
     case checkTailLoopCall scope fn (NEA.toArray args) of
       Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
-      Nothing -> do
-        { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
-        pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
+      Nothing -> case checkSeqCallExpr expr of
+        Just (Tuple effExpr contExpr) -> do
+          effStmts <- lowerEffectExpr scope effExpr
+          restStmts <- lowerAssign scope expectedTy targetVar contExpr
+          pure (effStmts <> restStmts)
+        Nothing -> do
+          { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+          pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
 
   NeutralExpr (UncurriedApp fn args) ->
     case checkTailLoopCall scope fn args of
       Just (Tuple target callArgs) -> lowerTailContinue scope target callArgs
-      Nothing -> do
-        { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
-        pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
+      Nothing -> case checkSeqCallExpr expr of
+        Just (Tuple effExpr contExpr) -> do
+          effStmts <- lowerEffectExpr scope effExpr
+          restStmts <- lowerAssign scope expectedTy targetVar contExpr
+          pure (effStmts <> restStmts)
+        Nothing -> do
+          { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
+          pure (Array.snoc stmts (SAssign (EVar targetVar) wgslExpr))
 
   _ -> do
     { stmts, expr: wgslExpr } <- lowerExpr scope expectedTy expr
@@ -2464,7 +2806,9 @@ decodeStructField sf e =
 
 lowerVar :: Qualified Ident -> Maybe WgslType -> CG LoweredExpr
 lowerVar qIdent expectedTy =
-  case lookupBuiltinConst qIdent of
+  if qualToFqn qIdent == "Data.Unit.unit" then
+    pure { stmts: [], expr: ELitU32 0, ty: TU32 }
+  else case lookupBuiltinConst qIdent of
     Just constExpr -> pure { stmts: [], expr: constExpr, ty: TF32 }
     Nothing -> do
       -- Check if it's a nullary ADT constructor (e.g., `Nothing`, `Red`).
@@ -2507,6 +2851,12 @@ lowerApp scope expectedTy expr = do
   case stripTypeExpr headExpr of
     NeutralExpr (Var qIdent) ->
       case lookupBuiltin qIdent of
+        Just BuiltinSeq -> case argExprs of
+          [ effExpr, contExpr ] -> do
+            effStmts <- lowerEffectExpr scope effExpr
+            res <- lowerExpr scope expectedTy contExpr
+            pure (res { stmts = effStmts <> res.stmts })
+          _ -> failCG "Purwgsl.Atomic.doAtomic expected 2 arguments."
         Just lowering -> lowerBuiltinCall scope lowering argExprs
         Nothing -> do
           -- Check if callee is an ADT constructor call (preferring expectedTy for polymorphic ADTs)
@@ -2726,6 +3076,58 @@ lowerBuiltinCall scope lowering argExprs = do
         in
           pure { stmts: preStmts, expr: EIndex arr idxExpr, ty: elemTy }
       _, _ -> failCG "WGSL Purwgsl.Buffer.index expected 2 arguments."
+
+    BuiltinAtomicLoad isU32 -> case es of
+      [ buf, idx ] ->
+        let
+          ptr = ERef (EIndex buf (ECall "u32" [ idx ]))
+          call = ECall "atomicLoad" [ ptr ]
+          outExpr = if isU32 then ECall "i32" [ call ] else call
+        in
+          pure { stmts: preStmts, expr: outExpr, ty: TI32 }
+      _ -> failCG "WGSL Purwgsl.Atomic.load expected 2 arguments (buffer, index)."
+
+    BuiltinAtomicStore isU32 -> case es of
+      [ buf, idx, val ] ->
+        let
+          ptr = ERef (EIndex buf (ECall "u32" [ idx ]))
+          valExpr = if isU32 then ECall "u32" [ val ] else val
+          storeStmt = SExpr (ECall "atomicStore" [ ptr, valExpr ])
+        in
+          pure { stmts: Array.snoc preStmts storeStmt, expr: ELitU32 0, ty: TU32 }
+      _ -> failCG "WGSL Purwgsl.Atomic.store expected 3 arguments (buffer, index, value)."
+
+    BuiltinAtomicOp opName isU32 -> case es of
+      [ buf, idx, val ] ->
+        let
+          ptr = ERef (EIndex buf (ECall "u32" [ idx ]))
+          valExpr = if isU32 then ECall "u32" [ val ] else val
+          call = ECall opName [ ptr, valExpr ]
+          outExpr = if isU32 then ECall "i32" [ call ] else call
+        in
+          pure { stmts: preStmts, expr: outExpr, ty: TI32 }
+      _ -> failCG ("WGSL Purwgsl.Atomic." <> opName <> " expected 3 arguments (buffer, index, value).")
+
+    BuiltinAtomicCas isU32 returnExchanged -> case es of
+      [ buf, idx, cmp, val ] ->
+        let
+          ptr = ERef (EIndex buf (ECall "u32" [ idx ]))
+          cmpExpr = if isU32 then ECall "u32" [ cmp ] else cmp
+          valExpr = if isU32 then ECall "u32" [ val ] else val
+          call = ECall "atomicCompareExchangeWeak" [ ptr, cmpExpr, valExpr ]
+        in
+          if returnExchanged then
+            pure { stmts: preStmts, expr: EField call "exchanged", ty: TBool }
+          else
+            let
+              oldExpr = EField call "old_value"
+              outExpr = if isU32 then ECall "i32" [ oldExpr ] else oldExpr
+            in
+              pure { stmts: preStmts, expr: outExpr, ty: TI32 }
+      _ -> failCG "WGSL Purwgsl.Atomic.cas expected 4 arguments (buffer, index, compare, value)."
+
+    BuiltinSeq ->
+      failCG "Purwgsl.Atomic.doAtomic must be fully applied with 2 arguments."
 
 lowerCtorSaturated
   :: Scope

@@ -49,6 +49,11 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "SparkleParams" },
+  { group: 0, binding: 1, name: "buf_items", addressSpace: "storage, read_write", type: "array<Sparkle>" }
+];
+
 export const KERNEL = {
   paramsStruct: "SparkleParams",
   inItemStruct: null,

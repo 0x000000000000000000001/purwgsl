@@ -53,6 +53,12 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "SortParams" },
+  { group: 0, binding: 1, name: "buf_in", addressSpace: "storage, read", type: "array<SortItem>" },
+  { group: 0, binding: 2, name: "buf_out", addressSpace: "storage, read_write", type: "array<SortItem>" }
+];
+
 export const KERNEL = {
   paramsStruct: "SortParams",
   inItemStruct: "SortItem",

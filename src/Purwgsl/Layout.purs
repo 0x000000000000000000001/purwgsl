@@ -20,7 +20,7 @@ import Data.Set as Set
 import Data.String as String
 import Data.Tuple (Tuple(..))
 import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), SumCtorInfo, TypeRegistry, lookupStruct, orderedStructs)
-import Purwgsl.WgslAst (WgslStruct, WgslStructField, WgslType(..))
+import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslStruct, WgslStructField, WgslType(..))
 
 type FieldLayout =
   { psName :: String
@@ -165,6 +165,8 @@ typeAlignAndSize layouts = case _ of
   TTexture3D -> { align: 4, size: 4 }
   TStorageTexture2D -> { align: 4, size: 4 }
   TSampler -> { align: 4, size: 4 }
+  TAtomicU32 -> { align: 4, size: 4 }
+  TAtomicI32 -> { align: 4, size: 4 }
   TStruct name -> case Map.lookup name layouts of
     Just l -> { align: l.align, size: l.size }
     Nothing -> { align: 4, size: 4 }
@@ -250,8 +252,8 @@ toDecoratedWgslStruct sl =
 -- | Generate a zero-dependency ES module (`*.layout.js`) containing exact WGSL
 -- | byte layouts and PureScript-compatible `pack<Struct>` / `unpack<Struct>`
 -- | serializers for CPU <-> GPU WebGPU buffer transfers.
-emitLayoutJs :: String -> Maybe ShaderMeta -> LayoutBundle -> TypeRegistry -> String
-emitLayoutJs moduleName mbMeta bundle reg =
+emitLayoutJs :: String -> Maybe ShaderMeta -> Array WgslBinding -> LayoutBundle -> TypeRegistry -> String
+emitLayoutJs moduleName mbMeta bindings bundle reg =
   let
     allInfos = orderedStructs reg
     allLayouts = Array.mapMaybe (\i -> Map.lookup i.name bundle.layouts) allInfos
@@ -264,6 +266,27 @@ emitLayoutJs moduleName mbMeta bundle reg =
       [ "export const LAYOUT = {"
       , String.joinWith ",\n" (map emitLayoutMeta allLayouts)
       , "};"
+      , ""
+      ]
+    hostBindings = Array.filter (\b -> b.addrSpace /= Workgroup) bindings
+    emitBindingMeta b =
+      let
+        addrStr = case b.addrSpace of
+          Uniform -> "uniform"
+          StorageRead -> "storage, read"
+          StorageReadWrite -> "storage, read_write"
+          Handle -> "handle"
+          Workgroup -> "workgroup"
+      in
+        "  { group: " <> show b.group
+          <> ", binding: " <> show b.binding
+          <> ", name: \"" <> b.name <> "\""
+          <> ", addressSpace: \"" <> addrStr <> "\""
+          <> ", type: \"" <> showWgslTypeShort b.ty <> "\" }"
+    bindingsObj =
+      [ "export const BINDINGS = ["
+      , String.joinWith ",\n" (map emitBindingMeta hostBindings)
+      , "];"
       , ""
       ]
     metaLines = case mbMeta of
@@ -426,7 +449,7 @@ emitLayoutJs moduleName mbMeta bundle reg =
       ]
     codecs = Array.concatMap (emitStructCodec bundle.layouts) allLayouts
   in
-    String.joinWith "\n" (header <> layoutObj <> metaLines <> vecHelpers <> codecs) <> "\n"
+    String.joinWith "\n" (header <> layoutObj <> bindingsObj <> metaLines <> vecHelpers <> codecs) <> "\n"
 
 maybeJsonStr :: Maybe String -> String
 maybeJsonStr = case _ of
@@ -472,6 +495,8 @@ showWgslTypeShort = case _ of
   TTexture3D -> "texture_3d<f32>"
   TStorageTexture2D -> "texture_storage_2d<rgba8unorm, write>"
   TSampler -> "sampler"
+  TAtomicU32 -> "atomic<u32>"
+  TAtomicI32 -> "atomic<i32>"
   TStruct n -> n
   TArray t Nothing -> "array<" <> showWgslTypeShort t <> ">"
   TArray t (Just n) -> "array<" <> showWgslTypeShort t <> ", " <> show n <> ">"
@@ -602,6 +627,8 @@ emitWriteField _ expr f =
     TTexture3D -> []
     TStorageTexture2D -> []
     TSampler -> []
+    TAtomicU32 -> []
+    TAtomicI32 -> []
     TStruct childName ->
       [ "  pack" <> childName <> "(" <> expr <> ", view, " <> off <> ");" ]
     TArray _ _ -> []
@@ -630,5 +657,7 @@ emitReadField f =
     TTexture3D -> "null"
     TStorageTexture2D -> "null"
     TSampler -> "null"
+    TAtomicU32 -> "0"
+    TAtomicI32 -> "0"
     TStruct childName -> "unpack" <> childName <> "(view, " <> off <> ")"
     TArray _ _ -> "[]"

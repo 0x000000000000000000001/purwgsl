@@ -127,6 +127,14 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "WorldParams" },
+  { group: 0, binding: 1, name: "buf_instances", addressSpace: "storage, read", type: "array<Actor>" },
+  { group: 0, binding: 2, name: "tex_0", addressSpace: "handle", type: "texture_2d<f32>" },
+  { group: 0, binding: 3, name: "tex_1", addressSpace: "handle", type: "texture_2d<f32>" },
+  { group: 0, binding: 4, name: "smp_0", addressSpace: "handle", type: "sampler" }
+];
+
 export const SHADER = {
   stage: "graphics",
   vertexEntryPoint: "vs_main",

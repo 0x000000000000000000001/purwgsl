@@ -27,7 +27,7 @@
 
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
-It compiles records, zero-cost erased `newtype`s, tagged & polymorphic ADTs (e.g. `Maybe`, lowered to native WGSL `switch`), monomorphized typeclasses, read-only storage buffers ([`Purwgsl.Buffer`](lib/src/Purwgsl/Buffer.purs)), cooperative shared workgroup memory & barriers ([`Purwgsl.Workgroup`](lib/src/Purwgsl/Workgroup.purs)), compile-time fixed-size arrays ([`Purwgsl.FixedArray`](lib/src/Purwgsl/FixedArray.purs)), 2D/3D textures, storage textures & samplers ([`Purwgsl.Texture`](lib/src/Purwgsl/Texture.purs)), deterministic bitwise PRNG ([`Purwgsl.Random`](lib/src/Purwgsl/Random.purs)), vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), matrices ([`Purwgsl.Mat`](lib/src/Purwgsl/Mat.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL 1D/2D/3D compute or instanced dual-stage graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer & `VERTEX_LAYOUT` bridge.
+It compiles records, zero-cost erased `newtype`s, tagged & polymorphic ADTs (e.g. `Maybe`, lowered to native WGSL `switch`), monomorphized typeclasses, read-only & multiple heterogeneous storage buffers ([`Purwgsl.Buffer`](lib/src/Purwgsl/Buffer.purs)), WGSL atomic storage buffers & operations ([`Purwgsl.Atomic`](lib/src/Purwgsl/Atomic.purs)), cooperative shared workgroup memory & barriers ([`Purwgsl.Workgroup`](lib/src/Purwgsl/Workgroup.purs)), compile-time fixed-size arrays ([`Purwgsl.FixedArray`](lib/src/Purwgsl/FixedArray.purs)), 2D/3D textures, storage textures & samplers ([`Purwgsl.Texture`](lib/src/Purwgsl/Texture.purs)), deterministic bitwise PRNG ([`Purwgsl.Random`](lib/src/Purwgsl/Random.purs)), vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), matrices ([`Purwgsl.Mat`](lib/src/Purwgsl/Mat.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL 1D/2D/3D compute or instanced dual-stage graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer, `BINDINGS` & `VERTEX_LAYOUT` bridge.
 
 ## Live Demos
 
@@ -46,6 +46,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **09** | [**Super PureScript Kingdom**](https://0x000000000000000000001.github.io/purwgsl/super-world/) | Playable Nintendo Switch-style 2.5D platformer: multi-`Texture2D` bindings (`tex_0` CC0 PBR atlas + `tex_1` real-time 16-bit shadow map + `smp_0`) in static & instanced dual-stage `--vertex` + `--fragment` shaders, 2-pass 5-tap PCF soft shadows, 7 shaders from 1 PureScript module, GPU-articulated character limbs, `@compute` PCG32 coin/brick/firework bursts + Web Audio music & SFX | [SuperWorld.purs](demo/super-world/src/SuperWorld.purs) → [sw-actor.wgsl](demo/super-world/dist/sw-actor.wgsl) |
 | **10** | [**Live Image / Webcam Filter Lab**](https://0x000000000000000000001.github.io/purwgsl/filter-lab/) | 2D `@compute` storage-texture pipelines (`StorageTexture2D` -> `texture_storage_2d<rgba8unorm, write>`, `load2D` -> `textureLoad`, `textureStore`), compile-time fixed-size arrays (`Purwgsl.FixedArray`: `FixedArray "9"/"16"/"25"/"8"` -> `array<T, N>` with WGSL-safe `var` indexing), multi-`Texture2D` fullscreen split comparator, 7 `FilterMode` ADTs (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT | Emboss | OilPaint`), live webcam & drag-and-drop image support | [FilterLab.purs](demo/filter-lab/src/FilterLab.purs) → [filter-compute.wgsl](demo/filter-lab/dist/filter-compute.wgsl) |
 | **11** | [**GPU Bitonic Sort & Parallel Prefix Scan**](https://0x000000000000000000001.github.io/purwgsl/bitonic-scan/) | Cooperative shared workgroup memory (`var<workgroup> wg_shared: array<T, W>`), uniform-control-flow `workgroupBarrier()` synchronization (`--workgroup-kernel load,step,store`), all 5 WGSL topology builtins (`local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`, `global_invocation_id`), exact CPU JS workgroup interpreter (`Purwgsl.Workgroup.runWorkgroup`), hybrid local+global Bitonic Sort (`Ascending | Descending | WaveSplit`) & 3-level hierarchical Parallel Prefix Scan (`InclusiveSum | ExclusiveSum | PrefixMax`) up to 1,048,576 elements with zero-copy instanced GPU visualization | [BitonicScan.purs](demo/bitonic-scan/src/BitonicScan.purs) → [bitonic-local.wgsl](demo/bitonic-scan/dist/bitonic-local.wgsl) |
+| **12** | [**Strange Attractors Density Heatmap**](https://0x000000000000000000001.github.io/purwgsl/attractors/) | WGSL atomics (`Purwgsl.Atomic`: `AtomicU32Buffer` / `AtomicI32Buffer` -> `array<atomic<u32/i32>>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicStore`, `atomicLoad`, `atomicExchange`, `atomicCompareExchangeWeak`, tail-loop-preserving `doAtomic`), automatic multi-binding derivation (`@binding(0..k)` + `BINDINGS` metadata in `*.layout.js`) for arbitrary heterogeneous storage/atomic buffers in both `@compute` and `@fragment`, 3-pass pipeline (`clear` -> 4.2M pts/frame atomic `splat` -> 4-buffer logarithmic HDR `tonemap`) with 4 `AttractorKind` ADTs (`Clifford | PeterDeJong | Ikeda | Svensson`) | [Attractors.purs](demo/attractors/src/Attractors.purs) → [attractor-splat.wgsl](demo/attractors/dist/attractor-splat.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -86,6 +87,10 @@ purwgsl --main CloudFlight --fragment shadeClouds --params-name CloudParams --ou
 # Cooperative var<workgroup> + workgroupBarrier() kernel (Bitonic Sort & Parallel Prefix Scan)
 purwgsl --main BitonicScan --workgroup-kernel loadBitonic,stepBitonic,storeBitonic --workgroup-size 256 --params-name SortParams --item-name SortItem --out-dir dist
 purwgsl --main BitonicScan --workgroup-kernel loadScan,stepScan,storeScan --workgroup-size 256 --workgroup-rounds 8 --params-name ScanParams --out-dir dist
+
+# Multi-storage atomic scatter @compute + multi-storage @fragment (Strange Attractors)
+purwgsl --main Attractors --kernel splatAttractor --workgroup-size 256 --params-name SplatParams --item-name Seed --out-dir dist
+purwgsl --main Attractors --fragment tonemapAttractor --params-name TonemapParams --out-dir dist
 ```
 
 Or run the live showcase mosaic locally:
@@ -168,25 +173,25 @@ npm ci && npm run build && PURWGSL_JS=1 ./bin/purwgsl --help
 
 ## Performance
 
-Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8, 100k particles × 10 steps in `npm test`).
+Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`, Node 24 / V8).
 
 ### Runtime
 
-**~107× faster than `purs` JS** on the particles kernel (~2.7 ms GPU WGSL vs ~288 ms CPU JS, max CPU/GPU delta `1.2e-7` across all 4 `Force` ADT constructors).
+**~107× faster than `purs` JS on the GPU particles kernel.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-runtime-light.svg">
-  <img alt="Particles runtime (100k particles x 10 steps): purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)" src="docs/assets/bench-runtime-light.svg">
+  <img alt="Runtime comparison: purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)" src="docs/assets/bench-runtime-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-runtime-ratio-js-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-runtime-ratio-js-light.svg">
-  <img alt="Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
+  <img alt="Runtime comparison ratio vs purs JS: purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Live demos: [Showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs) · [3D Formula 1](demo/formula1/src/Formula1.purs) · [3D Cloud Flight](demo/cloud-flight/src/CloudFlight.purs) · [Sky Sanctuary](demo/sky-sanctuary/src/SkySanctuary.purs)</sub>
+<sub>Source benchmark: [Particles](demo/particles/src/Particles.purs) (100k particles × 10 steps, max CPU/GPU delta `1.2e-7`)<br>Related demos: [Live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/)</sub>
 
 ## Guides
 
@@ -219,6 +224,8 @@ bash tools/build-native.sh        # Rebuild the native binary (mu + PBO + purwgs
 npm ci && npm run build           # Or build the JS host (bin/purwgsl.js)
 npm run verify:build && npm test  # Optional wgpu/naga GPU verifier + test suite
 ```
+
+Contributions are very welcome (**AI-assisted contributions accepted**).
 
 ## Credits and license
 

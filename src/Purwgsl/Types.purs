@@ -152,6 +152,8 @@ wgslTypeKey = case _ of
   TTexture3D -> "tex3d"
   TStorageTexture2D -> "stex2d"
   TSampler -> "smp"
+  TAtomicU32 -> "au32"
+  TAtomicI32 -> "ai32"
   TStruct name -> "S_" <> name
   TArray elem Nothing -> "Arr_" <> wgslTypeKey elem
   TArray elem (Just n) -> "Arr" <> show n <> "_" <> wgslTypeKey elem
@@ -217,6 +219,8 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Texture.Texture3D" _ _ -> Right (Tuple TTexture3D reg)
   ADT "Purwgsl.Texture.StorageTexture2D" _ _ -> Right (Tuple TStorageTexture2D reg)
   ADT "Purwgsl.Texture.Sampler" _ _ -> Right (Tuple TSampler reg)
+  ADT "Purwgsl.Atomic.AtomicU32Buffer" _ _ -> Right (Tuple (TArray TAtomicU32 Nothing) reg)
+  ADT "Purwgsl.Atomic.AtomicI32Buffer" _ _ -> Right (Tuple (TArray TAtomicI32 Nothing) reg)
   ADT "Purwgsl.FixedArray.FixedArray" _ [ nTy, elemTy ] ->
     case stripTypeWrappers nTy of
       TypeLevelString nStr -> case Int.fromString nStr of

@@ -44,6 +44,11 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "SpiritParams" },
+  { group: 0, binding: 1, name: "buf_items", addressSpace: "storage, read_write", type: "array<Spirit>" }
+];
+
 export const KERNEL = {
   paramsStruct: "SpiritParams",
   inItemStruct: null,

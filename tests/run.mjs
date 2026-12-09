@@ -39,7 +39,7 @@ if (!hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 1. Validate Particles demo WGSL (compute + render shaders) with naga + MSL
 // ---------------------------------------------------------------------------
-console.log('=== [1/14] Validating Particles demo WGSL (compute + render) ===');
+console.log('=== [1/15] Validating Particles demo WGSL (compute + render) ===');
 const particlesWgsl = path.join(repoRoot, 'demo/particles/dist/particles.wgsl');
 assert.ok(fs.existsSync(particlesWgsl), 'demo/particles/dist/particles.wgsl missing (run npm run demo:build)');
 
@@ -58,7 +58,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 2. Compile & validate Smoke fixture (ADT + Product + Uniform 12B->16B + LetRec loop + Polymorphism + Bool)
 // ---------------------------------------------------------------------------
-console.log('=== [2/14] Compiling & validating Smoke fixture ===');
+console.log('=== [2/15] Compiling & validating Smoke fixture ===');
 const tastPurs = resolveTastPurs();
 runChecked('spago', ['build'], {
   cwd: fixturesDir,
@@ -163,7 +163,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 3. Hardware GPU Parity for Particles across ALL 4 Force ADT constructors
 // ---------------------------------------------------------------------------
-console.log('=== [3/14] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
+console.log('=== [3/15] Particles CPU (JS) ≡ GPU (Metal/WGSL) Parity across all 4 Force ADTs ===');
 const ParticlesPS = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.cpu.js')).href);
 const ParticlesLayout = await import(pathToFileURL(path.join(repoRoot, 'demo/particles/dist/particles.layout.js')).href);
 
@@ -263,7 +263,7 @@ if (hasWgpuVerify) {
   // ---------------------------------------------------------------------------
   // 4. Real 100,000-particle Benchmark (10 steps): Node PureScript JS vs Apple Silicon Metal GPU
   // ---------------------------------------------------------------------------
-  console.log('=== [4/14] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
+  console.log('=== [4/15] Benchmark: 100,000 particles × 10 steps (CPU JS vs GPU WGSL) ===');
   const benchCount = 100000;
   const benchSteps = 10;
   const benchParams = {
@@ -329,7 +329,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 5. Raymarching 3D Fragment Shader (@vertex + @fragment): Naga/MSL + Metal GPU Parity
 // ---------------------------------------------------------------------------
-console.log('=== [5/14] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [5/15] Raymarching 3D @fragment Shader (Naga/MSL + CPU JS ≡ GPU Metal Parity) ===');
 const rayWgsl = path.join(repoRoot, 'demo/raymarching/dist/raymarching.wgsl');
 assert.ok(fs.existsSync(rayWgsl), 'demo/raymarching/dist/raymarching.wgsl missing (run npm run demo:build)');
 const rayWgslText = fs.readFileSync(rayWgsl, 'utf8');
@@ -445,7 +445,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 6. Boids Flocking Ping-Pong Compute (storage, read + buf_in/buf_out): Parity & O(N^2) Benchmark
 // ---------------------------------------------------------------------------
-console.log('=== [6/14] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [6/15] Boids Flocking Ping-Pong Compute (storage, read + CPU JS ≡ GPU Metal Parity) ===');
 const boidsWgsl = path.join(repoRoot, 'demo/boids/dist/boids.wgsl');
 assert.ok(fs.existsSync(boidsWgsl), 'demo/boids/dist/boids.wgsl missing (run npm run demo:build)');
 const boidsWgslText = fs.readFileSync(boidsWgsl, 'utf8');
@@ -625,7 +625,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 7. Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + Vec2i + 9-pt Stencil)
 // ---------------------------------------------------------------------------
-console.log('=== [7/14] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [7/15] Reaction-Diffusion 2D Compute (@workgroup_size(8, 8) + CPU JS ≡ GPU Metal Parity) ===');
 const rdWgsl = path.join(repoRoot, 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl');
 assert.ok(fs.existsSync(rdWgsl), 'demo/reaction-diffusion/dist/reactiondiffusion.wgsl missing (run npm run demo:build)');
 const rdWgslText = fs.readFileSync(rdWgsl, 'utf8');
@@ -824,7 +824,7 @@ function mat4Invert(m) {
 // ---------------------------------------------------------------------------
 // 8. 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + Depth Buffer)
 // ---------------------------------------------------------------------------
-console.log('=== [8/14] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
+console.log('=== [8/15] 3D Ocean Dual-Stage Graphics (@vertex + @fragment + Mat4 + CPU JS ≡ GPU Metal Parity) ===');
 const oceanWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean.wgsl');
 const oceanSkyWgsl = path.join(repoRoot, 'demo/ocean/dist/ocean-sky.wgsl');
 assert.ok(fs.existsSync(oceanWgsl), 'demo/ocean/dist/ocean.wgsl missing (run npm run demo:build)');
@@ -1082,7 +1082,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 9. Formula 1 3D Game (Zero-Copy @compute -> Instanced @vertex + Erased Newtypes)
 // ---------------------------------------------------------------------------
-console.log('=== [9/14] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
+console.log('=== [9/15] 3D Formula 1 Grand Prix (Instanced @compute -> @vertex + Erased Newtypes + Metal Parity) ===');
 const f1Dist = path.join(repoRoot, 'demo/formula1/dist');
 const f1SimWgsl = path.join(f1Dist, 'f1-sim.wgsl');
 const f1CarsWgsl = path.join(f1Dist, 'f1-cars.wgsl');
@@ -1317,7 +1317,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 10. 3D Cloud Flight Simulator (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets)
 // ---------------------------------------------------------------------------
-console.log('=== [10/14] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
+console.log('=== [10/15] 3D Cloud Flight (3D @compute 4x4x4 + Texture3D + Volumetric Clouds + Instanced Jets) ===');
 const cfDist = path.join(repoRoot, 'demo/cloud-flight/dist');
 const cfVolWgsl = path.join(cfDist, 'cloud-vol.wgsl');
 const cfSkyWgsl = path.join(cfDist, 'cloud-sky.wgsl');
@@ -1530,7 +1530,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 11. Sky Sanctuary (WGSL switch ADT lowering + Bitwise Purwgsl.Random PCG32 + 5-Shader Floating Garden)
 // ---------------------------------------------------------------------------
-console.log('=== [11/14] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
+console.log('=== [11/15] Sky Sanctuary (WGSL switch ADTs + Bitwise Purwgsl.Random PCG32 + 5-Shader Metal Parity) ===');
 const ssDist = path.join(repoRoot, 'demo/sky-sanctuary/dist');
 const ssVolWgsl = path.join(ssDist, 'sanctuary-vol.wgsl');
 const ssSkyWgsl = path.join(ssDist, 'sanctuary-sky.wgsl');
@@ -1700,7 +1700,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 12. Super PureScript Kingdom (Multi-Texture2D 2-Pass PCF Soft Shadows + 7-Shader Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [12/14] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
+console.log('=== [12/15] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
 const swDist = path.join(repoRoot, 'demo/super-world/dist');
 const swSkyWgsl = path.join(swDist, 'sw-sky.wgsl');
 const swShWorldWgsl = path.join(swDist, 'sw-shadow-world.wgsl');
@@ -1872,7 +1872,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 13. Live Image / Webcam Filter Lab (StorageTexture2D + FixedArray<T, N> + 7-Mode Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [13/14] Live Image Filter Lab (StorageTexture2D + FixedArray + 7-Mode Metal Parity) ===');
+console.log('=== [13/15] Live Image Filter Lab (StorageTexture2D + FixedArray + 7-Mode Metal Parity) ===');
 const flDist = path.join(repoRoot, 'demo/filter-lab/dist');
 const flCompWgsl = path.join(flDist, 'filter-compute.wgsl');
 const flPresWgsl = path.join(flDist, 'filter-present.wgsl');
@@ -1962,7 +1962,7 @@ if (hasWgpuVerify) {
 // ---------------------------------------------------------------------------
 // 14. GPU Bitonic Sort & Parallel Prefix Scan (var<workgroup> + workgroupBarrier() + Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [14/14] GPU Bitonic Sort & Prefix Scan (var<workgroup> + workgroupBarrier() + Metal Parity) ===');
+console.log('=== [14/15] GPU Bitonic Sort & Prefix Scan (var<workgroup> + workgroupBarrier() + Metal Parity) ===');
 const bsDist = path.join(repoRoot, 'demo/bitonic-scan/dist');
 const bsLocalWgsl = path.join(bsDist, 'bitonic-local.wgsl');
 const bsGlobalWgsl = path.join(bsDist, 'bitonic-global.wgsl');
@@ -2125,6 +2125,168 @@ if (hasWgpuVerify) {
     }
     assert.ok(maxD2 < 1e-2, `Multi-Block PrefixScan N=4096 [${opName}] mismatch: ${maxD2}`);
     console.log(`  PASS PrefixScan [${opName}] (N=256 CPU ≡ GPU Δ=${maxD1.toExponential(1)}, N=4096 16-wg Δ=${maxD2.toExponential(1)}) on ${r4.adapter}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 15. Strange Attractors Density Heatmap (WGSL Atomics + Multiple Heterogeneous Storage Bindings + 3-Pass Metal Parity)
+// ---------------------------------------------------------------------------
+console.log('=== [15/15] Strange Attractors Heatmap (WGSL Atomics + 5 Heterogeneous Bindings + 3-Pass Metal Parity) ===');
+const atDist = path.join(repoRoot, 'demo/attractors/dist');
+const atClearWgsl = path.join(atDist, 'attractor-clear.wgsl');
+const atSplatWgsl = path.join(atDist, 'attractor-splat.wgsl');
+const atToneWgsl = path.join(atDist, 'attractor-tonemap.wgsl');
+for (const p of [atClearWgsl, atSplatWgsl, atToneWgsl]) {
+  assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
+}
+const atClearText = fs.readFileSync(atClearWgsl, 'utf8');
+const atSplatText = fs.readFileSync(atSplatWgsl, 'utf8');
+const atToneText = fs.readFileSync(atToneWgsl, 'utf8');
+assert.ok(atClearText.includes('array<atomic<u32>>') && atClearText.includes('atomicStore(') && atClearText.includes('atomicExchange('), 'Expected atomic<u32> + atomicStore + atomicExchange in attractor-clear.wgsl');
+assert.ok(
+  atSplatText.includes('atomicAdd(') &&
+  atSplatText.includes('atomicMax(') &&
+  atSplatText.includes('atomicMin(') &&
+  atSplatText.includes('atomicCompareExchangeWeak('),
+  'Expected atomicAdd, atomicMax, atomicMin, atomicCompareExchangeWeak in attractor-splat.wgsl',
+);
+assert.ok(atSplatText.includes('@binding(4) var<storage, read> buf_in_0: array<Seed>;'), 'Expected 5 heterogeneous bindings in attractor-splat.wgsl');
+assert.ok(atSplatText.includes('switch (kind.tag)'), 'Expected native WGSL switch on 4-arm AttractorKind ADT');
+assert.ok(
+  atToneText.includes('@binding(1) var<storage, read> buf_in_0: array<i32>;') &&
+  atToneText.includes('@binding(4) var<storage, read> buf_in_3: array<vec4<f32>>;'),
+  'Expected 4 heterogeneous storage buffers in fragment shader attractor-tonemap.wgsl',
+);
+
+const AtPS = await import(pathToFileURL(path.join(atDist, 'attractors.cpu.js')).href);
+const AtClearLayout = await import(pathToFileURL(path.join(atDist, 'attractor-clear.layout.js')).href);
+const AtSplatLayout = await import(pathToFileURL(path.join(atDist, 'attractor-splat.layout.js')).href);
+const AtToneLayout = await import(pathToFileURL(path.join(atDist, 'attractor-tonemap.layout.js')).href);
+assert.equal(AtSplatLayout.SHADER.mode, 'atomic-scatter');
+assert.equal(AtSplatLayout.BINDINGS.length, 5);
+assert.equal(AtToneLayout.BINDINGS.length, 5);
+
+if (hasWgpuVerify) {
+  for (const p of [atClearWgsl, atSplatWgsl, atToneWgsl]) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  const readU32File = (file) => {
+    const raw = fs.readFileSync(file);
+    return new Uint32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+  };
+
+  // Build 256-entry palette & 512 heterogeneous Seed structs
+  const atPal = [];
+  const atPalF32 = new Float32Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    const r = Math.fround(Math.min(1, 0.12 + 0.88 * Math.pow(t, 0.72)));
+    const g = Math.fround(Math.min(1, 0.08 + 0.78 * Math.pow(t, 1.15)));
+    const b = Math.fround(Math.min(1, 0.35 + 0.65 * Math.sin(t * 2.8 + 0.3)));
+    atPal.push(new AtPS.Vec4(r, g, b, 1.0));
+    atPalF32[i * 4] = r; atPalF32[i * 4 + 1] = g; atPalF32[i * 4 + 2] = b; atPalF32[i * 4 + 3] = 1.0;
+  }
+  const fAtPal = path.join(tmpDir, 'at_pal.bin');
+  fs.writeFileSync(fAtPal, Buffer.from(atPalF32.buffer));
+
+  const atSeedN = 512;
+  const atSeeds = [];
+  const atSeedBuf = new ArrayBuffer(atSeedN * AtSplatLayout.LAYOUT.Seed.stride);
+  const atSeedDv = new DataView(atSeedBuf);
+  for (let i = 0; i < atSeedN; i++) {
+    const h1 = AtPS.pcgHash((i * 19937 + 17) | 0);
+    const h2 = AtPS.pcgHash((h1 + 31337) | 0);
+    const s = {
+      start: new AtPS.Vec2(Math.fround(AtPS.randRange(h1)(-1.5)(1.5)), Math.fround(AtPS.randRange(h2)(-1.5)(1.5))),
+      salt: (i * 2654435761) | 0,
+      weight: Math.fround(0.5 + 0.5 * AtPS.rand01(h1)),
+    };
+    atSeeds.push(s);
+    AtSplatLayout.packSeed(s, atSeedDv, i * AtSplatLayout.LAYOUT.Seed.stride);
+  }
+  const fAtSeeds = path.join(tmpDir, 'at_seeds.bin');
+  fs.writeFileSync(fAtSeeds, Buffer.from(atSeedBuf));
+
+  const atW = 128, atH = 96, atPix = atW * atH;
+  const atThreads = 2048, atIters = 32;
+  const atCases = [
+    ['Clifford', AtPS.Clifford.create(0.0), -1.4, 1.6, 1.0, 0.7, 0.42, 0.0, 0.0],
+    ['PeterDeJong', AtPS.PeterDeJong.create(0.0), 1.4, -2.3, 2.4, -2.1, 0.42, 0.0, 0.0],
+    ['Ikeda', AtPS.Ikeda.create(0.0), 0.918, 0.918, 0.4, 6.0, 0.24, 0.5, -0.35],
+    ['Svensson', AtPS.Svensson.create(0.0), 1.4, 1.56, 1.4, -6.56, 0.14, 0.0, 0.0],
+  ];
+
+  for (const [aName, aKind, aa, ab, ac, ad, azoom, apx, apy] of atCases) {
+    const fD0 = path.join(tmpDir, 'at_d0.bin'), fV0 = path.join(tmpDir, 'at_v0.bin'), fS0 = path.join(tmpDir, 'at_s0.bin');
+    const fD1 = path.join(tmpDir, 'at_d1.bin'), fV1 = path.join(tmpDir, 'at_v1.bin'), fS1 = path.join(tmpDir, 'at_s1.bin');
+    const fD2 = path.join(tmpDir, 'at_d2.bin'), fV2 = path.join(tmpDir, 'at_v2.bin'), fS2 = path.join(tmpDir, 'at_s2.bin');
+    fs.writeFileSync(fD0, Buffer.from(new Uint32Array(atPix).fill(77).buffer));
+    fs.writeFileSync(fV0, Buffer.from(new Uint32Array(atPix).fill(55).buffer));
+    fs.writeFileSync(fS0, Buffer.from(new Uint32Array(4).fill(99).buffer));
+
+    const clearP = { pixelCount: atPix, decayNum: 0 };
+    const clearPB = new ArrayBuffer(AtClearLayout.LAYOUT.ClearParams.stride);
+    AtClearLayout.packClearParams(clearP, new DataView(clearPB), 0);
+    const fCP = path.join(tmpDir, 'at_c.params');
+    fs.writeFileSync(fCP, Buffer.from(clearPB));
+    runChecked(wgpuVerifyBin, [
+      'run-multi', atClearWgsl, String(Math.ceil(atPix / 256)), fCP,
+      `rw:${fD0}:${fD1}`, `rw:${fV0}:${fV1}`, `rw:${fS0}:${fS1}`,
+    ]);
+
+    const splatP = { kind: aKind, a: aa, b: ab, c: ac, d: ad, zoom: azoom, panX: apx, panY: apy, width: atW, height: atH, numThreads: atThreads, itersPerThread: atIters, frameSeed: 42 };
+    const splatPB = new ArrayBuffer(AtSplatLayout.LAYOUT.SplatParams.stride);
+    AtSplatLayout.packSplatParams(splatP, new DataView(splatPB), 0);
+    const fSP = path.join(tmpDir, 'at_s.params');
+    fs.writeFileSync(fSP, Buffer.from(splatPB));
+    const spJson = JSON.parse(runChecked(wgpuVerifyBin, [
+      'run-multi', atSplatWgsl, String(Math.ceil(atThreads / 256)), fSP,
+      `rw:${fD1}:${fD2}`, `rw:${fV1}:${fV2}`, `rw:${fS1}:${fS2}`, `ro:${fAtSeeds}`,
+    ]).trim());
+
+    const toneP = { width: atW, height: atH, exposure: 1.5, gamma: 2.2, colorMix: 0.65, glow: 0.85 };
+    const tonePB = new ArrayBuffer(AtToneLayout.LAYOUT.TonemapParams.stride);
+    AtToneLayout.packTonemapParams(toneP, new DataView(tonePB), 0);
+    const fTP = path.join(tmpDir, 'at_t.params'), fRgba = path.join(tmpDir, 'at_out.rgba');
+    fs.writeFileSync(fTP, Buffer.from(tonePB));
+    const tnJson = JSON.parse(runChecked(wgpuVerifyBin, [
+      'render-storage', atToneWgsl, String(atW), String(atH), fTP, fRgba, fD2, fV2, fS2, fAtPal,
+    ]).trim());
+
+    const gpuD = readU32File(fD2), gpuV = readU32File(fV2), gpuS = readU32File(fS2);
+    const gpuRgba = fs.readFileSync(fRgba);
+    let sumD = 0, peakD = 0;
+    for (let i = 0; i < atPix; i++) {
+      sumD += gpuD[i];
+      if (gpuD[i] > peakD) peakD = gpuD[i];
+    }
+    // Exact internal consistency of atomicAdd (sum) == stats[1], atomicMax (peak) == stats[0], atomicMin == 1, CAS > 0
+    assert.equal(sumD, gpuS[1], `Attractors [${aName}] atomicAdd histogram sum !== stats[1]`);
+    assert.equal(peakD, gpuS[0], `Attractors [${aName}] atomicMax peak !== stats[0]`);
+    assert.equal(gpuS[2], 1, `Attractors [${aName}] atomicMin !== 1`);
+    assert.ok(gpuS[3] > 0 && gpuS[3] <= atThreads, `Attractors [${aName}] atomicCompareExchangeWeak claim out of range`);
+
+    // Verify 0/255 tonemap CPU === GPU parity over the 4-buffer fragment shader!
+    const dArr = Array.from(gpuD, (x) => x | 0);
+    const vArr = Array.from(gpuV, (x) => x | 0);
+    const sArr = Array.from(gpuS, (x) => x | 0);
+    let maxToneDiff = 0;
+    const toneCpuFn = AtPS.tonemapAttractor(toneP)(dArr)(vArr)(sArr)(atPal);
+    for (let y = 0; y < atH; y += 2) {
+      for (let x = 0; x < atW; x += 2) {
+        const col = toneCpuFn(new AtPS.Vec2((x + 0.5) / atW, (y + 0.5) / atH));
+        const off = (y * atW + x) * 4;
+        maxToneDiff = Math.max(
+          maxToneDiff,
+          Math.abs(gpuRgba[off] - Math.round(col.value0 * 255)),
+          Math.abs(gpuRgba[off + 1] - Math.round(col.value1 * 255)),
+          Math.abs(gpuRgba[off + 2] - Math.round(col.value2 * 255)),
+        );
+      }
+    }
+    assert.ok(maxToneDiff <= 1, `Attractors [${aName}] tonemap CPU === GPU mismatch: ${maxToneDiff}/255`);
+    console.log(`  PASS Attractors [${aName}] (3-pass atomic, hits=${gpuS[1]}, peak=${gpuS[0]}, CAS=#${gpuS[3]}, tonemap Δ=${maxToneDiff}/255) on ${spJson.adapter} (${spJson.gpuMs.toFixed(2)}+${tnJson.gpuMs.toFixed(2)} ms)`);
   }
 }
 

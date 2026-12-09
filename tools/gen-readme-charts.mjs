@@ -53,8 +53,7 @@ const THEMES = {
 const CHARTS = [
   {
     id: "bench-runtime",
-    caption: "100k particles (WIP)",
-    ariaLabel: "Particles runtime (100k particles x 10 steps): purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)",
+    ariaLabel: "Runtime comparison: purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)",
     unit: "ms",
     maxVal: 350,
     ticks: [0, 50, 100, 150, 200, 250, 300, 350],
@@ -65,8 +64,7 @@ const CHARTS = [
   },
   {
     id: "bench-runtime-ratio-js",
-    caption: "100k particles (WIP)",
-    ariaLabel: "Particles runtime ratio vs purs JS (100k particles x 10 steps) (lower is better)",
+    ariaLabel: "Runtime comparison ratio vs purs JS: purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)",
     unit: "x",
     title: "Ratio /JS",
     refValue: 1,

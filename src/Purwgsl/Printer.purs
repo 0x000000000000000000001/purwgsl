@@ -117,6 +117,8 @@ printType = case _ of
   TTexture3D -> "texture_3d<f32>"
   TStorageTexture2D -> "texture_storage_2d<rgba8unorm, write>"
   TSampler -> "sampler"
+  TAtomicU32 -> "atomic<u32>"
+  TAtomicI32 -> "atomic<i32>"
   TStruct name -> name
   TArray elem Nothing -> "array<" <> printType elem <> ">"
   TArray elem (Just n) -> "array<" <> printType elem <> ", " <> show n <> ">"

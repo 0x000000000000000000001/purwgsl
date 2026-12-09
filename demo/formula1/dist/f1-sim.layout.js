@@ -98,6 +98,12 @@ export const LAYOUT = {
   }
 };
 
+export const BINDINGS = [
+  { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "SimParams" },
+  { group: 0, binding: 1, name: "buf_in", addressSpace: "storage, read", type: "array<Racer>" },
+  { group: 0, binding: 2, name: "buf_out", addressSpace: "storage, read_write", type: "array<Racer>" }
+];
+
 export const KERNEL = {
   paramsStruct: "SimParams",
   inItemStruct: "Racer",

@@ -43,6 +43,8 @@ data WgslType
   | TTexture3D
   | TStorageTexture2D
   | TSampler
+  | TAtomicU32
+  | TAtomicI32
   | TStruct String
   | TArray WgslType (Maybe Int)
 
@@ -158,6 +160,8 @@ zeroExprForType = case _ of
   TTexture3D -> EVar "tex_0"
   TStorageTexture2D -> EVar "tex_out"
   TSampler -> EVar "smp_0"
+  TAtomicU32 -> ELitU32 0
+  TAtomicI32 -> ELitI32 0
   TStruct name -> ECall name []
   TArray _ _ -> ECall "array" []
 

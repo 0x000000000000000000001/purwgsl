@@ -49,6 +49,9 @@ data BuiltinLowering
   | BuiltinAtomicOp String Boolean
   | BuiltinAtomicCas Boolean Boolean
   | BuiltinSeq
+  | BuiltinUIntOp String WgslType
+  | BuiltinUIntFn String Int WgslType
+  | BuiltinOverride WgslType
 
 lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
 lookupBuiltin q = Map.lookup q builtinMap
@@ -271,6 +274,41 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.Atomic" "casOldI32") (BuiltinAtomicCas false false)
   , Tuple (qIdent "Purwgsl.Atomic" "casExchangedI32") (BuiltinAtomicCas false true)
   , Tuple (qIdent "Purwgsl.Atomic" "doAtomic") BuiltinSeq
+
+  -- Purwgsl.UInt (first-class WGSL u32 + quantized 4x8-bit packing/unpacking intrinsics)
+  , Tuple (qIdent "Purwgsl.UInt" "fromInt") (BuiltinCast "u32")
+  , Tuple (qIdent "Purwgsl.UInt" "toInt") (BuiltinCast "i32")
+  , Tuple (qIdent "Purwgsl.UInt" "toNumber") (BuiltinCast "f32")
+  , Tuple (qIdent "Purwgsl.UInt" "fromNumber") (BuiltinCast "u32")
+  , Tuple (qIdent "Purwgsl.UInt" "addU") (BuiltinUIntOp "+" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "subU") (BuiltinUIntOp "-" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "mulU") (BuiltinUIntOp "*" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "divU") (BuiltinUIntOp "/" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "remU") (BuiltinUIntOp "%" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "andU") (BuiltinUIntOp "&" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "orU") (BuiltinUIntOp "|" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "xorU") (BuiltinUIntOp "^" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "shlU") (BuiltinUIntOp "<<" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "shrU") (BuiltinUIntOp ">>" TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "minU") (BuiltinUIntFn "min" 2 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "maxU") (BuiltinUIntFn "max" 2 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "clampU") (BuiltinUIntFn "clamp" 3 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "eqU") (BuiltinUIntOp "==" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "neqU") (BuiltinUIntOp "!=" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "ltU") (BuiltinUIntOp "<" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "lteU") (BuiltinUIntOp "<=" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "gtU") (BuiltinUIntOp ">" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "gteU") (BuiltinUIntOp ">=" TBool)
+  , Tuple (qIdent "Purwgsl.UInt" "pack4x8snorm") (BuiltinUIntFn "pack4x8snorm" 1 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "unpack4x8snorm") (BuiltinUIntFn "unpack4x8snorm" 1 TVec4)
+  , Tuple (qIdent "Purwgsl.UInt" "pack4x8unorm") (BuiltinUIntFn "pack4x8unorm" 1 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "unpack4x8unorm") (BuiltinUIntFn "unpack4x8unorm" 1 TVec4)
+
+  -- Purwgsl.Override (WGSL pipeline-overridable specialization constants `override`)
+  , Tuple (qIdent "Purwgsl.Override" "overrideInt") (BuiltinOverride TI32)
+  , Tuple (qIdent "Purwgsl.Override" "overrideUInt") (BuiltinOverride TU32)
+  , Tuple (qIdent "Purwgsl.Override" "overrideNumber") (BuiltinOverride TF32)
+  , Tuple (qIdent "Purwgsl.Override" "overrideBool") (BuiltinOverride TBool)
   ]
 
 -- | Prevent PBO from expanding Purwgsl vector/math wrappers so they map 1:1 to

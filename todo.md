@@ -33,7 +33,7 @@
 | **10** | **Live Image / Webcam Filter Lab** | Image Processing | `texture_storage_2d`, `textureLoad`/`textureStore`, `FixedArray n a` (`array<T, N>`), multi-`Texture2D` split comparator | ✅ Done |
 | **11** | **Bitonic Sort & Prefix Scan** | Parallel Algos | Shared `var<workgroup>` memory, `workgroupBarrier()`, topology builtins (`local_invocation_id`/`index`, `workgroup_id`, `num_workgroups`), `Purwgsl.Workgroup` CPU parity | ✅ Done |
 | **12** | **Strange Attractors Heatmap** | Fractals / Data | Atomics (`Purwgsl.Atomic`: `atomic<u32/i32>`, `atomicAdd`/`Max`/`Min`/`Exchange`/`CAS`), multiple heterogeneous storage bindings (`@binding(0..k)` + `BINDINGS`), 3-pass HDR veil | ✅ Done |
-| **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | Tiled MatMul, `override` specialization constants, `UInt` (`u32`), quantized packing intrinsics | ⬜ Planned |
+| **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | 2D `16x16` `var<workgroup>` Tiled MatMul, `override` specialization constants, `Purwgsl.UInt` (`u32`), `pack4x8snorm`/`unpack4x8unorm`, 98.0% MNIST 50 KB int8 MLP | ✅ Done |
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization, progressive multi-frame `vec4<f32>` accumulation | ⬜ Planned |
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | Payload-free enum compaction (`u32`), bit-packed cell states, Margolus neighborhoods | ⬜ Planned |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
@@ -150,12 +150,13 @@
   - **3-pass atomic density pipeline**: `clearBuffers` (clear or silky trail decay via `atomicStore`/`atomicExchange`) -> `splatAttractor` (5 bindings: `SplatParams`, density histogram, velocity histogram, stats `[max, hits, min, cas]`, heterogeneous `Array Seed`) -> `tonemapAttractor` (`--fragment` reading 4 zero-copy storage buffers including a 256-entry `Array Vec4` HDR palette LUT).
 - **Demo highlights:** 4.2M+ points/frame (798M pts/sec on Apple M4 Pro Metal) of Clifford, Peter de Jong, Ikeda, and Svensson strange attractors (Sum ADT `switch`) with infinite accumulation or live Auto Morph silk trails, pan/zoom, 5 instant HDR palettes, PureScript CPU fallback, and live `Verify CPU = GPU` parity check.
 
-#### [ ] #13 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
+#### [x] #13 · Interactive Digit Recognizer (Mini-MLP & Tiled MatMul)
+- **Live:** [`docs/digit-mlp/`](https://0x000000000000000000001.github.io/purwgsl/digit-mlp/) (`demo/digit-mlp/`).
 - **New `purwgsl` capabilities:**
-  - **Tiled matrix multiplication** combining `var<workgroup>` + multiple `storage, read` weight/bias buffers.
-  - **Specialization constants (`override`)** to configure tile sizes and layer dimensions at pipeline creation time.
-  - First-class **`UInt` (`u32`)** type + quantized packing intrinsics (`pack4x8snorm`, `unpack4x8unorm`) for quantized weights.
-- **Demo highlights:** interactive drawing pad for digit recognition (MNIST), live hidden-layer activation visualizer, and batch inference benchmark (10k inferences CPU vs GPU).
+  - **2D Tiled Matrix Multiplication (`workgroup-tiled-2d`)**: multi-storage `--workgroup-kernel load,accum,store` over `@workgroup_size(16, 16)` combining `var<workgroup> wg_shared` + multiple heterogeneous `storage, read` input/weight/bias buffers + thread-private accumulator + automatic `u_grid` bounds, with exact CPU JS simulator `Purwgsl.Workgroup.runWorkgroupTiled2D`.
+  - **Pipeline-overridable specialization constants (`Purwgsl.Override`)**: `overrideInt`, `overrideUInt`, `overrideNumber`, `overrideBool` emitting module-scope WGSL `override NAME: T = default;` declarations + `OVERRIDES` metadata in `*.layout.js`, configurable at WebGPU `createComputePipeline({ compute: { constants } })` time.
+  - **First-class `Purwgsl.UInt` (`u32`) + quantized 4x8-bit packing intrinsics**: `UInt` arithmetic/bitwise/comparison ops + W3C WGSL §17.8 `pack4x8snorm`, `unpack4x8snorm`, `pack4x8unorm`, `unpack4x8unorm` with exact CPU JS parity.
+- **Demo highlights:** real 98.00% MNIST test accuracy 784->64->10 int8 quantized MLP (50 KB weights), interactive drawing pad with LeCun center-of-mass preprocessing, live 64-neuron activation grid & unpacked int8 receptive field viewer, live `override TEMPERATURE` / `LEAKY_SLOPE` pipeline switching, 10,000-digit batch GPU vs CPU benchmark (745k+ digits/sec on Apple M4 Pro Metal), and live `Verify CPU = GPU` parity checker.
 
 #### [ ] #14 · 3D Monte Carlo Path Tracer
 - **New `purwgsl` capabilities:**

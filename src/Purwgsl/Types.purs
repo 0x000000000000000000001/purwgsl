@@ -221,6 +221,7 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Texture.Sampler" _ _ -> Right (Tuple TSampler reg)
   ADT "Purwgsl.Atomic.AtomicU32Buffer" _ _ -> Right (Tuple (TArray TAtomicU32 Nothing) reg)
   ADT "Purwgsl.Atomic.AtomicI32Buffer" _ _ -> Right (Tuple (TArray TAtomicI32 Nothing) reg)
+  ADT "Purwgsl.UInt.UInt" _ _ -> Right (Tuple TU32 reg)
   ADT "Purwgsl.FixedArray.FixedArray" _ [ nTy, elemTy ] ->
     case stripTypeWrappers nTy of
       TypeLevelString nStr -> case Int.fromString nStr of

@@ -4,6 +4,7 @@ module Purwgsl.WgslAst
   , WgslStruct
   , WgslAddrSpace(..)
   , WgslBinding
+  , WgslOverride
   , WgslExpr(..)
   , WgslStmt(..)
   , WgslParam
@@ -127,8 +128,15 @@ type WgslFn =
   , body :: Array WgslStmt
   }
 
+type WgslOverride =
+  { name :: String
+  , ty :: WgslType
+  , defaultExpr :: WgslExpr
+  }
+
 type WgslModule =
   { header :: Array String
+  , overrides :: Array WgslOverride
   , structs :: Array WgslStruct
   , bindings :: Array WgslBinding
   , functions :: Array WgslFn

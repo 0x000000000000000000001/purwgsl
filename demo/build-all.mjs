@@ -104,6 +104,16 @@ const demos = [
       'attractors.cpu.js', 'Attractors.purs',
     ],
   },
+  {
+    slug: 'digit-mlp',
+    files: [
+      'layer1-matmul.wgsl', 'layer1-matmul.layout.js',
+      'layer2-matmul.wgsl', 'layer2-matmul.layout.js',
+      'softmax-classify.wgsl', 'softmax-classify.layout.js',
+      'digitmlp.cpu.js', 'DigitMlp.purs',
+      'mnist-mlp-int8.bin', 'mnist-samples.bin',
+    ],
+  },
 ];
 
 for (const demo of demos) {

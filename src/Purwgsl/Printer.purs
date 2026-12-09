@@ -12,19 +12,24 @@ import Data.Number as Number
 import Data.String as String
 import Data.String.Pattern (Pattern(..))
 import Data.Tuple (Tuple(..))
-import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslParam, WgslStmt(..), WgslStruct, WgslStructField, WgslType(..))
+import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, WgslModule, WgslOverride, WgslParam, WgslStmt(..), WgslStruct, WgslStructField, WgslType(..))
 
 printModule :: WgslModule -> String
 printModule mod =
   let
     sections = Array.filter (\s -> s /= "")
       [ String.joinWith "\n" (map (\h -> "// " <> h) mod.header)
+      , String.joinWith "\n" (map printOverride mod.overrides)
       , String.joinWith "\n\n" (map printStruct mod.structs)
       , String.joinWith "\n" (map printBinding mod.bindings)
       , String.joinWith "\n\n" (map printFn mod.functions)
       ]
   in
     String.joinWith "\n\n" sections <> "\n"
+
+printOverride :: WgslOverride -> String
+printOverride o =
+  "override " <> o.name <> ": " <> printType o.ty <> " = " <> printTopExpr o.defaultExpr <> ";"
 
 printStruct :: WgslStruct -> String
 printStruct s =

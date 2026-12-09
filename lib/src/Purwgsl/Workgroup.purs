@@ -2,6 +2,7 @@ module Purwgsl.Workgroup
   ( WorkgroupInfo
   , runWorkgroup
   , runWorkgroupNoParams
+  , runWorkgroupTiled2D
   ) where
 
 import Prelude
@@ -62,3 +63,33 @@ runWorkgroupNoParams
   -> Array out
 runWorkgroupNoParams wgSize rounds loadFn stepFn storeFn input =
   runWorkgroup wgSize rounds (\_ arr info -> loadFn arr info) (\_ r sh info -> stepFn r sh info) (\_ sh info -> storeFn sh info) unit input
+
+foreign import runWorkgroupTiled2DImpl
+  :: forall sh acc out
+   . (Int -> Int -> Int -> Vec3i)
+  -> Int
+  -> Int
+  -> Int
+  -> Int
+  -> Int
+  -> acc
+  -> (Int -> WorkgroupInfo -> sh)
+  -> (Int -> Array sh -> acc -> WorkgroupInfo -> acc)
+  -> (acc -> WorkgroupInfo -> out)
+  -> Array out
+
+-- | Exact CPU (JS) reference interpreter for a 2D tiled `var<workgroup>` + `workgroupBarrier()`
+-- | accumulation kernel (e.g. tiled MatMul) matching WGSL `@workgroup_size(wgX, wgY)`.
+runWorkgroupTiled2D
+  :: forall sh acc out
+   . Int
+  -> Int
+  -> Int
+  -> Int
+  -> Int
+  -> acc
+  -> (Int -> WorkgroupInfo -> sh)
+  -> (Int -> Array sh -> acc -> WorkgroupInfo -> acc)
+  -> (acc -> WorkgroupInfo -> out)
+  -> Array out
+runWorkgroupTiled2D = runWorkgroupTiled2DImpl vec3i

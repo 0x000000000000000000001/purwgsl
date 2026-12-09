@@ -23,32 +23,11 @@
 ---
 
 > [!NOTE]
-> **Experimental.** Currently compiles pure, allocation-free PureScript (records, tagged & polymorphic ADTs, monomorphized typeclasses, vectors, math, tail-recursive loops) to WGSL `@compute` and `@vertex`/`@fragment` shaders. Host I/O (`Effect`) stays on the CPU; `String`, `Char`, `ST`, runtime closures, and recursive ADTs are not supported yet.
+> **Experimental.** Under active development. Compiles pure, allocation-free PureScript to WGSL `@compute` and `@vertex`/`@fragment` shaders; host I/O (`Effect`) stays on the CPU, and `String`, `Char`, `ST`, runtime closures, and recursive ADTs are not supported yet.
 
 `purwgsl` is an **autonomous native binary** embedding the [mu](https://github.com/0x000000000000000000001/mu) micro-compiler,
 [`purescript-backend-optimizer`](https://github.com/aristanetworks/purescript-backend-optimizer), and WGSL codegen.
-It compiles records, zero-cost erased `newtype`s, tagged & polymorphic ADTs (e.g. `Maybe`, lowered to native WGSL `switch`), monomorphized typeclasses, read-only & multiple heterogeneous storage buffers ([`Purwgsl.Buffer`](lib/src/Purwgsl/Buffer.purs)), WGSL atomic storage buffers & operations ([`Purwgsl.Atomic`](lib/src/Purwgsl/Atomic.purs)), cooperative shared workgroup memory & barriers ([`Purwgsl.Workgroup`](lib/src/Purwgsl/Workgroup.purs)), compile-time fixed-size arrays ([`Purwgsl.FixedArray`](lib/src/Purwgsl/FixedArray.purs)), 2D/3D textures, storage textures & samplers ([`Purwgsl.Texture`](lib/src/Purwgsl/Texture.purs)), deterministic bitwise PRNG ([`Purwgsl.Random`](lib/src/Purwgsl/Random.purs)), vectors ([`Purwgsl.Vec`](lib/src/Purwgsl/Vec.purs)), matrices ([`Purwgsl.Mat`](lib/src/Purwgsl/Mat.purs)), math builtins ([`Purwgsl.Math`](lib/src/Purwgsl/Math.purs)), and tail-recursive loops into flat WGSL 1D/2D/3D compute or instanced dual-stage graphics shaders plus a W3C WGSL §14.4 aligned `*.layout.js` host buffer, `BINDINGS` & `VERTEX_LAYOUT` bridge.
-
-## Live Demos
-
-The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) grows alongside the compiler: **each tile demonstrates and extends a distinct capability of `purwgsl`**, with a live CPU (JS) ↔ GPU (WGSL) toggle, numerical parity verification, and a side-by-side PureScript ↔ WGSL inspector.
-
-| # | Demo | Compiler capabilities unlocked | Source |
-| --- | --- | --- | --- |
-| **01** | [**250k Particles**](https://0x000000000000000000001.github.io/purwgsl/particles/) | 1D `@compute` (`Params -> Item -> Item`), Records, Sum ADTs (`Force`), `Vec2`, §14.4 host layout bridge | [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) |
-| **02** | [**3D Raymarching SDF**](https://0x000000000000000000001.github.io/purwgsl/raymarching/) | Graphics `@vertex` + `@fragment` (`--fragment`, zero hand-written WGSL), tail-recursive `loop`s, `Vec3`/`Vec4`, polymorphic `Maybe Hit`, monomorphized `class Sdf` | [Raymarching.purs](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) |
-| **03** | [**Boids Flocking (O(N²))**](https://0x000000000000000000001.github.io/purwgsl/boids/) | Inter-thread `var<storage, read>` (`Params -> Array Item -> Int -> Item`), zero-copy ping-pong (`buf_in` → `buf_out`), portable storage-buffer specialization across helpers, `Purwgsl.Buffer` | [Boids.purs](demo/boids/src/Boids.purs) → [boids.wgsl](demo/boids/dist/boids.wgsl) |
-| **04** | [**Reaction-Diffusion 2D**](https://0x000000000000000000001.github.io/purwgsl/reaction-diffusion/) | 2D compute `@workgroup_size(8, 8)` (`--workgroup-size 8,8`), `Vec2i`/`Vec2u` integer vectors, `u_grid` 2D bounds uniform, 9-point toroidal stencil, multi-substeps | [ReactionDiffusion.purs](demo/reaction-diffusion/src/ReactionDiffusion.purs) → [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) |
-| **05** | [**3D Ocean (Gerstner Waves)**](https://0x000000000000000000001.github.io/purwgsl/ocean/) | Dual-stage `@vertex` + `@fragment` (`--vertex` + `--fragment`), auto `@location`/`@builtin(position)` varyings, native `Mat3`/`Mat4`, auto `VERTEX_LAYOUT` & `packVertexInput`, depth buffer, `Weather` ADT | [Ocean.purs](demo/ocean/src/Ocean.purs) → [ocean.wgsl](demo/ocean/dist/ocean.wgsl) |
-| **06** | [**3D Formula 1 Grand Prix**](https://0x000000000000000000001.github.io/purwgsl/formula1/) | Instanced `@vertex` (`@builtin(instance_index)` + `Array Instance`), zero-copy `@compute` → `@vertex` storage buffer sharing (`Racer`), guaranteed zero-cost `newtype` erasure, `Texture2D` CC0 PBR circuit atlas, 6,800-tri sculpted 2026 F1 cars + 96 instanced CC0 trees & 44 tire walls, 5 shaders from 1 module | [Formula1.purs](demo/formula1/src/Formula1.purs) → [f1-cars.wgsl](demo/formula1/dist/f1-cars.wgsl) |
-| **07** | [**3D Cloud Flight Simulator**](https://0x000000000000000000001.github.io/purwgsl/cloud-flight/) | 3D `@compute @workgroup_size(4, 4, 4)` (`--workgroup-size 4,4,4`), `Texture2D`/`Texture3D`/`Sampler` (`textureSampleLevel`), `Vec3i`/`Vec3u`, `pack4x8unorm`, zero-copy 3D volume texture upload, volumetric cloud raymarching + playable 6-DOF jet squadron | [CloudFlight.purs](demo/cloud-flight/src/CloudFlight.purs) → [cloud-sky.wgsl](demo/cloud-flight/dist/cloud-sky.wgsl) |
-| **08** | [**Sky Sanctuary (Tribute to a Grandmother)**](https://0x000000000000000000001.github.io/purwgsl/sky-sanctuary/) | Peaceful floating garden tribute in loving memory of a grandmother: native Sum ADT `switch (x.tag)` lowering, bitwise `Purwgsl.Random` PCG32 PRNG (`imul`, `bitcast<f32>`/`bitcast<i32>`, bit-exact CPU ≡ GPU), `Texture2D` + `Sampler` in dual-stage `--vertex` + `--fragment` shaders, 5-shader CC0 photogrammetry island above volumetric `Texture3D` clouds with 2,048 zero-copy ascending petals, golden lights & white doves + generative piano & birdsong audio | [SkySanctuary.purs](demo/sky-sanctuary/src/SkySanctuary.purs) → [sanctuary-island.wgsl](demo/sky-sanctuary/dist/sanctuary-island.wgsl) |
-| **09** | [**Super PureScript Kingdom**](https://0x000000000000000000001.github.io/purwgsl/super-world/) | Playable Nintendo Switch-style 2.5D platformer: multi-`Texture2D` bindings (`tex_0` CC0 PBR atlas + `tex_1` real-time 16-bit shadow map + `smp_0`) in static & instanced dual-stage `--vertex` + `--fragment` shaders, 2-pass 5-tap PCF soft shadows, 7 shaders from 1 PureScript module, GPU-articulated character limbs, `@compute` PCG32 coin/brick/firework bursts + Web Audio music & SFX | [SuperWorld.purs](demo/super-world/src/SuperWorld.purs) → [sw-actor.wgsl](demo/super-world/dist/sw-actor.wgsl) |
-| **10** | [**Live Image / Webcam Filter Lab**](https://0x000000000000000000001.github.io/purwgsl/filter-lab/) | 2D `@compute` storage-texture pipelines (`StorageTexture2D` -> `texture_storage_2d<rgba8unorm, write>`, `load2D` -> `textureLoad`, `textureStore`), compile-time fixed-size arrays (`Purwgsl.FixedArray`: `FixedArray "9"/"16"/"25"/"8"` -> `array<T, N>` with WGSL-safe `var` indexing), multi-`Texture2D` fullscreen split comparator, 7 `FilterMode` ADTs (`Sobel | GaussianBlur | ChromaticAberration | Dither | CRT | Emboss | OilPaint`), live webcam & drag-and-drop image support | [FilterLab.purs](demo/filter-lab/src/FilterLab.purs) → [filter-compute.wgsl](demo/filter-lab/dist/filter-compute.wgsl) |
-| **11** | [**GPU Bitonic Sort & Parallel Prefix Scan**](https://0x000000000000000000001.github.io/purwgsl/bitonic-scan/) | Cooperative shared workgroup memory (`var<workgroup> wg_shared: array<T, W>`), uniform-control-flow `workgroupBarrier()` synchronization (`--workgroup-kernel load,step,store`), all 5 WGSL topology builtins (`local_invocation_id`, `local_invocation_index`, `workgroup_id`, `num_workgroups`, `global_invocation_id`), exact CPU JS workgroup interpreter (`Purwgsl.Workgroup.runWorkgroup`), hybrid local+global Bitonic Sort (`Ascending | Descending | WaveSplit`) & 3-level hierarchical Parallel Prefix Scan (`InclusiveSum | ExclusiveSum | PrefixMax`) up to 1,048,576 elements with zero-copy instanced GPU visualization | [BitonicScan.purs](demo/bitonic-scan/src/BitonicScan.purs) → [bitonic-local.wgsl](demo/bitonic-scan/dist/bitonic-local.wgsl) |
-| **12** | [**Strange Attractors Density Heatmap**](https://0x000000000000000000001.github.io/purwgsl/attractors/) | WGSL atomics (`Purwgsl.Atomic`: `AtomicU32Buffer` / `AtomicI32Buffer` -> `array<atomic<u32/i32>>`, `atomicAdd`, `atomicMax`, `atomicMin`, `atomicStore`, `atomicLoad`, `atomicExchange`, `atomicCompareExchangeWeak`, tail-loop-preserving `doAtomic`), automatic multi-binding derivation (`@binding(0..k)` + `BINDINGS` metadata in `*.layout.js`) for arbitrary heterogeneous storage/atomic buffers in both `@compute` and `@fragment`, 3-pass pipeline (`clear` -> 4.2M pts/frame atomic `splat` -> 4-buffer logarithmic HDR `tonemap`) with 4 `AttractorKind` ADTs (`Clifford | PeterDeJong | Ikeda | Svensson`) | [Attractors.purs](demo/attractors/src/Attractors.purs) → [attractor-splat.wgsl](demo/attractors/dist/attractor-splat.wgsl) |
-
-<sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
+It compiles pure PureScript (records, ADTs, monomorphized typeclasses, vectors, matrices, textures, atomics, shared workgroup memory, and tail-recursive loops) to flat WGSL compute and graphics shaders alongside a W3C-aligned `*.layout.js` host buffer bridge.
 
 ## Quick start
 
@@ -59,38 +38,17 @@ git clone https://github.com/0x000000000000000000001/purwgsl.git && cd purwgsl
 bash tools/build-native.sh   # Builds bin/purwgsl-native (add bin/ to your PATH)
 ```
 
-Compile a PureScript compute kernel or fullscreen fragment shader to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
+Compile a PureScript compute kernel or graphics shader to `.wgsl` + `.layout.js` in an existing [Spago](https://github.com/purescript/spago) project:
 
 ```bash
-# 1D in-place @compute kernel (Params -> Item -> Item)
+# 1D @compute kernel
 purwgsl --main Particles --kernel stepParticle --out-dir dist
 
-# Ping-pong inter-thread @compute kernel (Params -> Array Item -> Int -> Item)
-purwgsl --main Boids --kernel stepBoid --item-name Boid --out-dir dist
-
-# 2D grid stencil @compute kernel (Params -> Array Cell -> Vec2i -> Vec2i -> Cell)
-purwgsl --main ReactionDiffusion --kernel stepCell --item-name Cell --workgroup-size 8,8 --out-dir dist
-
-# Fullscreen @vertex + @fragment shader (Params -> Vec2 -> Vec4)
+# Fullscreen @vertex + @fragment shader
 purwgsl --main Raymarching --fragment shadePixel --out-dir dist
 
-# Dual-stage 3D mesh @vertex + @fragment pipeline (Vertex -> Varyings -> Vec4 + Mat4)
+# Dual-stage 3D mesh @vertex + @fragment pipeline
 purwgsl --main Ocean --vertex displaceVertex --fragment shadeOcean --out-dir dist
-
-# Instanced zero-copy @compute -> @vertex pipeline (Array Racer -> Int -> CarVertex -> CarVaryings)
-purwgsl --main Formula1 --vertex vsCar --fragment fsCar --instance-name Racer --out-dir dist
-
-# 3D generative @compute kernel (Vec3i -> Vec3i -> Int) + Texture3D volumetric @fragment shader
-purwgsl --main CloudFlight --kernel bakeCloudVoxel --workgroup-size 4,4,4 --out-dir dist
-purwgsl --main CloudFlight --fragment shadeClouds --params-name CloudParams --out-dir dist
-
-# Cooperative var<workgroup> + workgroupBarrier() kernel (Bitonic Sort & Parallel Prefix Scan)
-purwgsl --main BitonicScan --workgroup-kernel loadBitonic,stepBitonic,storeBitonic --workgroup-size 256 --params-name SortParams --item-name SortItem --out-dir dist
-purwgsl --main BitonicScan --workgroup-kernel loadScan,stepScan,storeScan --workgroup-size 256 --workgroup-rounds 8 --params-name ScanParams --out-dir dist
-
-# Multi-storage atomic scatter @compute + multi-storage @fragment (Strange Attractors)
-purwgsl --main Attractors --kernel splatAttractor --workgroup-size 256 --params-name SplatParams --item-name Seed --out-dir dist
-purwgsl --main Attractors --fragment tonemapAttractor --params-name TonemapParams --out-dir dist
 ```
 
 Or run the live showcase mosaic locally:
@@ -154,9 +112,29 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 </details>
 
 <details>
-<summary>Other build options or Node.js host</summary>
+<summary>More shader pipelines, build options, or Node.js host</summary>
 
 ```bash
+# Ping-pong inter-thread @compute kernel
+purwgsl --main Boids --kernel stepBoid --item-name Boid --out-dir dist
+
+# 2D / 3D @compute workgroups
+purwgsl --main ReactionDiffusion --kernel stepCell --item-name Cell --workgroup-size 8,8 --out-dir dist
+purwgsl --main CloudFlight --kernel bakeCloudVoxel --workgroup-size 4,4,4 --out-dir dist
+
+# Instanced zero-copy @compute -> @vertex pipeline
+purwgsl --main Formula1 --vertex vsCar --fragment fsCar --instance-name Racer --out-dir dist
+
+# Cooperative var<workgroup> + workgroupBarrier() kernel
+purwgsl --main BitonicScan --workgroup-kernel loadBitonic,stepBitonic,storeBitonic --workgroup-size 256 --params-name SortParams --item-name SortItem --out-dir dist
+
+# Multi-storage atomic scatter @compute + @fragment
+purwgsl --main Attractors --kernel splatAttractor --workgroup-size 256 --params-name SplatParams --item-name Seed --out-dir dist
+purwgsl --main Attractors --fragment tonemapAttractor --params-name TonemapParams --out-dir dist
+
+# 2D 16x16 var<workgroup> Tiled MatMul with override constants & UInt pack4x8snorm
+purwgsl --main DigitMlp --workgroup-kernel loadL1,accumL1,storeL1 --workgroup-size 16,16 --workgroup-rounds 13 --params-name LayerParams --out-dir dist
+
 # Customize cache/output directories (defaults: --output output, --out-dir dist)
 purwgsl --output build --out-dir shaders --main Particles --kernel stepParticle
 
@@ -191,17 +169,50 @@ Lower is better. Measured on Apple M4 Pro (macOS arm64, Metal via `wgpu`/`naga`,
   <img alt="Runtime comparison ratio vs purs JS: purwgsl WGSL (Metal) vs purs JS (Node) (lower is better)" src="docs/assets/bench-runtime-ratio-js-light.svg">
 </picture>
 
-<sub>Source benchmark: [Particles](demo/particles/src/Particles.purs) (100k particles × 10 steps, max CPU/GPU delta `1.2e-7`)<br>Related demos: [Live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/)</sub>
+<sub>Source benchmark: [Particles](demo/particles/src/Particles.purs) · Related demos: [Live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/)</sub>
+
+## Why purwgsl?
+
+Writing GPU shaders usually means maintaining a second codebase in WGSL or GLSL, duplicating data structures and manually keeping host buffer layouts in sync. `purwgsl` compiles pure PureScript directly to WebGPU shaders so the same typed code runs on both CPU and GPU:
+
+- **Massive GPU speedup**: `~107×` faster than `purs` JS on parallel compute workloads.
+- **Single codebase for CPU and GPU**: run the exact same PureScript on CPU (JS) for testing and parity checks, and on GPU (Metal, Vulkan, DX12, Browser) via WebGPU.
+- **Real PureScript on the GPU**: supports records, zero-cost `newtype`s, tagged and polymorphic ADTs, monomorphized typeclasses, and tail-recursive loops.
+- **Full compute and graphics pipelines**: compiles 1D/2D/3D `@compute` kernels (with storage buffers, atomics, and shared workgroup memory) and instanced `@vertex` + `@fragment` shaders with textures and samplers.
+- **Zero manual buffer layout**: emits a W3C-aligned `*.layout.js` host bridge (`pack`/`unpack`, `BINDINGS`, `VERTEX_LAYOUT`) automatically from your PureScript types.
+- **Zero Node.js, zero npm, zero `purs`**: just `purwgsl` and WebGPU.
+
+## Live Demos
+
+The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) grows alongside the compiler: each tile unlocks a distinct capability, with a live CPU (JS) ↔ GPU (WGSL) toggle, numerical parity check, and PureScript ↔ WGSL inspector.
+
+| # | Demo | Compiler capabilities unlocked | Source |
+| --- | --- | --- | --- |
+| **01** | [**250k Particles**](https://0x000000000000000000001.github.io/purwgsl/particles/) | 1D `@compute`, records, sum ADTs (`Force`), `Vec2`, host layout bridge | [Particles.purs](demo/particles/src/Particles.purs) → [particles.wgsl](demo/particles/dist/particles.wgsl) |
+| **02** | [**3D Raymarching SDF**](https://0x000000000000000000001.github.io/purwgsl/raymarching/) | Fullscreen `@vertex` + `@fragment`, tail-recursive loops, `Vec3`/`Vec4`, polymorphic `Maybe`, monomorphized typeclasses | [Raymarching.purs](demo/raymarching/src/Raymarching.purs) → [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) |
+| **03** | [**Boids Flocking**](https://0x000000000000000000001.github.io/purwgsl/boids/) | Read-only storage buffers (`Purwgsl.Buffer`), zero-copy ping-pong, cross-helper buffer specialization | [Boids.purs](demo/boids/src/Boids.purs) → [boids.wgsl](demo/boids/dist/boids.wgsl) |
+| **04** | [**Reaction-Diffusion 2D**](https://0x000000000000000000001.github.io/purwgsl/reaction-diffusion/) | 2D `@compute` workgroups, integer vectors (`Vec2i`/`Vec2u`), 2D grid uniform, stencil substeps | [ReactionDiffusion.purs](demo/reaction-diffusion/src/ReactionDiffusion.purs) → [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) |
+| **05** | [**3D Ocean (Gerstner Waves)**](https://0x000000000000000000001.github.io/purwgsl/ocean/) | Dual-stage `@vertex` + `@fragment`, auto varyings & `VERTEX_LAYOUT`, `Mat3`/`Mat4`, depth buffer | [Ocean.purs](demo/ocean/src/Ocean.purs) → [ocean.wgsl](demo/ocean/dist/ocean.wgsl) |
+| **06** | [**3D Formula 1 Grand Prix**](https://0x000000000000000000001.github.io/purwgsl/formula1/) | Instanced `@vertex`, zero-copy `@compute` → `@vertex` storage sharing, zero-cost `newtype` erasure, `Texture2D` PBR atlas | [Formula1.purs](demo/formula1/src/Formula1.purs) → [f1-cars.wgsl](demo/formula1/dist/f1-cars.wgsl) |
+| **07** | [**3D Cloud Flight Simulator**](https://0x000000000000000000001.github.io/purwgsl/cloud-flight/) | 3D `@compute` workgroups, `Texture3D` & `Sampler`, `Vec3i`/`Vec3u`, `pack4x8unorm`, volumetric raymarching | [CloudFlight.purs](demo/cloud-flight/src/CloudFlight.purs) → [cloud-sky.wgsl](demo/cloud-flight/dist/cloud-sky.wgsl) |
+| **08** | [**Sky Sanctuary**](https://0x000000000000000000001.github.io/purwgsl/sky-sanctuary/) | Native sum ADT `switch` lowering, bit-exact CPU ≡ GPU PCG32 PRNG (`Purwgsl.Random`), dual-stage textured shaders | [SkySanctuary.purs](demo/sky-sanctuary/src/SkySanctuary.purs) → [sanctuary-island.wgsl](demo/sky-sanctuary/dist/sanctuary-island.wgsl) |
+| **09** | [**Super PureScript Kingdom**](https://0x000000000000000000001.github.io/purwgsl/super-world/) | Multi-`Texture2D` bindings (PBR atlas + real-time shadow map) across static & instanced shaders, multi-shader module | [SuperWorld.purs](demo/super-world/src/SuperWorld.purs) → [sw-actor.wgsl](demo/super-world/dist/sw-actor.wgsl) |
+| **10** | [**Live Image / Webcam Filter Lab**](https://0x000000000000000000001.github.io/purwgsl/filter-lab/) | `StorageTexture2D` compute pipelines, fixed-size arrays (`Purwgsl.FixedArray`), multi-texture split view | [FilterLab.purs](demo/filter-lab/src/FilterLab.purs) → [filter-compute.wgsl](demo/filter-lab/dist/filter-compute.wgsl) |
+| **11** | [**GPU Bitonic Sort & Prefix Scan**](https://0x000000000000000000001.github.io/purwgsl/bitonic-scan/) | Shared `var<workgroup>` memory & `workgroupBarrier()` (`Purwgsl.Workgroup`), topology builtins, CPU workgroup interpreter | [BitonicScan.purs](demo/bitonic-scan/src/BitonicScan.purs) → [bitonic-local.wgsl](demo/bitonic-scan/dist/bitonic-local.wgsl) |
+| **12** | [**Strange Attractors Heatmap**](https://0x000000000000000000001.github.io/purwgsl/attractors/) | WGSL atomics (`Purwgsl.Atomic`), automatic multi-binding derivation (`BINDINGS`) in `@compute` and `@fragment` | [Attractors.purs](demo/attractors/src/Attractors.purs) → [attractor-splat.wgsl](demo/attractors/dist/attractor-splat.wgsl) |
+| **13** | [**Digit Recognizer (Mini-MLP)**](https://0x000000000000000000001.github.io/purwgsl/digit-mlp/) | 2D `16x16` `var<workgroup>` tiled MatMul (`workgroup-tiled-2d`), `override` specialization constants (`Purwgsl.Override`), `UInt` (`u32`) & `pack4x8snorm` / `unpack4x8unorm` | [DigitMlp.purs](demo/digit-mlp/src/DigitMlp.purs) → [layer1-matmul.wgsl](demo/digit-mlp/dist/layer1-matmul.wgsl) |
+
+<sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
 ## Guides
 
 | I want to… | Read |
 | --- | --- |
-| Try the live WebGPU demos mosaic | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Particles](demo/particles/src/Particles.purs) · [3D Raymarching](demo/raymarching/src/Raymarching.purs) · [Boids](demo/boids/src/Boids.purs) · [Reaction-Diffusion](demo/reaction-diffusion/src/ReactionDiffusion.purs) · [3D Ocean](demo/ocean/src/Ocean.purs) · [3D Formula 1](demo/formula1/src/Formula1.purs) · [3D Cloud Flight](demo/cloud-flight/src/CloudFlight.purs) · [Sky Sanctuary](demo/sky-sanctuary/src/SkySanctuary.purs) |
+| Try the live WebGPU demos and inspect generated WGSL | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Live demos table](#live-demos) |
+| Use GPU buffers, atomics, shared workgroup memory, overrides & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
+| Use textures, PRNG, vectors, matrices & math builtins | [Texture](lib/src/Purwgsl/Texture.purs) · [Random](lib/src/Purwgsl/Random.purs) · [Vec](lib/src/Purwgsl/Vec.purs) · [Mat](lib/src/Purwgsl/Mat.purs) · [Math](lib/src/Purwgsl/Math.purs) |
+| Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, …) | Run `purwgsl --help` |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |
-| Use GPU buffers, textures, PRNG, vectors, matrices & math builtins | [Purwgsl.Buffer](lib/src/Purwgsl/Buffer.purs) · [Purwgsl.Texture](lib/src/Purwgsl/Texture.purs) · [Purwgsl.Random](lib/src/Purwgsl/Random.purs) · [Purwgsl.Vec](lib/src/Purwgsl/Vec.purs) · [Purwgsl.Mat](lib/src/Purwgsl/Mat.purs) · [Purwgsl.Math](lib/src/Purwgsl/Math.purs) |
-| Inspect generated WGSL & JS buffer bridge | [particles.wgsl](demo/particles/dist/particles.wgsl) · [raymarching.wgsl](demo/raymarching/dist/raymarching.wgsl) · [boids.wgsl](demo/boids/dist/boids.wgsl) · [reactiondiffusion.wgsl](demo/reaction-diffusion/dist/reactiondiffusion.wgsl) · [ocean.wgsl](demo/ocean/dist/ocean.wgsl) · [f1-cars.wgsl](demo/formula1/dist/f1-cars.wgsl) · [cloud-sky.wgsl](demo/cloud-flight/dist/cloud-sky.wgsl) · [sanctuary-spirits.wgsl](demo/sky-sanctuary/dist/sanctuary-spirits.wgsl) |
-| Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, `--instance-name`, …) | Run `purwgsl --help` |
 
 ## Editor and LSP
 

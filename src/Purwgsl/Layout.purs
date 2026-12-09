@@ -20,7 +20,7 @@ import Data.Set as Set
 import Data.String as String
 import Data.Tuple (Tuple(..))
 import Purwgsl.Types (StructFieldInfo, StructInfo, StructKind(..), SumCtorInfo, TypeRegistry, lookupStruct, orderedStructs)
-import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslStruct, WgslStructField, WgslType(..))
+import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslOverride, WgslStruct, WgslStructField, WgslType(..))
 
 type FieldLayout =
   { psName :: String
@@ -252,8 +252,8 @@ toDecoratedWgslStruct sl =
 -- | Generate a zero-dependency ES module (`*.layout.js`) containing exact WGSL
 -- | byte layouts and PureScript-compatible `pack<Struct>` / `unpack<Struct>`
 -- | serializers for CPU <-> GPU WebGPU buffer transfers.
-emitLayoutJs :: String -> Maybe ShaderMeta -> Array WgslBinding -> LayoutBundle -> TypeRegistry -> String
-emitLayoutJs moduleName mbMeta bindings bundle reg =
+emitLayoutJs :: String -> Maybe ShaderMeta -> Array WgslBinding -> Array WgslOverride -> LayoutBundle -> TypeRegistry -> String
+emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
   let
     allInfos = orderedStructs reg
     allLayouts = Array.mapMaybe (\i -> Map.lookup i.name bundle.layouts) allInfos
@@ -289,6 +289,20 @@ emitLayoutJs moduleName mbMeta bindings bundle reg =
       , "];"
       , ""
       ]
+    emitOverrideDefault = case _ of
+      ELitF32 x -> show x
+      ELitI32 n -> show n
+      ELitU32 n -> show n
+      ELitBool b -> if b then "true" else "false"
+      _ -> "0"
+    overridesObj =
+      if Array.null overrides then []
+      else
+        [ "export const OVERRIDES = ["
+        , String.joinWith ",\n" (map (\o -> "  { name: \"" <> o.name <> "\", type: \"" <> showWgslTypeShort o.ty <> "\", defaultValue: " <> emitOverrideDefault o.defaultExpr <> " }") overrides)
+        , "];"
+        , ""
+        ]
     metaLines = case mbMeta of
       Nothing -> []
       Just (ComputeShaderMeta k) ->
@@ -449,7 +463,7 @@ emitLayoutJs moduleName mbMeta bindings bundle reg =
       ]
     codecs = Array.concatMap (emitStructCodec bundle.layouts) allLayouts
   in
-    String.joinWith "\n" (header <> layoutObj <> bindingsObj <> metaLines <> vecHelpers <> codecs) <> "\n"
+    String.joinWith "\n" (header <> layoutObj <> bindingsObj <> overridesObj <> metaLines <> vecHelpers <> codecs) <> "\n"
 
 maybeJsonStr :: Maybe String -> String
 maybeJsonStr = case _ of

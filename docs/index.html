@@ -291,7 +291,7 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>12 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>13 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
@@ -605,6 +605,32 @@
             <span class="cap-badge">4.2M pts/frame</span>
           </div>
           <div class="tile-sig">splatAttractor :: SplatParams -&gt; AtomicU32Buffer -&gt; AtomicU32Buffer -&gt; AtomicU32Buffer -&gt; Array Seed -&gt; Int -&gt; Unit</div>
+        </div>
+      </a>
+
+      <!-- POC #13: Interactive Digit Recognizer (Quantized Mini-MLP & Tiled MatMul) -->
+      <a class="tile" href="./digit-mlp/">
+        <div class="tile-preview">
+          <canvas id="preview-digitmlp" width="480" height="270"></canvas>
+          <span class="tile-index">POC #13</span>
+          <span class="tile-stage">Tiled MatMul + override + UInt</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Digit Recognizer (Mini-MLP)</h2>
+            <span class="tile-cta">Draw →</span>
+          </div>
+          <p class="tile-desc">
+            Real <strong>98.0% MNIST</strong> quantized neural network (<strong>784 &rarr; 64 &rarr; 10</strong> in 50 KB) running <strong>2D 16&times;16 <code>var&lt;workgroup&gt;</code> Tiled MatMul</strong> with pipeline-overridable <code>override</code> constants and first-class <code>UInt</code> <code>pack4x8snorm</code> / <code>unpack4x8unorm</code> intrinsics, live 64-neuron receptive field inspector, and <strong>10,000-digit batch GPU benchmark</strong>.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">2D Tiled MatMul</span>
+            <span class="cap-badge">override Constants</span>
+            <span class="cap-badge">Purwgsl.UInt (u32)</span>
+            <span class="cap-badge">pack4x8snorm</span>
+            <span class="cap-badge">98% MNIST / 10k Batch</span>
+          </div>
+          <div class="tile-sig">loadL1 :: LayerParams -&gt; Array UInt -&gt; Array UInt -&gt; Array Number -&gt; Int -&gt; WorkgroupInfo -&gt; TilePair</div>
         </div>
       </a>
     </section>
@@ -1596,6 +1622,72 @@
       }
       ctx.fillStyle = '#050812';
       ctx.fillRect(0, 0, W, H);
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateDigitMlpPreview() {
+      const canvas = document.getElementById('preview-digitmlp');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      const digits = ['7', '3', '8', '2', '5'];
+
+      function tick(now) {
+        const t = now * 0.001;
+        const dIdx = Math.floor(t * 0.45) % digits.length;
+        const activeDigit = Number(digits[dIdx]);
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+
+        ctx.fillStyle = '#070b16';
+        ctx.fillRect(0, 0, W, H);
+
+        // Left: Mini glowing digit pad
+        ctx.fillStyle = '#03060f';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.fillRect(22, 46, 128, 128);
+        ctx.strokeRect(22, 46, 128, 128);
+        ctx.font = '800 84px ui-monospace, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillText(digits[dIdx], 86, 114);
+
+        // Center: 8x8 Tiled MatMul hidden layer activations
+        const gx0 = 186, gy0 = 46, cell = 14, gap = 3;
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const idx = r * 8 + c;
+            const act = Math.max(0, Math.sin(idx * 1.7 + dIdx * 2.3 + t * 1.4));
+            ctx.fillStyle = `rgba(${Math.round(24 + act * 34)}, ${Math.round(36 + act * 195)}, ${Math.round(62 + act * 165)}, 0.95)`;
+            ctx.fillRect(gx0 + c * (cell + gap), gy0 + r * (cell + gap), cell, cell);
+          }
+        }
+
+        // Right: Softmax 0..9 probability bars
+        const bx0 = 342, by0 = 46;
+        for (let d = 0; d < 10; d++) {
+          const isTop = d === activeDigit;
+          const p = isTop ? (0.86 + 0.12 * pulse) : (0.04 + 0.08 * Math.abs(Math.sin(d * 2.1 + dIdx)));
+          const y = by0 + d * 18;
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          ctx.fillRect(bx0 + 16, y, 96, 11);
+          ctx.fillStyle = isTop ? '#34d399' : '#38bdf8';
+          ctx.fillRect(bx0 + 16, y, Math.max(3, p * 96), 11);
+          ctx.font = '700 10px ui-monospace, Menlo, monospace';
+          ctx.fillStyle = isTop ? '#a7f3d0' : '#94a3b8';
+          ctx.textAlign = 'right';
+          ctx.fillText(String(d), bx0 + 11, y + 7);
+        }
+
+        // Bottom caption
+        ctx.textAlign = 'center';
+        ctx.font = '700 11px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText('16x16 var<workgroup> Tiled MatMul  |  int8 pack4x8snorm', W * 0.5, 246);
+
+        requestAnimationFrame(tick);
+      }
       requestAnimationFrame(tick);
     })();
   </script>

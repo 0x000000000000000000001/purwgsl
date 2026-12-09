@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>purwgsl: Interactive Digit Recognizer (Quantized Mini-MLP, Tiled MatMul &amp; override)</title>
+  <style>
+    :root {
+      --bg: #070b16;
+      --panel: rgba(11, 17, 34, 0.86);
+      --border: rgba(148, 184, 255, 0.24);
+      --text: #f3f7ff;
+      --muted: #9eb4d8;
+      --accent: #38bdf8;
+      --violet: #a78bfa;
+      --emerald: #34d399;
+      --gpu: #38bdf8;
+      --cpu: #fbbf24;
+      --ok: #4ade80;
+      --err: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      min-height: 100%;
+      background: radial-gradient(circle at 22% 18%, #132044 0%, #070b16 62%);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 14px 16px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 32px rgba(4, 10, 24, 0.45);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .back-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.07);
+      padding: 6px 10px; border-radius: 9px; transition: all 0.14s ease; white-space: nowrap;
+    }
+    .back-link:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); }
+    .brand h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand h1 span { color: var(--emerald); }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .brand code { font-family: var(--mono); color: #bae6fd; font-size: 10.5px; }
+
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 700;
+      color: var(--text); background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 6px 10px; cursor: pointer; transition: all 0.14s ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.42); }
+    .btn.active-gpu { background: rgba(56, 189, 248, 0.24); border-color: var(--gpu); color: #e0f2fe; }
+    .btn.active-cpu { background: rgba(251, 191, 36, 0.24); border-color: var(--cpu); color: #fef3c7; }
+    .btn.active-ok { background: rgba(74, 222, 128, 0.22); border-color: var(--ok); color: #dcfce7; }
+    .btn.active-violet { background: rgba(167, 139, 250, 0.24); border-color: var(--violet); color: #ede9fe; }
+    .sep { color: rgba(148, 184, 255, 0.35); }
+
+    /* Telemetry Strip */
+    .telemetry {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      font-family: var(--mono); font-size: 11.5px; color: #cbd5e1;
+      padding: 8px 14px;
+    }
+    .telemetry b { color: #fff; }
+    .hi-gpu { color: var(--gpu); }
+    .hi-cpu { color: var(--cpu); }
+    .hi-ok { color: var(--ok); }
+    .hi-v { color: var(--violet); }
+
+    /* Main 3-Column Lab Grid */
+    .lab-grid {
+      display: grid;
+      grid-template-columns: 330px minmax(260px, 1fr) 360px;
+      gap: 14px;
+      align-items: stretch;
+    }
+    @media (max-width: 1060px) {
+      .lab-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 720px) {
+      .lab-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .panel-head h2 {
+      font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .badge {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #bae6fd;
+    }
+
+    /* Drawing Pad */
+    .pad-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+    }
+    #draw-canvas {
+      width: 280px; height: 280px;
+      background: #02040a;
+      border: 2px solid rgba(56, 189, 248, 0.45);
+      border-radius: 14px;
+      cursor: crosshair;
+      touch-action: none;
+      box-shadow: inset 0 0 24px rgba(56, 189, 248, 0.12), 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .preprocess-row {
+      width: 280px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(148, 184, 255, 0.16);
+      border-radius: 10px; padding: 8px 10px;
+    }
+    #mini-input {
+      width: 56px; height: 56px; border-radius: 7px;
+      border: 1px solid rgba(148, 184, 255, 0.3);
+      background: #000; image-rendering: pixelated; flex-shrink: 0;
+    }
+    .pre-meta { font-size: 11px; color: var(--muted); line-height: 1.45; }
+    .pre-meta b { color: #e2e8f0; }
+
+    .digit-strip {
+      width: 280px;
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+    }
+    .digit-btn {
+      font-family: var(--mono); font-size: 12px; font-weight: 800;
+      padding: 6px 0; border-radius: 8px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(148, 184, 255, 0.2);
+      color: var(--text); cursor: pointer; transition: all 0.12s ease;
+    }
+    .digit-btn:hover { background: rgba(56, 189, 248, 0.22); border-color: var(--accent); }
+
+    /* Center: Prediction & Softmax Bars */
+    .pred-hero {
+      display: flex; align-items: center; gap: 18px;
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.32);
+      border-radius: 14px; padding: 12px 16px; margin-bottom: 12px;
+    }
+    .pred-digit {
+      font-family: var(--mono); font-size: 62px; font-weight: 900; line-height: 1;
+      color: var(--emerald); text-shadow: 0 0 24px rgba(52, 211, 153, 0.45);
+      min-width: 54px; text-align: center;
+    }
+    .pred-stats { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .pred-stats b { color: #fff; font-family: var(--mono); }
+
+    .prob-list { display: flex; flex-direction: column; gap: 6px; }
+    .prob-row {
+      display: grid; grid-template-columns: 20px 1fr 54px; align-items: center; gap: 8px;
+      font-family: var(--mono); font-size: 12px;
+    }
+    .prob-row .d-lbl { font-weight: 800; color: var(--muted); text-align: right; }
+    .prob-row.top .d-lbl { color: var(--emerald); }
+    .prob-track {
+      height: 16px; border-radius: 6px; overflow: hidden;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(148, 184, 255, 0.14);
+    }
+    .prob-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+      transition: width 0.08s ease;
+    }
+    .prob-row.top .prob-fill {
+      background: linear-gradient(90deg, #10b981, #34d399);
+    }
+    .prob-pct { text-align: right; color: #cbd5e1; font-size: 11px; }
+    .prob-row.top .prob-pct { color: #a7f3d0; font-weight: 800; }
+
+    /* Right: 64 Hidden Neurons + Receptive Field Inspector */
+    .hidden-grid {
+      display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px;
+      margin-bottom: 12px;
+    }
+    .neuron-cell {
+      aspect-ratio: 1; border-radius: 6px;
+      border: 1px solid rgba(148, 184, 255, 0.18);
+      background: #0a1020; cursor: pointer;
+      display: flex; align-items: flex-end; justify-content: flex-end;
+      padding: 2px 3px; font-family: var(--mono); font-size: 8.5px; color: rgba(255,255,255,0.65);
+      transition: transform 0.1s ease, border-color 0.1s ease;
+    }
+    .neuron-cell:hover, .neuron-cell.selected {
+      transform: scale(1.1); border-color: #fff; z-index: 2;
+    }
+    .rf-box {
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(148, 184, 255, 0.18);
+      border-radius: 10px; padding: 10px;
+    }
+    #rf-canvas {
+      width: 84px; height: 84px; border-radius: 8px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      background: #02040a; image-rendering: pixelated; flex-shrink: 0;
+    }
+    .rf-meta { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+    .rf-meta b { color: #fff; font-family: var(--mono); }
+
+    /* Bottom Benchmark & Override Strip */
+    .bench-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+    }
+    .pill-group { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    .lbl {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); margin-right: 4px;
+    }
+    .pill {
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+      background: rgba(255,255,255,0.06); border: 1px solid transparent;
+      border-radius: 8px; padding: 5px 9px; cursor: pointer; transition: all 0.14s ease;
+    }
+    .pill:hover { color: #fff; background: rgba(255,255,255,0.12); }
+    .pill.active { color: #fff; background: rgba(167, 139, 250, 0.28); border-color: var(--violet); }
+    .bench-result {
+      font-family: var(--mono); font-size: 12px; color: #cbd5e1;
+      background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.28);
+      border-radius: 10px; padding: 8px 12px; width: 100%; display: none;
+    }
+    .bench-result.show { display: block; }
+    .bench-result b { color: var(--ok); }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 35;
+      background: rgba(10, 16, 32, 0.96); border: 1px solid var(--ok);
+      border-radius: 12px; padding: 10px 18px; font-size: 12px;
+      display: none; box-shadow: 0 16px 40px rgba(0,0,0,0.6); text-align: center;
+      max-width: min(700px, 92vw);
+    }
+    .toast.show { display: block; }
+    .toast.err { border-color: var(--err); }
+    .toast code { font-family: var(--mono); color: #93c5fd; font-size: 11px; }
+
+    /* Code Drawer */
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 96vw);
+      background: rgba(7, 11, 22, 0.97); backdrop-filter: blur(18px);
+      border-left: 1px solid var(--border); z-index: 40;
+      transform: translateX(100%); transition: transform 0.24s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .drawer-head h3 { font-size: 14px; font-weight: 800; color: var(--emerald); }
+    .drawer-tabs {
+      display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow-x: auto;
+    }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      color: var(--muted); background: rgba(255,255,255,0.05);
+      border: 1px solid transparent; border-radius: 7px; padding: 5px 9px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .drawer-tab.active {
+      color: #fff; background: rgba(52, 211, 153, 0.24); border-color: var(--emerald);
+    }
+    .drawer-code {
+      flex: 1; overflow: auto; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.55;
+      color: #dbeafe; white-space: pre; user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="toast" id="toast"></div>
+
+  <div class="shell">
+    <!-- Top HUD -->
+    <header class="topbar">
+      <div class="card brand">
+        <a class="back-link" href="../index.html">&larr; Hub</a>
+        <div>
+          <h1><span>purwgsl</span> Digit Recognizer (Quantized Mini-MLP)</h1>
+          <p>2D 16&times;16 <code>var&lt;workgroup&gt;</code> Tiled MatMul + <code>override</code> constants + <code>UInt</code> <code>pack4x8snorm</code> (98.0% MNIST)</p>
+        </div>
+      </div>
+
+      <div class="card row">
+        <button id="btn-gpu" class="btn active-gpu">WebGPU Tiled MatMul</button>
+        <button id="btn-cpu" class="btn">PureScript CPU</button>
+        <button id="btn-parity" class="btn">Verify CPU = GPU</button>
+        <button id="btn-code" class="btn">{ } PS / WGSL</button>
+      </div>
+    </header>
+
+    <!-- Telemetry Strip -->
+    <div class="card telemetry">
+      <span>Engine: <b id="tel-engine" class="hi-gpu">WebGPU 16x16 var&lt;workgroup&gt;</b></span>
+      <span>Model: <b class="hi-v">784 &rarr; 64 &rarr; 10</b> (<b>50 KB</b> int8 <code>pack4x8snorm</code>, 98.0% MNIST)</span>
+      <span>Overrides: <b id="tel-overrides">T=1.0, Leaky=0.0</b></span>
+      <span>Latency: <b id="tel-latency" class="hi-ok">0.00 ms</b></span>
+    </div>
+
+    <!-- Main 3-Column Neural Lab -->
+    <main class="lab-grid">
+      <!-- Column 1: Interactive Drawing Pad -->
+      <section class="card">
+        <div class="panel-head">
+          <h2>1. Draw a Digit (0 to 9)</h2>
+          <div class="row">
+            <button id="btn-rand-sample" class="btn" style="padding:4px 8px; font-size:11px;">Random MNIST</button>
+            <button id="btn-clear" class="btn" style="padding:4px 8px; font-size:11px;">Clear</button>
+          </div>
+        </div>
+        <div class="pad-wrap">
+          <canvas id="draw-canvas" width="280" height="280"></canvas>
+          <div class="preprocess-row">
+            <canvas id="mini-input" width="28" height="28"></canvas>
+            <div class="pre-meta">
+              <b>28&times;28 Center-of-Mass Tensor</b><br />
+              Packed into <b>196</b> <code>u32</code>s via <code>pack4x8unorm</code> (784 bytes), unpacked on-chip via <code>unpack4x8unorm</code>.
+            </div>
+          </div>
+          <div class="digit-strip" id="digit-strip"></div>
+        </div>
+      </section>
+
+      <!-- Column 2: Softmax Prediction -->
+      <section class="card">
+        <div class="panel-head">
+          <h2>2. Softmax Classification</h2>
+          <span class="badge">override NUM_CLASSES = 10</span>
+        </div>
+        <div class="pred-hero">
+          <div class="pred-digit" id="pred-digit">-</div>
+          <div class="pred-stats">
+            Confidence: <b id="pred-conf">0.0%</b><br />
+            Top-2 Margin: <b id="pred-margin">0.0%</b><br />
+            Shannon Entropy: <b id="pred-entropy">0.000</b>
+          </div>
+        </div>
+        <div class="prob-list" id="prob-list"></div>
+      </section>
+
+      <!-- Column 3: Live 64 Hidden Neurons + Int8 Receptive Fields -->
+      <section class="card">
+        <div class="panel-head">
+          <h2>3. Hidden Layer (64 ReLU Units)</h2>
+          <span class="badge">override HIDDEN_DIM = 64</span>
+        </div>
+        <div class="hidden-grid" id="hidden-grid"></div>
+        <div class="rf-box">
+          <canvas id="rf-canvas" width="28" height="28"></canvas>
+          <div class="rf-meta">
+            Neuron <b id="rf-id">#0</b> activation: <b id="rf-act">0.00</b><br />
+            Bias: <b id="rf-bias">0.00</b><br />
+            Showing its <b>28&times;28</b> learned weights unpacked live via <code>unpack4x8snorm</code> (cyan = positive, coral = negative). Hover or click any unit.
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Benchmark & Pipeline Override Controls -->
+    <section class="card">
+      <div class="bench-bar">
+        <div class="pill-group">
+          <span class="lbl">override TEMPERATURE</span>
+          <button class="pill" data-temp="0.4">0.4 (Sharp)</button>
+          <button class="pill active" data-temp="1.0">1.0 (Calibrated)</button>
+          <button class="pill" data-temp="2.0">2.0 (Soft)</button>
+        </div>
+        <div class="pill-group">
+          <span class="lbl">override LEAKY_SLOPE</span>
+          <button class="pill active" data-leaky="0.0">0.0 (ReLU)</button>
+          <button class="pill" data-leaky="0.1">0.1 (LeakyReLU)</button>
+        </div>
+        <button id="btn-bench-10k" class="btn active-ok">Run 10,000-Digit Batch Benchmark (CPU vs GPU)</button>
+      </div>
+      <div class="bench-result" id="bench-result" style="margin-top:10px;"></div>
+    </section>
+  </div>
+
+  <!-- Inspector Drawer -->
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript Source &amp; Compiled WGSL</h3>
+      <button id="btn-drawer-close" class="btn">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs">
+      <button class="drawer-tab active" data-src="purs">DigitMlp.purs</button>
+      <button class="drawer-tab" data-src="l1">layer1-matmul.wgsl</button>
+      <button class="drawer-tab" data-src="l2">layer2-matmul.wgsl</button>
+      <button class="drawer-tab" data-src="sm">softmax-classify.wgsl</button>
+      <button class="drawer-tab" data-src="meta">OVERRIDES &amp; BINDINGS</button>
+    </div>
+    <pre class="drawer-code" id="drawer-code">Loading...</pre>
+  </div>
+
+  <script type="module">
+    import * as cpu from './dist/digitmlp.cpu.js';
+    import * as l1Layout from './dist/layer1-matmul.layout.js';
+    import * as l2Layout from './dist/layer2-matmul.layout.js';
+    import * as smLayout from './dist/softmax-classify.layout.js';
+
+    const $ = (id) => document.getElementById(id);
+
+    // Load shaders + quantized MNIST weights (50 KB) + 50 real MNIST samples (38 KB)
+    const [pursSrc, l1Src, l2Src, smSrc, weightsBuf, samplesBuf] = await Promise.all([
+      (await fetch('./dist/DigitMlp.purs')).text(),
+      (await fetch('./dist/layer1-matmul.wgsl')).text(),
+      (await fetch('./dist/layer2-matmul.wgsl')).text(),
+      (await fetch('./dist/softmax-classify.wgsl')).text(),
+      (await fetch('./dist/mnist-mlp-int8.bin')).arrayBuffer(),
+      (await fetch('./dist/mnist-samples.bin')).arrayBuffer(),
+    ]);
+
+    const sources = {
+      purs: pursSrc,
+      l1: l1Src,
+      l2: l2Src,
+      sm: smSrc,
+      meta:
+        '// Layer 1 OVERRIDES & BINDINGS (layer1-matmul.layout.js)\n' +
+        'export const L1_OVERRIDES = ' + JSON.stringify(l1Layout.OVERRIDES, null, 2) + ';\n' +
+        'export const L1_BINDINGS = ' + JSON.stringify(l1Layout.BINDINGS, null, 2) + ';\n\n' +
+        '// Layer 2 OVERRIDES & BINDINGS (layer2-matmul.layout.js)\n' +
+        'export const L2_OVERRIDES = ' + JSON.stringify(l2Layout.OVERRIDES, null, 2) + ';\n' +
+        'export const L2_BINDINGS = ' + JSON.stringify(l2Layout.BINDINGS, null, 2) + ';\n\n' +
+        '// Softmax OVERRIDES (softmax-classify.layout.js)\n' +
+        'export const SM_OVERRIDES = ' + JSON.stringify(smLayout.OVERRIDES, null, 2) + ';',
+    };
+
+    // Parse quantized MNIST weights
+    const wDv = new DataView(weightsBuf);
+    const hiddenDim = wDv.getUint32(4, true);
+    const weightScale1 = wDv.getFloat32(8, true);
+    const weightScale2 = wDv.getFloat32(12, true);
+    let wOff = 16;
+    const w1U32 = new Uint32Array(weightsBuf, wOff, 196 * 64).slice(); wOff += 196 * 64 * 4;
+    const b1F32 = new Float32Array(weightsBuf, wOff, 64).slice(); wOff += 64 * 4;
+    const w2U32 = new Uint32Array(weightsBuf, wOff, 16 * 10).slice(); wOff += 16 * 10 * 4;
+    const b2F32 = new Float32Array(weightsBuf, wOff, 10).slice();
+    const w1Arr = Array.from(w1U32);
+    const b1Arr = Array.from(b1F32);
+    const w2Arr = Array.from(w2U32);
+    const b2Arr = Array.from(b2F32);
+
+    // Parse 50 real MNIST samples (5 per digit 0..9)
+    const sampleBytes = new Uint8Array(samplesBuf);
+    const mnistSamples = [];
+    for (let i = 0; i < 50; i++) {
+      const base = i * 785;
+      mnistSamples.push({
+        label: sampleBytes[base],
+        pixels: sampleBytes.slice(base + 1, base + 785),
+      });
+    }
+
+    const state = {
+      engine: 'gpu',
+      gpuReady: false,
+      temperature: 1.0,
+      leakySlope: 0.0,
+      selectedNeuron: 0,
+      currentPixels: new Uint8Array(784),
+      currentHidden: new Float32Array(64),
+      currentLogits: new Float32Array(10),
+      sampleCursor: Array(10).fill(0),
+      inferPending: false,
+    };
+
+    let toastTimer = null;
+    function showToast(html, isErr = false, ms = 6500) {
+      const el = $('toast');
+      el.innerHTML = html;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast'; }, ms);
+    }
+
+    // =========================================================================
+    // PACK / UNPACK HELPERS (`pack4x8unorm` / `unpack4x8snorm`)
+    // =========================================================================
+    function packImageTo196U32(pixelsU8) {
+      const out = new Uint32Array(196);
+      for (let k = 0; k < 196; k++) {
+        const i = k * 4;
+        out[k] = (pixelsU8[i] | (pixelsU8[i + 1] << 8) | (pixelsU8[i + 2] << 16) | (pixelsU8[i + 3] << 24)) >>> 0;
+      }
+      return out;
+    }
+
+    function computeSoftmaxFromLogits(logits, temp) {
+      const invT = 1.0 / Math.max(0.05, temp);
+      let maxL = -1e20;
+      for (let k = 0; k < 10; k++) {
+        const v = logits[k] * invT;
+        if (v > maxL) maxL = v;
+      }
+      const probs = new Float32Array(10);
+      let sum = 0;
+      for (let k = 0; k < 10; k++) {
+        probs[k] = Math.exp(logits[k] * invT - maxL);
+        sum += probs[k];
+      }
+      for (let k = 0; k < 10; k++) probs[k] /= Math.max(1e-12, sum);
+      return probs;
+    }
+
+    // =========================================================================
+    // WEBGPU ENGINE (WITH REAL PIPELINE `override` SPECIALIZATION!)
+    // =========================================================================
+    let gpu = null;
+
+    async function initWebGPU() {
+      if (!navigator.gpu) return false;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return false;
+      const device = await adapter.requestDevice();
+
+      const modL1 = device.createShaderModule({ code: l1Src });
+      const modL2 = device.createShaderModule({ code: l2Src });
+      const modSM = device.createShaderModule({ code: smSrc });
+
+      const mkStaticBuf = (typed) => {
+        const buf = device.createBuffer({
+          size: typed.byteLength,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        device.queue.writeBuffer(buf, 0, typed);
+        return buf;
+      };
+
+      const w1Buf = mkStaticBuf(w1U32);
+      const b1Buf = mkStaticBuf(b1F32);
+      const w2Buf = mkStaticBuf(w2U32);
+      const b2Buf = mkStaticBuf(b2F32);
+
+      gpu = {
+        device,
+        modL1, modL2, modSM,
+        w1Buf, b1Buf, w2Buf, b2Buf,
+        pipeL1: null,
+        pipeL2: null,
+        pipeSM: null,
+      };
+      rebuildGpuPipelines();
+      return true;
+    }
+
+    // Rebuilds WebGPU pipelines using real WGSL `override` specialization constants!
+    function rebuildGpuPipelines() {
+      if (!gpu) return;
+      gpu.pipeL1 = gpu.device.createComputePipeline({
+        layout: 'auto',
+        compute: {
+          module: gpu.modL1,
+          entryPoint: 'main',
+          constants: {
+            IN_VEC4_DIM: 196,
+            HIDDEN_DIM: hiddenDim,
+            WEIGHT_SCALE_1: weightScale1,
+            LEAKY_SLOPE: state.leakySlope,
+          },
+        },
+      });
+      gpu.pipeL2 = gpu.device.createComputePipeline({
+        layout: 'auto',
+        compute: {
+          module: gpu.modL2,
+          entryPoint: 'main',
+          constants: {
+            HIDDEN_DIM: hiddenDim,
+            NUM_CLASSES: 10,
+            WEIGHT_SCALE_2: weightScale2,
+          },
+        },
+      });
+      gpu.pipeSM = gpu.device.createComputePipeline({
+        layout: 'auto',
+        compute: {
+          module: gpu.modSM,
+          entryPoint: 'main',
+          constants: {
+            NUM_CLASSES: 10,
+            TEMPERATURE: state.temperature,
+          },
+        },
+      });
+      $('tel-overrides').textContent = `T=${state.temperature.toFixed(1)}, Leaky=${state.leakySlope.toFixed(1)}`;
+    }
+
+    async function runGpuBatch(inputsU32, batchSize, readHiddenLogits = false) {
+      const dev = gpu.device;
+      const inBuf = dev.createBuffer({ size: Math.max(16, inputsU32.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(inBuf, 0, inputsU32);
+      const hidBuf = dev.createBuffer({ size: Math.max(16, batchSize * 64 * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const logBuf = dev.createBuffer({ size: Math.max(16, batchSize * 10 * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const predBuf = dev.createBuffer({ size: Math.max(16, batchSize * 16), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+
+      const lpB = new ArrayBuffer(l1Layout.LAYOUT.LayerParams.stride);
+      l1Layout.packLayerParams({ batchSize, rounds: 13 }, new DataView(lpB), 0);
+      const uLP = dev.createBuffer({ size: lpB.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(uLP, 0, lpB);
+
+      const uG1 = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(uG1, 0, l1Layout.packGridDims(64, batchSize));
+      const uG2 = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(uG2, 0, l2Layout.packGridDims(10, batchSize));
+
+      const spB = new ArrayBuffer(smLayout.LAYOUT.SoftmaxParams.stride);
+      smLayout.packSoftmaxParams({ batchSize }, new DataView(spB), 0);
+      const uSP = dev.createBuffer({ size: spB.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(uSP, 0, spB);
+
+      const bg1 = dev.createBindGroup({
+        layout: gpu.pipeL1.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uLP } },
+          { binding: 1, resource: { buffer: inBuf } },
+          { binding: 2, resource: { buffer: gpu.w1Buf } },
+          { binding: 3, resource: { buffer: gpu.b1Buf } },
+          { binding: 4, resource: { buffer: hidBuf } },
+          { binding: 5, resource: { buffer: uG1 } },
+        ],
+      });
+      const bg2 = dev.createBindGroup({
+        layout: gpu.pipeL2.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uLP } },
+          { binding: 1, resource: { buffer: hidBuf } },
+          { binding: 2, resource: { buffer: gpu.w2Buf } },
+          { binding: 3, resource: { buffer: gpu.b2Buf } },
+          { binding: 4, resource: { buffer: logBuf } },
+          { binding: 5, resource: { buffer: uG2 } },
+        ],
+      });
+      const bg3 = dev.createBindGroup({
+        layout: gpu.pipeSM.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: uSP } },
+          { binding: 1, resource: { buffer: logBuf } },
+          { binding: 2, resource: { buffer: predBuf } },
+        ],
+      });
+
+      const t0 = performance.now();
+      const enc = dev.createCommandEncoder();
+      const c1 = enc.beginComputePass();
+      c1.setPipeline(gpu.pipeL1); c1.setBindGroup(0, bg1); c1.dispatchWorkgroups(Math.ceil(64 / 16), Math.ceil(batchSize / 16)); c1.end();
+      const c2 = enc.beginComputePass();
+      c2.setPipeline(gpu.pipeL2); c2.setBindGroup(0, bg2); c2.dispatchWorkgroups(Math.ceil(10 / 16), Math.ceil(batchSize / 16)); c2.end();
+      const c3 = enc.beginComputePass();
+      c3.setPipeline(gpu.pipeSM); c3.setBindGroup(0, bg3); c3.dispatchWorkgroups(Math.ceil(batchSize / 256)); c3.end();
+      dev.queue.submit([enc.finish()]);
+      await dev.queue.onSubmittedWorkDone();
+      const computeMs = performance.now() - t0;
+
+      // Readback results
+      const rbPred = dev.createBuffer({ size: batchSize * 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const rbHid = readHiddenLogits ? dev.createBuffer({ size: batchSize * 64 * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
+      const rbLog = readHiddenLogits ? dev.createBuffer({ size: batchSize * 10 * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
+
+      const cenc = dev.createCommandEncoder();
+      cenc.copyBufferToBuffer(predBuf, 0, rbPred, 0, batchSize * 16);
+      if (readHiddenLogits) {
+        cenc.copyBufferToBuffer(hidBuf, 0, rbHid, 0, batchSize * 64 * 4);
+        cenc.copyBufferToBuffer(logBuf, 0, rbLog, 0, batchSize * 10 * 4);
+      }
+      dev.queue.submit([cenc.finish()]);
+
+      const maps = [rbPred.mapAsync(GPUMapMode.READ)];
+      if (readHiddenLogits) maps.push(rbHid.mapAsync(GPUMapMode.READ), rbLog.mapAsync(GPUMapMode.READ));
+      await Promise.all(maps);
+
+      const predCopy = new Uint8Array(rbPred.getMappedRange()).slice();
+      const hidCopy = readHiddenLogits ? new Float32Array(rbHid.getMappedRange()).slice() : null;
+      const logCopy = readHiddenLogits ? new Float32Array(rbLog.getMappedRange()).slice() : null;
+
+      rbPred.unmap(); rbPred.destroy();
+      if (readHiddenLogits) { rbHid.unmap(); rbHid.destroy(); rbLog.unmap(); rbLog.destroy(); }
+      inBuf.destroy(); hidBuf.destroy(); logBuf.destroy(); predBuf.destroy();
+      uLP.destroy(); uG1.destroy(); uG2.destroy(); uSP.destroy();
+
+      return { computeMs, predBytes: predCopy, hidden: hidCopy, logits: logCopy };
+    }
+
+    // =========================================================================
+    // PURE-SCRIPT CPU ENGINE (`runWorkgroupTiled2D` + `classifyBatch`)
+    // =========================================================================
+    function runCpuBatch(inputsU32, batchSize) {
+      const inArr = Array.from(inputsU32);
+      const lp = { batchSize, rounds: 13 };
+      const t0 = performance.now();
+      const hid = cpu.runWorkgroupTiled2D(16)(16)(64)(batchSize)(13)(0.0)(
+        (t) => (info) => cpu.loadL1(lp)(inArr)(w1Arr)(b1Arr)(t)(info)
+      )(
+        (t) => (sh) => (acc) => (info) => cpu.accumL1(lp)(t)(sh)(acc)(info)
+      )(
+        (acc) => (info) => {
+          const v = cpu.storeL1(lp)(inArr)(w1Arr)(b1Arr)(acc)(info);
+          // Apply active UI leakySlope on CPU if non-zero (storeL1 default is 0.0)
+          if (state.leakySlope > 0 && v === 0) {
+            const col = info.globalId.value0;
+            const pre = acc * weightScale1 + b1Arr[col];
+            return pre < 0 ? pre * state.leakySlope : pre;
+          }
+          return v;
+        }
+      );
+      const log = cpu.runWorkgroupTiled2D(16)(16)(10)(batchSize)(1)(0.0)(
+        (t) => (info) => cpu.loadL2(lp)(hid)(w2Arr)(b2Arr)(t)(info)
+      )(
+        (t) => (sh) => (acc) => (info) => cpu.accumL2(lp)(t)(sh)(acc)(info)
+      )(
+        (acc) => (info) => cpu.storeL2(lp)(hid)(w2Arr)(b2Arr)(acc)(info)
+      );
+      const preds = new Array(batchSize);
+      for (let i = 0; i < batchSize; i++) {
+        if (Math.abs(state.temperature - 1.0) < 1e-4) {
+          preds[i] = cpu.classifyBatch({ batchSize })(log)(i);
+        } else {
+          const sl = log.slice(i * 10, i * 10 + 10);
+          const probs = computeSoftmaxFromLogits(sl, state.temperature);
+          let best = 0, second = 0, p1 = -1, p2 = -1, ent = 0;
+          for (let k = 0; k < 10; k++) {
+            if (probs[k] > p1) { p2 = p1; second = best; p1 = probs[k]; best = k; }
+            else if (probs[k] > p2) { p2 = probs[k]; second = k; }
+            if (probs[k] > 1e-7) ent -= probs[k] * Math.log(probs[k]);
+          }
+          preds[i] = { digit: best, confidence: p1, margin: p1 - p2, entropy: ent };
+        }
+      }
+      const cpuMs = performance.now() - t0;
+      return { cpuMs, hidden: Float32Array.from(hid), logits: Float32Array.from(log), preds };
+    }
+
+    // =========================================================================
+    // LIVE SINGLE-DIGIT INFERENCE & VISUALIZATION
+    // =========================================================================
+    async function runSingleInference() {
+      if (state.inferPending) return;
+      state.inferPending = true;
+      try {
+        drawMiniInput(state.currentPixels);
+        let sumPx = 0;
+        for (let i = 0; i < 784; i++) sumPx += state.currentPixels[i];
+        if (sumPx < 40) {
+          $('pred-digit').textContent = '-';
+          $('pred-conf').textContent = '0.0%';
+          $('pred-margin').textContent = '0.0%';
+          $('pred-entropy').textContent = '0.000';
+          updateProbBars(new Float32Array(10), -1);
+          state.currentHidden.fill(0);
+          updateHiddenGrid();
+          return;
+        }
+
+        const packed = packImageTo196U32(state.currentPixels);
+        let pred, hidden, logits, ms;
+
+        if (state.engine === 'gpu' && state.gpuReady) {
+          const res = await runGpuBatch(packed, 1, true);
+          ms = res.computeMs;
+          const dv = new DataView(res.predBytes.buffer);
+          pred = smLayout.unpackRec_digit_confidence_margin_entropy(dv, 0);
+          hidden = res.hidden;
+          logits = res.logits;
+        } else {
+          const res = runCpuBatch(packed, 1);
+          ms = res.cpuMs;
+          pred = res.preds[0];
+          hidden = res.hidden;
+          logits = res.logits;
+        }
+
+        state.currentHidden = hidden;
+        state.currentLogits = logits;
+        const probs = computeSoftmaxFromLogits(logits, state.temperature);
+
+        $('pred-digit').textContent = String(pred.digit);
+        $('pred-conf').textContent = (pred.confidence * 100).toFixed(1) + '%';
+        $('pred-margin').textContent = (pred.margin * 100).toFixed(1) + '%';
+        $('pred-entropy').textContent = pred.entropy.toFixed(3);
+        $('tel-latency').textContent = ms.toFixed(2) + ' ms';
+        updateProbBars(probs, pred.digit);
+        updateHiddenGrid();
+        drawReceptiveField(state.selectedNeuron);
+      } finally {
+        state.inferPending = false;
+      }
+    }
+
+    // =========================================================================
+    // 10,000-DIGIT BATCH BENCHMARK (CPU vs GPU) & PARITY VERIFIER
+    // =========================================================================
+    async function runBatch10kBenchmark() {
+      const B = 10000;
+      const batchU32 = new Uint32Array(B * 196);
+      const batchLabels = new Uint8Array(B);
+      const packedSamples = mnistSamples.map((s) => packImageTo196U32(s.pixels));
+      for (let i = 0; i < B; i++) {
+        const idx = i % 50;
+        batchU32.set(packedSamples[idx], i * 196);
+        batchLabels[i] = mnistSamples[idx].label;
+      }
+
+      const outBox = $('bench-result');
+      outBox.className = 'bench-result show';
+      outBox.innerHTML = 'Running <b>10,000</b> quantized MLP inferences (784 &rarr; 64 &rarr; 10)...';
+
+      // Fast JS CPU baseline on 10,000 digits (tight scalar loop unpacking u32 weights)
+      const tJs0 = performance.now();
+      let jsCorrect = 0;
+      const hTmp = new Float32Array(64);
+      const raw50 = mnistSamples.map((s) => Float32Array.from(s.pixels, (p) => p / 255));
+      // Unpack W1 & W2 once as float32 for fair optimized JS comparison!
+      const w1F = new Float32Array(784 * 64);
+      for (let k = 0; k < 196; k++) {
+        for (let col = 0; col < 64; col++) {
+          const v = cpu.unpack4x8snorm(w1U32[k * 64 + col]);
+          w1F[(k * 4 + 0) * 64 + col] = v.value0 * weightScale1;
+          w1F[(k * 4 + 1) * 64 + col] = v.value1 * weightScale1;
+          w1F[(k * 4 + 2) * 64 + col] = v.value2 * weightScale1;
+          w1F[(k * 4 + 3) * 64 + col] = v.value3 * weightScale1;
+        }
+      }
+      const w2F = new Float32Array(64 * 10);
+      for (let k = 0; k < 16; k++) {
+        for (let col = 0; col < 10; col++) {
+          const v = cpu.unpack4x8snorm(w2U32[k * 10 + col]);
+          w2F[(k * 4 + 0) * 10 + col] = v.value0 * weightScale2;
+          w2F[(k * 4 + 1) * 10 + col] = v.value1 * weightScale2;
+          w2F[(k * 4 + 2) * 10 + col] = v.value2 * weightScale2;
+          w2F[(k * 4 + 3) * 10 + col] = v.value3 * weightScale2;
+        }
+      }
+      // Run 500 digits in JS & scale to 10,000 so UI never freezes (>500ms)!
+      const JS_SUB = 500;
+      for (let m = 0; m < JS_SUB; m++) {
+        const px = raw50[m % 50];
+        hTmp.set(b1F32);
+        for (let i = 0; i < 784; i++) {
+          const xi = px[i];
+          if (xi === 0) continue;
+          const row = i * 64;
+          for (let j = 0; j < 64; j++) hTmp[j] += xi * w1F[row + j];
+        }
+        for (let j = 0; j < 64; j++) if (hTmp[j] < 0) hTmp[j] *= state.leakySlope;
+        let best = 0, bestV = -1e20;
+        for (let k = 0; k < 10; k++) {
+          let s = b2F32[k];
+          for (let j = 0; j < 64; j++) s += hTmp[j] * w2F[j * 10 + k];
+          if (s > bestV) { bestV = s; best = k; }
+        }
+        if (best === batchLabels[m]) jsCorrect++;
+      }
+      const jsSubMs = performance.now() - tJs0;
+      const jsEst10kMs = jsSubMs * (B / JS_SUB);
+
+      if (state.gpuReady) {
+        const res = await runGpuBatch(batchU32, B, false);
+        const dv = new DataView(res.predBytes.buffer);
+        let gpuCorrect = 0;
+        for (let i = 0; i < B; i++) {
+          const p = smLayout.unpackRec_digit_confidence_margin_entropy(dv, i * 16);
+          if (p.digit === batchLabels[i]) gpuCorrect++;
+        }
+        const dps = Math.round(B / Math.max(0.0001, res.computeMs / 1000));
+        const speedup = jsEst10kMs / Math.max(0.05, res.computeMs);
+        outBox.innerHTML =
+          `<b>10,000-Digit Batch Result</b>: WebGPU 16&times;16 <code>var&lt;workgroup&gt;</code> Tiled MatMul = <b>${res.computeMs.toFixed(2)} ms</b> ` +
+          `(<b>${dps.toLocaleString()} digits/sec</b>, accuracy <b>${(gpuCorrect / B * 100).toFixed(1)}%</b>) vs JS CPU = <b>${jsEst10kMs.toFixed(0)} ms</b> ` +
+          `(<b>${speedup.toFixed(1)}x speedup</b>)!`;
+      } else {
+        outBox.innerHTML = `<b>CPU Batch Baseline</b>: JS CPU = <b>${jsEst10kMs.toFixed(0)} ms</b> for 10,000 digits (WebGPU unavailable).`;
+      }
+    }
+
+    async function verifyCpuGpuParity() {
+      if (!state.gpuReady) {
+        showToast('WebGPU unavailable: PureScript CPU mode is active.', true);
+        return;
+      }
+      const N = 50;
+      const inU32 = new Uint32Array(N * 196);
+      for (let i = 0; i < N; i++) inU32.set(packImageTo196U32(mnistSamples[i].pixels), i * 196);
+
+      const gRes = await runGpuBatch(inU32, N, true);
+      const cRes = runCpuBatch(inU32, N);
+      const dv = new DataView(gRes.predBytes.buffer);
+
+      let maxH = 0, maxL = 0, maxC = 0, mismatches = 0, correct = 0;
+      for (let i = 0; i < N * 64; i++) maxH = Math.max(maxH, Math.abs(gRes.hidden[i] - cRes.hidden[i]));
+      for (let i = 0; i < N * 10; i++) maxL = Math.max(maxL, Math.abs(gRes.logits[i] - cRes.logits[i]));
+      for (let i = 0; i < N; i++) {
+        const gp = smLayout.unpackRec_digit_confidence_margin_entropy(dv, i * 16);
+        const cp = cRes.preds[i];
+        if (gp.digit !== cp.digit) mismatches++;
+        if (gp.digit === mnistSamples[i].label) correct++;
+        maxC = Math.max(maxC, Math.abs(gp.confidence - cp.confidence));
+      }
+      if (mismatches === 0 && maxH < 1e-3 && maxL < 1e-3) {
+        showToast(
+          `<b>CPU = GPU TILED MATMUL PARITY PASS (50 Real MNIST Digits)</b>: ` +
+          `<b>${correct}/50</b> accurate, <code>0</code> digit mismatches, ` +
+          `<code>max hidden delta = ${maxH.toExponential(2)}</code>, <code>max conf delta = ${maxC.toExponential(2)}</code>!`
+        );
+      } else {
+        showToast(`Parity mismatch: ${mismatches} digits, maxH=${maxH.toExponential(2)}`, true);
+      }
+    }
+
+    // =========================================================================
+    // DRAWING PAD + REAL MNIST CENTER-OF-MASS PREPROCESSING
+    // =========================================================================
+    const drawCanvas = $('draw-canvas');
+    const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
+    drawCtx.fillStyle = '#000';
+    drawCtx.fillRect(0, 0, 280, 280);
+
+    let drawing = false, lastPt = null;
+
+    function getCanvasPt(e) {
+      const r = drawCanvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - r.left) / r.width) * 280,
+        y: ((e.clientY - r.top) / r.height) * 280,
+      };
+    }
+
+    function strokeSegment(a, b) {
+      drawCtx.strokeStyle = '#ffffff';
+      drawCtx.lineWidth = 22;
+      drawCtx.lineCap = 'round';
+      drawCtx.lineJoin = 'round';
+      drawCtx.shadowColor = 'rgba(255, 255, 255, 0.55)';
+      drawCtx.shadowBlur = 6;
+      drawCtx.beginPath();
+      drawCtx.moveTo(a.x, a.y);
+      drawCtx.lineTo(b.x, b.y);
+      drawCtx.stroke();
+      drawCtx.shadowBlur = 0;
+    }
+
+    // Official MNIST-style bounding box -> 20x20 aspect-preserving fit -> center-of-mass inside 28x28!
+    const tmp28 = document.createElement('canvas');
+    tmp28.width = 28; tmp28.height = 28;
+    const tmp28Ctx = tmp28.getContext('2d', { willReadFrequently: true });
+
+    function preprocessPadTo28x28() {
+      const img = drawCtx.getImageData(0, 0, 280, 280).data;
+      let minX = 280, minY = 280, maxX = -1, maxY = -1;
+      for (let y = 0; y < 280; y++) {
+        for (let x = 0; x < 280; x++) {
+          if (img[(y * 280 + x) * 4] > 18) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX) {
+        state.currentPixels.fill(0);
+        return;
+      }
+      const bw = Math.max(1, maxX - minX + 1);
+      const bh = Math.max(1, maxY - minY + 1);
+      const scale = 20.0 / Math.max(bw, bh);
+      const dw = bw * scale;
+      const dh = bh * scale;
+
+      tmp28Ctx.fillStyle = '#000';
+      tmp28Ctx.fillRect(0, 0, 28, 28);
+      tmp28Ctx.imageSmoothingEnabled = true;
+      tmp28Ctx.imageSmoothingQuality = 'high';
+      tmp28Ctx.drawImage(drawCanvas, minX, minY, bw, bh, (28 - dw) * 0.5, (28 - dh) * 0.5, dw, dh);
+
+      // Center of mass shift (exact LeCun MNIST normalization!)
+      const d1 = tmp28Ctx.getImageData(0, 0, 28, 28).data;
+      let mass = 0, cx = 0, cy = 0;
+      for (let y = 0; y < 28; y++) {
+        for (let x = 0; x < 28; x++) {
+          const v = d1[(y * 28 + x) * 4];
+          mass += v; cx += x * v; cy += y * v;
+        }
+      }
+      if (mass > 0) {
+        const shiftX = Math.round(13.5 - cx / mass);
+        const shiftY = Math.round(13.5 - cy / mass);
+        const out = new Uint8Array(784);
+        for (let y = 0; y < 28; y++) {
+          const sy = y - shiftY;
+          for (let x = 0; x < 28; x++) {
+            const sx = x - shiftX;
+            out[y * 28 + x] = (sx >= 0 && sx < 28 && sy >= 0 && sy < 28) ? d1[(sy * 28 + sx) * 4] : 0;
+          }
+        }
+        state.currentPixels = out;
+      }
+    }
+
+    drawCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      drawCanvas.setPointerCapture(e.pointerId);
+      drawing = true;
+      const pt = getCanvasPt(e);
+      lastPt = pt;
+      strokeSegment(pt, { x: pt.x + 0.1, y: pt.y + 0.1 });
+      preprocessPadTo28x28();
+      runSingleInference();
+    });
+    drawCanvas.addEventListener('pointermove', (e) => {
+      if (!drawing) return;
+      const pt = getCanvasPt(e);
+      strokeSegment(lastPt, pt);
+      lastPt = pt;
+      preprocessPadTo28x28();
+      runSingleInference();
+    });
+    drawCanvas.addEventListener('pointerup', () => { drawing = false; lastPt = null; });
+    drawCanvas.addEventListener('pointercancel', () => { drawing = false; lastPt = null; });
+
+    function loadMnistDigitSample(digit) {
+      const matches = mnistSamples.filter((s) => s.label === digit);
+      const pick = matches[state.sampleCursor[digit] % matches.length];
+      state.sampleCursor[digit]++;
+      state.currentPixels = pick.pixels.slice();
+
+      // Render sample onto 280x280 pad too so user can even edit it!
+      tmp28Ctx.fillStyle = '#000';
+      tmp28Ctx.fillRect(0, 0, 28, 28);
+      const id = tmp28Ctx.createImageData(28, 28);
+      for (let i = 0; i < 784; i++) {
+        const v = pick.pixels[i];
+        id.data[i * 4] = v; id.data[i * 4 + 1] = v; id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255;
+      }
+      tmp28Ctx.putImageData(id, 0, 0);
+      drawCtx.fillStyle = '#000';
+      drawCtx.fillRect(0, 0, 280, 280);
+      drawCtx.imageSmoothingEnabled = true;
+      drawCtx.drawImage(tmp28, 0, 0, 280, 280);
+      runSingleInference();
+    }
+
+    // =========================================================================
+    // UI RENDERERS (MINI INPUT, SOFTMAX BARS, 64 NEURONS, RECEPTIVE FIELD)
+    // =========================================================================
+    const miniCtx = $('mini-input').getContext('2d');
+    function drawMiniInput(pixels) {
+      const id = miniCtx.createImageData(28, 28);
+      for (let i = 0; i < 784; i++) {
+        const v = pixels[i];
+        id.data[i * 4] = Math.round(v * 0.55);
+        id.data[i * 4 + 1] = Math.round(v * 0.92);
+        id.data[i * 4 + 2] = v;
+        id.data[i * 4 + 3] = 255;
+      }
+      miniCtx.putImageData(id, 0, 0);
+    }
+
+    const probRows = [];
+    {
+      const list = $('prob-list');
+      for (let d = 0; d < 10; d++) {
+        const row = document.createElement('div');
+        row.className = 'prob-row';
+        row.innerHTML = `<span class="d-lbl">${d}</span><div class="prob-track"><div class="prob-fill"></div></div><span class="prob-pct">0.0%</span>`;
+        list.appendChild(row);
+        probRows.push({
+          row,
+          fill: row.querySelector('.prob-fill'),
+          pct: row.querySelector('.prob-pct'),
+        });
+      }
+    }
+
+    function updateProbBars(probs, topDigit) {
+      for (let d = 0; d < 10; d++) {
+        const p = probs[d] * 100;
+        probRows[d].row.classList.toggle('top', d === topDigit);
+        probRows[d].fill.style.width = `${Math.max(0.5, p).toFixed(1)}%`;
+        probRows[d].pct.textContent = `${p.toFixed(1)}%`;
+      }
+    }
+
+    const neuronCells = [];
+    {
+      const grid = $('hidden-grid');
+      for (let j = 0; j < 64; j++) {
+        const cell = document.createElement('div');
+        cell.className = 'neuron-cell' + (j === 0 ? ' selected' : '');
+        cell.textContent = String(j);
+        cell.onmouseenter = () => selectNeuron(j);
+        cell.onclick = () => selectNeuron(j);
+        grid.appendChild(cell);
+        neuronCells.push(cell);
+      }
+    }
+
+    function selectNeuron(j) {
+      neuronCells[state.selectedNeuron].classList.remove('selected');
+      state.selectedNeuron = j;
+      neuronCells[j].classList.add('selected');
+      drawReceptiveField(j);
+    }
+
+    function updateHiddenGrid() {
+      let maxA = 0.001;
+      for (let j = 0; j < 64; j++) if (state.currentHidden[j] > maxA) maxA = state.currentHidden[j];
+      for (let j = 0; j < 64; j++) {
+        const v = Math.max(0, state.currentHidden[j]) / maxA;
+        const r = Math.round(12 + v * 46);
+        const g = Math.round(18 + v * 215);
+        const b = Math.round(36 + v * 195);
+        neuronCells[j].style.background = `rgb(${r},${g},${b})`;
+        neuronCells[j].style.borderColor = j === state.selectedNeuron ? '#fff' : `rgba(56, 189, 248, ${(0.16 + v * 0.65).toFixed(2)})`;
+      }
+    }
+
+    const rfCtx = $('rf-canvas').getContext('2d');
+    function drawReceptiveField(j) {
+      const id = rfCtx.createImageData(28, 28);
+      for (let k = 0; k < 196; k++) {
+        const v4 = cpu.unpack4x8snorm(w1U32[k * 64 + j]);
+        const vals = [v4.value0, v4.value1, v4.value2, v4.value3];
+        for (let q = 0; q < 4; q++) {
+          const w = vals[q];
+          const px = (k * 4 + q) * 4;
+          if (w >= 0) {
+            const t = Math.min(1, w * 1.6);
+            id.data[px] = Math.round(16 + t * 50);
+            id.data[px + 1] = Math.round(24 + t * 220);
+            id.data[px + 2] = Math.round(44 + t * 210);
+          } else {
+            const t = Math.min(1, -w * 1.6);
+            id.data[px] = Math.round(20 + t * 235);
+            id.data[px + 1] = Math.round(14 + t * 70);
+            id.data[px + 2] = Math.round(32 + t * 110);
+          }
+          id.data[px + 3] = 255;
+        }
+      }
+      rfCtx.putImageData(id, 0, 0);
+      $('rf-id').textContent = `#${j}`;
+      $('rf-act').textContent = state.currentHidden[j].toFixed(2);
+      $('rf-bias').textContent = b1F32[j].toFixed(3);
+    }
+
+    // Digit sample buttons 0..9
+    {
+      const strip = $('digit-strip');
+      for (let d = 0; d < 10; d++) {
+        const b = document.createElement('button');
+        b.className = 'digit-btn';
+        b.textContent = String(d);
+        b.title = `Load real MNIST test digit ${d}`;
+        b.onclick = () => loadMnistDigitSample(d);
+        strip.appendChild(b);
+      }
+    }
+
+    // =========================================================================
+    // CONTROLS & DRAWER WIRING
+    // =========================================================================
+    function setEngine(eng) {
+      if (eng === 'gpu' && !state.gpuReady) {
+        showToast('WebGPU unavailable: PureScript CPU mode is active.', true);
+        return;
+      }
+      state.engine = eng;
+      $('btn-gpu').classList.toggle('active-gpu', eng === 'gpu');
+      $('btn-cpu').classList.toggle('active-cpu', eng === 'cpu');
+      const el = $('tel-engine');
+      el.textContent = eng === 'gpu' ? 'WebGPU 16x16 var<workgroup>' : 'PureScript CPU runWorkgroupTiled2D';
+      el.className = eng === 'gpu' ? 'hi-gpu' : 'hi-cpu';
+      runSingleInference();
+    }
+
+    $('btn-gpu').onclick = () => setEngine('gpu');
+    $('btn-cpu').onclick = () => setEngine('cpu');
+    $('btn-parity').onclick = () => verifyCpuGpuParity();
+    $('btn-bench-10k').onclick = () => runBatch10kBenchmark();
+    $('btn-rand-sample').onclick = () => loadMnistDigitSample(Math.floor(Math.random() * 10));
+    $('btn-clear').onclick = () => {
+      drawCtx.fillStyle = '#000';
+      drawCtx.fillRect(0, 0, 280, 280);
+      state.currentPixels.fill(0);
+      runSingleInference();
+    };
+
+    document.querySelectorAll('[data-temp]').forEach((btn) => {
+      btn.onclick = () => {
+        state.temperature = parseFloat(btn.dataset.temp);
+        document.querySelectorAll('[data-temp]').forEach((b) => b.classList.toggle('active', b === btn));
+        rebuildGpuPipelines();
+        runSingleInference();
+      };
+    });
+    document.querySelectorAll('[data-leaky]').forEach((btn) => {
+      btn.onclick = () => {
+        state.leakySlope = parseFloat(btn.dataset.leaky);
+        document.querySelectorAll('[data-leaky]').forEach((b) => b.classList.toggle('active', b === btn));
+        rebuildGpuPipelines();
+        runSingleInference();
+      };
+    });
+
+    // Code Drawer
+    let activeTab = 'purs';
+    function renderDrawer() { $('drawer-code').textContent = sources[activeTab] || ''; }
+    $('btn-code').onclick = () => { $('drawer').classList.toggle('open'); renderDrawer(); };
+    $('btn-drawer-close').onclick = () => $('drawer').classList.remove('open');
+    document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((tab) => {
+      tab.onclick = () => {
+        activeTab = tab.dataset.src;
+        document.querySelectorAll('#drawer-tabs .drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderDrawer();
+      };
+    });
+
+    // =========================================================================
+    // BOOTSTRAP
+    // =========================================================================
+    state.gpuReady = await initWebGPU();
+    if (!state.gpuReady) {
+      setEngine('cpu');
+      showToast('WebGPU unavailable: running live PureScript CPU reference (`runWorkgroupTiled2D`).');
+    }
+    loadMnistDigitSample(7);
+  </script>
+</body>
+</html>

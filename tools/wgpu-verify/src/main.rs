@@ -18,11 +18,19 @@ fn validate_wgsl(path: &str) -> Result<String, String> {
         .validate(&module)
         .map_err(|e| format!("WGSL validation error in {path}:\n{}", e.emit_to_string(&source)))?;
 
+    // Process WGSL pipeline-overridable constants (using defaults) before Metal MSL lowering
+    let (msl_module, msl_info) = naga::back::pipeline_constants::process_overrides(
+        &module,
+        &info,
+        &naga::back::PipelineConstants::default(),
+    )
+    .map_err(|e| format!("Override specialization error for {path}: {e:?}"))?;
+
     // Also verify Metal Shading Language lowering (Apple Silicon Metal 2.1+)
     let mut msl_options = naga::back::msl::Options::default();
     msl_options.lang_version = (2, 1);
     let msl_pipeline = naga::back::msl::PipelineOptions::default();
-    let _ = naga::back::msl::write_string(&module, &info, &msl_options, &msl_pipeline)
+    let _ = naga::back::msl::write_string(&msl_module, &msl_info, &msl_options, &msl_pipeline)
         .map_err(|e| format!("MSL lowering error for {path}: {e:?}"))?;
 
     Ok(source)
@@ -2998,11 +3006,34 @@ fn run_image(
 
 fn run_multi(
     wgsl_path: &str,
-    workgroups_x: u32,
+    workgroups_spec: &str,
     params_path: &str,
     specs: &[String],
 ) -> Result<(), String> {
     let source = validate_wgsl(wgsl_path)?;
+    let wg_parts: Vec<u32> = workgroups_spec
+        .split(',')
+        .map(|s| s.trim().parse::<u32>().unwrap_or(1).max(1))
+        .collect();
+    let wg_x = *wg_parts.get(0).unwrap_or(&1);
+    let wg_y = *wg_parts.get(1).unwrap_or(&1);
+    let wg_z = *wg_parts.get(2).unwrap_or(&1);
+
+    let mut const_map: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    let mut buf_specs: Vec<&String> = Vec::new();
+    for spec in specs {
+        if let Some(rest) = spec.strip_prefix("const:") {
+            let parts: Vec<&str> = rest.splitn(2, '=').collect();
+            if parts.len() != 2 {
+                return Err(format!("Invalid const spec '{spec}', expected const:NAME=VALUE"));
+            }
+            let val: f64 = parts[1].parse().map_err(|e| format!("Invalid float in {spec}: {e}"))?;
+            const_map.insert(parts[0].to_string(), val);
+        } else {
+            buf_specs.push(spec);
+        }
+    }
+
     pollster::block_on(async {
         let instance = wgpu::Instance::default();
         let adapter = instance
@@ -3028,7 +3059,10 @@ fn run_multi(
             layout: None,
             module: &module,
             entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &const_map,
+                ..Default::default()
+            },
             cache: None,
         });
 
@@ -3050,8 +3084,19 @@ fn run_multi(
             next_binding += 1;
         }
 
-        for spec in specs {
-            if let Some(rest) = spec.strip_prefix("ro:") {
+        for spec in buf_specs {
+            if let Some(rest) = spec.strip_prefix("u:") {
+                let data = fs::read(rest).map_err(|e| format!("Failed to read {rest}: {e}"))?;
+                let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("u-buf"),
+                    contents: &data,
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let idx = bufs.len();
+                bufs.push(buf);
+                entries_meta.push((next_binding, idx));
+                next_binding += 1;
+            } else if let Some(rest) = spec.strip_prefix("ro:") {
                 let data = fs::read(rest).map_err(|e| format!("Failed to read {rest}: {e}"))?;
                 let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("ro-buf"),
@@ -3080,7 +3125,7 @@ fn run_multi(
                 rw_outs.push((idx, parts[1].to_string(), byte_len));
                 next_binding += 1;
             } else {
-                return Err(format!("Unknown buffer spec '{spec}', expected ro:<in> or rw:<in>:<out>"));
+                return Err(format!("Unknown buffer spec '{spec}', expected u:<in>, ro:<in>, rw:<in>:<out>, or const:K=V"));
             }
         }
 
@@ -3103,7 +3148,7 @@ fn run_multi(
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
             cpass.set_pipeline(&pipeline);
             cpass.set_bind_group(0, &bind_group, &[]);
-            cpass.dispatch_workgroups(workgroups_x.max(1), 1, 1);
+            cpass.dispatch_workgroups(wg_x, wg_y, wg_z);
         }
         queue.submit(Some(encoder.finish()));
         device.poll(wgpu::Maintain::Wait);
@@ -3131,8 +3176,8 @@ fn run_multi(
         }
 
         println!(
-            "{{\"adapter\":{:?},\"backend\":{:?},\"workgroupsX\":{},\"gpuMs\":{:.4}}}",
-            adapter_info.name, format!("{:?}", adapter_info.backend), workgroups_x, gpu_ms
+            "{{\"adapter\":{:?},\"backend\":{:?},\"workgroups\":[{},{},{}],\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), wg_x, wg_y, wg_z, gpu_ms
         );
         Ok(())
     })
@@ -3496,8 +3541,7 @@ fn main() {
             if args.len() < 6 {
                 Err("Missing arguments for `run-multi`".to_string())
             } else {
-                let wgs: u32 = args[3].parse().unwrap_or(1);
-                run_multi(&args[2], wgs, &args[4], &args[5..])
+                run_multi(&args[2], &args[3], &args[4], &args[5..])
             }
         }
         "render-storage" => {

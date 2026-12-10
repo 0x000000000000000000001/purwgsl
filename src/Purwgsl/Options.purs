@@ -50,6 +50,7 @@ type CliOptions =
   , fragment :: Maybe String
   , workgroupSize :: WorkgroupSize
   , explicitWorkgroupSize :: Boolean
+  , enableF16 :: Boolean
   , outWgsl :: Maybe String
   , outLayout :: Maybe String
   , outDir :: String
@@ -87,6 +88,7 @@ defaultOptions =
   , fragment: Nothing
   , workgroupSize: { x: 64, y: 1, z: 1 }
   , explicitWorkgroupSize: false
+  , enableF16: false
   , outWgsl: Nothing
   , outLayout: Nothing
   , outDir: "dist"
@@ -116,6 +118,7 @@ Options:
   --vertex <name>         Exported pure vertex function (paired with --fragment)
   --fragment <name>       Exported pure fragment function (fullscreen or paired with --vertex)
   --workgroup-size <x[,y[,z]]>  Compute workgroup size (default: 64 for 1D, 8,8 for 2D)
+  --enable-f16            Emit WGSL `enable f16;` and lower Purwgsl.Half to native f16/vec4<f16>
   --out-dir <dir>         Output directory for .wgsl and .layout.js (default: dist)
   --out <file.wgsl>       Explicit output path for generated WGSL file
   --layout <file.js>      Explicit output path for generated host JS layout bridge
@@ -158,6 +161,7 @@ parseOptions args =
       "--force" -> go rest (opts { forceBuild = true })
       "--strict" -> go rest (opts { strictWarnings = true })
       "--json-errors" -> go rest (opts { jsonErrors = true })
+      "--enable-f16" -> go rest (opts { enableF16 = true })
       "--output" -> needArg "--output" rest \val rest' -> go rest' (opts { outputDir = val, explicitOutput = true })
       "--project-dir" -> needArg "--project-dir" rest \val rest' -> go rest' (opts { projectDir = val })
       "--spago-package" -> needArg "--spago-package" rest \val rest' -> go rest' (opts { spagoPackage = Just val })

@@ -138,6 +138,7 @@ runCompile opts = do
       , fragment: opts.fragment
       , workgroupSize: opts.workgroupSize
       , explicitWorkgroupSize: opts.explicitWorkgroupSize
+      , enableF16: opts.enableF16
       , paramsName: opts.paramsName
       , itemName: opts.itemName
       , vertexName: opts.vertexName

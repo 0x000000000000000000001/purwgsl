@@ -17,7 +17,7 @@
 
 ---
 
-## Overview (16 items, future 4×4 grid)
+## Overview (17/17 completed)
 
 | # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
@@ -37,7 +37,7 @@
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization (`Purwgsl.Hof`), floated `LetRec` loops, progressive multi-frame `vec4<f32>` HDR accumulation | ✅ Done |
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | ADT compaction (payload-free enums lowered to bare `u32`), bit-packed 4-byte cell states, race-free 2x2 Margolus neighborhoods | ✅ Done |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel single-module compilation (`--kernels`), unified bindings & shared structs/helpers, `ENTRYPOINTS` pass graph | ✅ Done |
-| **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (with `f32` fallback), workgroup reductions, bit-level FFT intrinsics & async readback | ⬜ Planned |
+| **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (`Purwgsl.Half` with `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`/`ctz`/`flb`/`popcnt`), workgroup reductions & async readback | ✅ Done |
 
 ---
 
@@ -184,9 +184,11 @@
   - **Declarative multi-pass host metadata**: exports `ENTRYPOINTS` and `SHADER.mode = "multi-kernel"` in `*.layout.js` for clean single-`GPUShaderModule` pipeline orchestration.
 - **Demo highlights:** interactive 256x160 incompressible Navier-Stokes smoke & dye simulation running 23 compute passes/frame from ONE `.wgsl` file (splat, vorticity confinement, semi-Lagrangian bilinear advection, divergence, 18x Jacobi Poisson pressure solver, Helmholtz-Hodge projection), 4 live visualization modes (`DyeGlow | Vorticity | VelocityField | PressureMap`), PureScript CPU fallback, and full 6-kernel CPU ≡ GPU parity verification.
 
-#### [ ] #17 · Neural Cellular Automata & GPU Audio FFT
+#### [x] #17 · Neural Cellular Automata & GPU Audio FFT
+- **Live:** [`docs/nca-fft/`](https://0x000000000000000000001.github.io/purwgsl/nca-fft/) (`demo/nca-fft/`).
 - **New `purwgsl` capabilities:**
-  - **WGSL `enable f16;` extension** (half-precision math for AI workloads) with automatic `f32` fallback when the adapter lacks `shader-f16`.
-  - **Parallel workgroup reductions** (reusable max/sum reductions for numerically stable `softmax` and `layerNorm`), **bit-level FFT intrinsics** (`reverseBits`, `countTrailingZeros`, `firstLeadingBit`, `countOneBits`), and typed async GPU -> CPU readback.
-  - **Static kernel fusion** (Sobel perception + per-cell MLP layers with zero intermediate buffers).
-- **Demo highlights:** a living neural organism that grows and **self-regenerates** the PureScript / `purwgsl` emblem even after you cut chunks out with your mouse or finger.
+  - **WGSL `enable f16;` extension (`--enable-f16` + `Purwgsl.Half`)**: first-class `Half` (`f16`) and `Vec4h` (`vec4<f16>`) math ops (`dot4h`, `add4h`, `scale4h`, `clamp4h`, `maxH`) with **automatic `f32` / `vec4<f32>` fallback** when compiled without `--enable-f16`, plus `REQUIRES_F16` metadata in `*.layout.js`.
+  - **Static kernel fusion**: fused single-pass NCA (`stepNca`) computing 3x3 Sobel X + Sobel Y + identity perception (`36` ch) -> `32`-neuron hidden ReLU layer -> `12`-channel residual update in hardware `vec4<f16>` registers with zero intermediate buffers.
+  - **Bit-level FFT intrinsics (`Purwgsl.UInt`)**: exact W3C WGSL §17.6 `reverseBits`, `countTrailingZeros`, `firstLeadingBit`, and `countOneBits` with bit-exact CPU JS parity.
+  - **Reusable parallel `var<workgroup>` reductions (`Purwgsl.Workgroup`)**: `reduceStepSum` and `reduceStepMax` tree reductions + typed async GPU -> CPU `mapAsync` readback.
+- **Demo highlights:** trained 12-channel self-regenerating neural organism that grows and heals the glowing `purwgsl` lightning bolt emblem from a single center seed cell even after slicing chunks out with your mouse or finger, paired with a live 256-point GPU Cooley-Tukey Radix-2 Audio & Synth FFT spectrum analyzer with live workgroup peak/RMS readback and CPU ≡ GPU parity verification.

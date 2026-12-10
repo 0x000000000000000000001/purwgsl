@@ -138,6 +138,18 @@ const demos = [
       'fluid-sim.cpu.js', 'FluidSim.purs',
     ],
   },
+  {
+    slug: 'nca-fft',
+    files: [
+      'nca-step-f16.wgsl', 'nca-step-f16.layout.js',
+      'nca-step-f32.wgsl', 'nca-step-f32.layout.js',
+      'nca-render.wgsl', 'nca-render.layout.js',
+      'fft-radix2.wgsl', 'fft-radix2.layout.js',
+      'reduce-max.wgsl', 'reduce-max.layout.js',
+      'reduce-sum.wgsl', 'reduce-sum.layout.js',
+      'nca-fft.cpu.js', 'NcaFft.purs', 'nca-weights.bin',
+    ],
+  },
 ];
 
 for (const demo of demos) {

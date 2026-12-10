@@ -19,6 +19,7 @@ printModule mod =
   let
     sections = Array.filter (\s -> s /= "")
       [ String.joinWith "\n" (map (\h -> "// " <> h) mod.header)
+      , String.joinWith "\n" (map (\e -> "enable " <> e <> ";") mod.enables)
       , String.joinWith "\n" (map printOverride mod.overrides)
       , String.joinWith "\n\n" (map printStruct mod.structs)
       , String.joinWith "\n" (map printBinding mod.bindings)
@@ -105,6 +106,7 @@ printParam p =
 printType :: WgslType -> String
 printType = case _ of
   TF32 -> "f32"
+  TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
   TBool -> "bool"
@@ -112,6 +114,7 @@ printType = case _ of
   TVec2 -> "vec2<f32>"
   TVec3 -> "vec3<f32>"
   TVec4 -> "vec4<f32>"
+  TVec4h -> "vec4<f16>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
   TVec3i -> "vec3<i32>"

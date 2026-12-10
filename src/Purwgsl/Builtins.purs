@@ -52,6 +52,12 @@ data BuiltinLowering
   | BuiltinUIntOp String WgslType
   | BuiltinUIntFn String Int WgslType
   | BuiltinOverride WgslType
+  | BuiltinHalfTo
+  | BuiltinHalfFrom
+  | BuiltinVec4hTo
+  | BuiltinVec4hFrom
+  | BuiltinVec4hCtor
+  | BuiltinHalfDot
 
 lookupBuiltin :: Qualified Ident -> Maybe BuiltinLowering
 lookupBuiltin q = Map.lookup q builtinMap
@@ -303,6 +309,33 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Purwgsl.UInt" "unpack4x8snorm") (BuiltinUIntFn "unpack4x8snorm" 1 TVec4)
   , Tuple (qIdent "Purwgsl.UInt" "pack4x8unorm") (BuiltinUIntFn "pack4x8unorm" 1 TU32)
   , Tuple (qIdent "Purwgsl.UInt" "unpack4x8unorm") (BuiltinUIntFn "unpack4x8unorm" 1 TVec4)
+  , Tuple (qIdent "Purwgsl.UInt" "reverseBits") (BuiltinUIntFn "reverseBits" 1 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "countTrailingZeros") (BuiltinUIntFn "countTrailingZeros" 1 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "firstLeadingBit") (BuiltinUIntFn "firstLeadingBit" 1 TU32)
+  , Tuple (qIdent "Purwgsl.UInt" "countOneBits") (BuiltinUIntFn "countOneBits" 1 TU32)
+
+  -- Purwgsl.Half (IEEE-754 f16 / vec4<f16> with automatic f32 fallback)
+  , Tuple (qIdent "Purwgsl.Half" "toHalf") BuiltinHalfTo
+  , Tuple (qIdent "Purwgsl.Half" "fromHalf") BuiltinHalfFrom
+  , Tuple (qIdent "Purwgsl.Half" "addH") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Half" "subH") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Half" "mulH") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Half" "fmaH") (BuiltinFn "fma" 3)
+  , Tuple (qIdent "Purwgsl.Half" "maxH") (BuiltinFn "max" 2)
+  , Tuple (qIdent "Purwgsl.Half" "minH") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Purwgsl.Half" "clampH") (BuiltinFn "clamp" 3)
+  , Tuple (qIdent "Purwgsl.Half" "tanhH") (BuiltinFn "tanh" 1)
+  , Tuple (qIdent "Purwgsl.Half" "vec4h") BuiltinVec4hCtor
+  , Tuple (qIdent "Purwgsl.Half" "toVec4h") BuiltinVec4hTo
+  , Tuple (qIdent "Purwgsl.Half" "fromVec4h") BuiltinVec4hFrom
+  , Tuple (qIdent "Purwgsl.Half" "add4h") (BuiltinBinOp "+")
+  , Tuple (qIdent "Purwgsl.Half" "sub4h") (BuiltinBinOp "-")
+  , Tuple (qIdent "Purwgsl.Half" "mul4h") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Half" "scale4h") BuiltinScale
+  , Tuple (qIdent "Purwgsl.Half" "dot4h") BuiltinHalfDot
+  , Tuple (qIdent "Purwgsl.Half" "max4h") (BuiltinFn "max" 2)
+  , Tuple (qIdent "Purwgsl.Half" "min4h") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Purwgsl.Half" "clamp4h") (BuiltinFn "clamp" 3)
 
   -- Purwgsl.Override (WGSL pipeline-overridable specialization constants `override`)
   , Tuple (qIdent "Purwgsl.Override" "overrideInt") (BuiltinOverride TI32)

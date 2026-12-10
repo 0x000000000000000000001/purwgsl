@@ -74,11 +74,11 @@ fn run_compute(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
 
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -153,7 +153,7 @@ fn run_compute(
         let workgroups = (item_count + workgroup_size - 1) / workgroup_size;
 
         // Wait for uploads before timing compute dispatch
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -168,7 +168,7 @@ fn run_compute(
             }
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -180,7 +180,7 @@ fn run_compute(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -241,11 +241,11 @@ fn run_pingpong(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
 
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -341,7 +341,7 @@ fn run_pingpong(
         let bg_b_to_a = make_bg(&buf_b, &buf_a);
         let workgroups = (item_count + workgroup_size - 1) / workgroup_size;
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -354,7 +354,7 @@ fn run_pingpong(
             pass.dispatch_workgroups(workgroups, 1, 1);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let final_buf = if steps % 2 == 1 { &buf_b } else { &buf_a };
@@ -369,7 +369,7 @@ fn run_pingpong(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -436,11 +436,11 @@ fn run_pingpong_2d(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
 
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -536,7 +536,7 @@ fn run_pingpong_2d(
         let disp_x = (width + wg_x - 1) / wg_x;
         let disp_y = (height + wg_y - 1) / wg_y;
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -549,7 +549,7 @@ fn run_pingpong_2d(
             pass.dispatch_workgroups(disp_x, disp_y, 1);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let final_buf = if steps % 2 == 1 { &buf_b } else { &buf_a };
@@ -564,7 +564,7 @@ fn run_pingpong_2d(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -617,11 +617,11 @@ fn run_render(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
 
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -705,7 +705,7 @@ fn run_render(
             mapped_at_creation: false,
         });
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -733,7 +733,7 @@ fn run_render(
             pass.draw(0..3, 0..1);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -767,7 +767,7 @@ fn run_render(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -868,11 +868,11 @@ fn run_render_mesh(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
 
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -1049,7 +1049,7 @@ fn run_render_mesh(
             mapped_at_creation: false,
         });
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1093,7 +1093,7 @@ fn run_render_mesh(
             pass.draw_indexed(0..index_count, 0, 0..1);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1123,7 +1123,7 @@ fn run_render_mesh(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -1264,10 +1264,10 @@ fn run_render_instanced(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -1661,7 +1661,7 @@ fn run_render_instanced(
             mapped_at_creation: false,
         });
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("inst-encoder"),
@@ -1724,7 +1724,7 @@ fn run_render_instanced(
             pass.draw_indexed(0..index_count, 0, 0..instance_count);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1754,7 +1754,7 @@ fn run_render_instanced(
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv()
             .map_err(|e| format!("map_async recv failed: {e}"))?
             .map_err(|e| format!("map_async failed: {e:?}"))?;
@@ -1817,10 +1817,10 @@ fn run_gen_3d(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -1893,7 +1893,7 @@ fn run_gen_3d(
             })
         };
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gen3d-enc") });
         {
@@ -1907,7 +1907,7 @@ fn run_gen_3d(
             );
         }
         queue.submit(Some(enc.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("copy-gen3d") });
@@ -1917,7 +1917,7 @@ fn run_gen_3d(
         let slice = readback_buf.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
         let data = slice.get_mapped_range();
         fs::write(out_path, &data).map_err(|e| format!("Failed to write {out_path}: {e}"))?;
@@ -1990,10 +1990,10 @@ fn run_render_volumetric(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -2310,7 +2310,7 @@ fn run_render_volumetric(
             mapped_at_creation: false,
         });
 
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let t0 = Instant::now();
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("vol-enc") });
         {
@@ -2352,7 +2352,7 @@ fn run_render_volumetric(
             }
         }
         queue.submit(Some(enc.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("copy-vol") });
@@ -2369,7 +2369,7 @@ fn run_render_volumetric(
         let slice = readback_buf.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
         let mapped = slice.get_mapped_range();
         let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
@@ -2450,10 +2450,10 @@ fn run_render_shadowed(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -2799,7 +2799,7 @@ fn run_render_shadowed(
             }
         }
         queue.submit(Some(enc.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sw-copy") });
@@ -2816,7 +2816,7 @@ fn run_render_shadowed(
         let slice = readback_buf.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
         let mapped = slice.get_mapped_range();
         let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
@@ -2866,10 +2866,10 @@ fn run_image(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU/Metal adapter available".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU/Metal adapter available"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -2967,7 +2967,7 @@ fn run_image(
             pass.dispatch_workgroups(width.div_ceil(wg_x), height.div_ceil(wg_y), 1);
         }
         queue.submit(Some(enc.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let mut cenc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("img-copy") });
@@ -2984,7 +2984,7 @@ fn run_image(
         let slice = readback.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
         let mapped = slice.get_mapped_range();
         let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
@@ -3047,7 +3047,7 @@ fn run_multi(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU adapter found".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU adapter found"))?;
         let adapter_info = adapter.get_info();
         let mut req_features = wgpu::Features::empty();
         if adapter.features().contains(wgpu::Features::SHADER_F16) {
@@ -3060,7 +3060,6 @@ fn run_multi(
                     required_features: req_features,
                     ..Default::default()
                 },
-                None,
             )
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
@@ -3075,7 +3074,7 @@ fn run_multi(
             module: &module,
             entry_point: Some(entry_point),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &const_map,
+                constants: &const_map.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, f64)>>(),
                 ..Default::default()
             },
             cache: None,
@@ -3166,7 +3165,7 @@ fn run_multi(
             cpass.dispatch_workgroups(wg_x, wg_y, wg_z);
         }
         queue.submit(Some(encoder.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         for (idx, out_path, byte_len) in rw_outs {
@@ -3182,7 +3181,7 @@ fn run_multi(
             let slice = staging.slice(..);
             let (tx, rx) = std::sync::mpsc::channel();
             slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-            device.poll(wgpu::Maintain::Wait);
+            let _ = device.poll(wgpu::PollType::Wait);
             rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
             let mapped = slice.get_mapped_range();
             fs::write(&out_path, &mapped).map_err(|e| format!("Failed to write {out_path}: {e}"))?;
@@ -3216,10 +3215,10 @@ fn run_render_storage(
                 force_fallback_adapter: false,
             })
             .await
-            .ok_or_else(|| "No WebGPU adapter found".to_string())?;
+            .map_err(|e| format!("{}: {e}", "No WebGPU adapter found"))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
@@ -3344,13 +3343,13 @@ fn run_render_storage(
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
         queue.submit(Some(enc.finish()));
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
         let slice = readback.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
-        device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::Wait);
         rx.recv().map_err(|e| format!("recv failed: {e}"))?.map_err(|e| format!("map failed: {e:?}"))?;
         let mapped = slice.get_mapped_range();
         let mut tight = Vec::with_capacity((unpadded_row * height) as usize);

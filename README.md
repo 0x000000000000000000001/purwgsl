@@ -204,6 +204,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **14** | [**3D Monte Carlo Path Tracer**](https://0x000000000000000000001.github.io/purwgsl/path-tracer/) | Static HOF defunctionalization/specialization (`Purwgsl.Hof`: `foldRange`, `iterateN`, `foldRangeWhile`, `sampleHemisphere`), floated `LetRec` loops, progressive `vec4<f32>` HDR accumulation | [PathTracer.purs](demo/path-tracer/src/PathTracer.purs) → [pathtrace-accum.wgsl](demo/path-tracer/dist/pathtrace-accum.wgsl) |
 | **15** | [**Falling Sand Sandbox**](https://0x000000000000000000001.github.io/purwgsl/falling-sand/) | ADT compaction (payload-free Sum ADTs lowered directly to bare `u32` with zero struct wrapper), bit-packed 4-byte cells, race-free 2x2 Margolus cellular automata | [FallingSand.purs](demo/falling-sand/src/FallingSand.purs) → [sand-step.wgsl](demo/falling-sand/dist/sand-step.wgsl) |
 | **16** | [**2D Fluid Simulation (Navier-Stokes)**](https://0x000000000000000000001.github.io/purwgsl/fluid-sim/) | Multi-kernel single-module compilation (`--kernels splat,vorticity,advect,divergence,jacobi,project`), unified bindings & shared helpers, declarative `ENTRYPOINTS` pass graph | [FluidSim.purs](demo/fluid-sim/src/FluidSim.purs) → [fluid-sim.wgsl](demo/fluid-sim/dist/fluid-sim.wgsl) |
+| **17** | [**Neural Cellular Automata & GPU Audio FFT**](https://0x000000000000000000001.github.io/purwgsl/nca-fft/) | WGSL `enable f16;` (`Purwgsl.Half` with automatic `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`, `firstLeadingBit`, `countTrailingZeros`, `countOneBits`), reusable `var<workgroup>` reductions & async readback | [NcaFft.purs](demo/nca-fft/src/NcaFft.purs) → [nca-step-f16.wgsl](demo/nca-fft/dist/nca-step-f16.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -212,7 +213,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | I want to… | Read |
 | --- | --- |
 | Try the live WebGPU demos and inspect generated WGSL | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Live demos table](#live-demos) |
-| Use GPU buffers, atomics, shared workgroup memory, overrides, HOFs & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [Hof](lib/src/Purwgsl/Hof.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
+| Use GPU buffers, atomics, shared workgroup memory, overrides, HOFs, f16 & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [Hof](lib/src/Purwgsl/Hof.purs) · [Half](lib/src/Purwgsl/Half.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
 | Use textures, PRNG, vectors, matrices & math builtins | [Texture](lib/src/Purwgsl/Texture.purs) · [Random](lib/src/Purwgsl/Random.purs) · [Vec](lib/src/Purwgsl/Vec.purs) · [Mat](lib/src/Purwgsl/Mat.purs) · [Math](lib/src/Purwgsl/Math.purs) |
 | Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, …) | Run `purwgsl --help` |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |

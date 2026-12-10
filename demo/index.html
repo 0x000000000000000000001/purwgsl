@@ -291,11 +291,37 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>16 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>17 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
     <section class="mosaic" aria-label="purwgsl interactive demos">
+      <!-- POC #17: Neural Cellular Automata (f16) & GPU Audio FFT -->
+      <a class="tile" href="./nca-fft/">
+        <div class="tile-preview">
+          <canvas id="preview-ncafft" width="480" height="270"></canvas>
+          <span class="tile-index">POC #17</span>
+          <span class="tile-stage">enable f16; + FFT + Reduce</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Neural Cellular Automata &amp; Audio FFT</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            Self-regenerating 12-channel <strong>Neural Cellular Automaton</strong> that grows and heals the <code>purwgsl</code> lightning bolt from 1 seed cell using fused Sobel + MLP in hardware <strong><code>enable f16;</code></strong> (<code>Purwgsl.Half</code> with automatic <code>f32</code> fallback), paired with a 256-pt <strong>Cooley-Tukey Radix-2 FFT</strong> (<code>reverseBits</code>, <code>firstLeadingBit</code>, <code>countTrailingZeros</code>, <code>countOneBits</code>) and reusable <code>var&lt;workgroup&gt;</code> reductions with async readback.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">enable f16; + f32 Fallback</span>
+            <span class="cap-badge">Static Kernel Fusion</span>
+            <span class="cap-badge">reverseBits / Bit Intrinsics</span>
+            <span class="cap-badge">Workgroup Reductions</span>
+            <span class="cap-badge">Async GPU Readback</span>
+          </div>
+          <div class="tile-sig">stepNca :: NcaParams -&gt; Array NcaCell -&gt; Array Vec4 -&gt; Vec2i -&gt; Vec2i -&gt; NcaCell</div>
+        </div>
+      </a>
+
       <!-- POC #16: 2D Fluid Simulation (Navier-Stokes, Smoke & Dye) -->
       <a class="tile" href="./fluid-sim/">
         <div class="tile-preview">
@@ -1982,6 +2008,85 @@
         ctx.fillStyle = '#c4b5fd';
         ctx.textAlign = 'left';
         ctx.fillText('splat -> vorticity -> advect -> div -> jacobi -> proj', 20, H - 16);
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animateNcaFftPreview() {
+      const canvas = document.getElementById('preview-ncafft');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+
+      function tick(now) {
+        const t = now * 0.001;
+        ctx.fillStyle = '#060a16';
+        ctx.fillRect(0, 0, W, H);
+
+        // Left: Self-regenerating purwgsl lightning bolt badge
+        const cx = 122, cy = 126, r = 74;
+        const healPhase = (t * 0.35) % 1.0;
+        const glow = ctx.createRadialGradient(cx, cy, 10, cx, cy, r + 14);
+        glow.addColorStop(0, 'rgba(250, 204, 21, 0.30)');
+        glow.addColorStop(0.7, 'rgba(56, 189, 248, 0.24)');
+        glow.addColorStop(1, 'rgba(6, 10, 22, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(cx, cy, r + 14, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#172e6b';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Bolt polygon
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(cx + 12, cy - 42);
+        ctx.lineTo(cx - 24, cy + 4);
+        ctx.lineTo(cx + 4, cy + 2);
+        ctx.lineTo(cx - 12, cy + 44);
+        ctx.lineTo(cx + 26, cy - 4);
+        ctx.lineTo(cx - 2, cy - 2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Animated self-healing slice wave
+        if (healPhase < 0.38) {
+          const cutR = 32 * (1 - healPhase / 0.38);
+          ctx.fillStyle = 'rgba(6, 10, 22, 0.92)';
+          ctx.beginPath(); ctx.arc(cx + 28, cy + 6, cutR, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.7)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+
+        // Right: Live 32-bar GPU Cooley-Tukey FFT spectrum
+        const fx0 = 232, fy0 = 42, fw = 228, fh = 166;
+        ctx.fillStyle = 'rgba(3, 7, 18, 0.85)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(fx0, fy0, fw, fh);
+        ctx.strokeRect(fx0, fy0, fw, fh);
+
+        const bars = 32;
+        const bw = (fw - 16) / bars;
+        for (let i = 0; i < bars; i++) {
+          const p1 = Math.exp(-Math.pow((i - (7 + 3 * Math.sin(t * 1.4))) / 2.2, 2));
+          const p2 = 0.75 * Math.exp(-Math.pow((i - (19 + 4 * Math.cos(t * 1.1))) / 2.6, 2));
+          const mag = Math.min(1, 0.08 + p1 + p2 + 0.08 * Math.sin(t * 8 + i));
+          const bh = mag * (fh - 32);
+          ctx.fillStyle = `hsl(${195 + mag * 145}, 92%, 60%)`;
+          ctx.fillRect(fx0 + 8 + i * bw, fy0 + fh - 12 - bh, Math.max(2, bw - 2), bh);
+        }
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.76)';
+        ctx.fillRect(14, H - 30, 326, 20);
+        ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#34d399';
+        ctx.textAlign = 'left';
+        ctx.fillText('enable f16; NCA + 256-pt reverseBits FFT + reduceMax', 20, H - 16);
 
         requestAnimationFrame(tick);
       }

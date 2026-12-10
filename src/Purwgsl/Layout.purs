@@ -164,6 +164,7 @@ extractStructName = case _ of
 typeAlignAndSize :: Map String StructLayout -> WgslType -> { align :: Int, size :: Int }
 typeAlignAndSize layouts = case _ of
   TF32 -> { align: 4, size: 4 }
+  TF16 -> { align: 2, size: 2 }
   TI32 -> { align: 4, size: 4 }
   TU32 -> { align: 4, size: 4 }
   TBool -> { align: 4, size: 4 }
@@ -171,6 +172,7 @@ typeAlignAndSize layouts = case _ of
   TVec2 -> { align: 8, size: 8 }
   TVec3 -> { align: 16, size: 12 }
   TVec4 -> { align: 16, size: 16 }
+  TVec4h -> { align: 8, size: 8 }
   TVec2i -> { align: 8, size: 8 }
   TVec2u -> { align: 8, size: 8 }
   TVec3i -> { align: 16, size: 12 }
@@ -313,13 +315,14 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
       ELitBool b -> if b then "true" else "false"
       _ -> "0"
     overridesObj =
-      if Array.null overrides then []
-      else
-        [ "export const OVERRIDES = ["
-        , String.joinWith ",\n" (map (\o -> "  { name: \"" <> o.name <> "\", type: \"" <> showWgslTypeShort o.ty <> "\", defaultValue: " <> emitOverrideDefault o.defaultExpr <> " }") overrides)
-        , "];"
-        , ""
-        ]
+      (if Array.null overrides then []
+       else
+         [ "export const OVERRIDES = ["
+         , String.joinWith ",\n" (map (\o -> "  { name: \"" <> o.name <> "\", type: \"" <> showWgslTypeShort o.ty <> "\", defaultValue: " <> emitOverrideDefault o.defaultExpr <> " }") overrides)
+         , "];"
+         , ""
+         ])
+      <> [ "export const REQUIRES_F16 = " <> (if reg.enableF16 then "true" else "false") <> ";", "" ]
     metaLines = case mbMeta of
       Nothing -> []
       Just (ComputeShaderMeta k) ->
@@ -557,6 +560,7 @@ emitFieldMeta f =
 showWgslTypeShort :: WgslType -> String
 showWgslTypeShort = case _ of
   TF32 -> "f32"
+  TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
   TBool -> "bool"
@@ -564,6 +568,7 @@ showWgslTypeShort = case _ of
   TVec2 -> "vec2<f32>"
   TVec3 -> "vec3<f32>"
   TVec4 -> "vec4<f32>"
+  TVec4h -> "vec4<f16>"
   TVec2i -> "vec2<i32>"
   TVec2u -> "vec2<u32>"
   TVec3i -> "vec3<i32>"
@@ -676,6 +681,7 @@ emitWriteField _ expr f =
   let off = "base + " <> show f.offset
   in case f.ty of
     TF32 -> [ "  view.setFloat32(" <> off <> ", " <> expr <> ", true);" ]
+    TF16 -> [ "  view.setUint16(" <> off <> ", " <> expr <> ", true);" ]
     TI32 -> [ "  view.setInt32(" <> off <> ", " <> expr <> ", true);" ]
     TU32 ->
       if f.isBoolAsU32 then
@@ -694,6 +700,7 @@ emitWriteField _ expr f =
       [ "  { const _v = readVec3(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); }" ]
     TVec4 ->
       [ "  { const _v = readVec4(" <> expr <> "); view.setFloat32(" <> off <> ", _v[0], true); view.setFloat32(" <> off <> " + 4, _v[1], true); view.setFloat32(" <> off <> " + 8, _v[2], true); view.setFloat32(" <> off <> " + 12, _v[3], true); }" ]
+    TVec4h -> []
     TVec2i ->
       [ "  { const _v = readVec2(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); }" ]
     TVec2u ->
@@ -721,6 +728,7 @@ emitReadField f =
   let off = "base + " <> show f.offset
   in case f.ty of
     TF32 -> "view.getFloat32(" <> off <> ", true)"
+    TF16 -> "view.getUint16(" <> off <> ", true)"
     TI32 -> "view.getInt32(" <> off <> ", true)"
     TU32 ->
       if f.isBoolAsU32 then "(view.getUint32(" <> off <> ", true) !== 0)"
@@ -735,6 +743,7 @@ emitReadField f =
     TVec2 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true) }"
     TVec3 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }"
     TVec4 -> "{ value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }"
+    TVec4h -> "{ value0: 0, value1: 0, value2: 0, value3: 0 }"
     TVec2i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true) }"
     TVec2u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true) }"
     TVec3i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true), value2: view.getInt32(" <> off <> " + 8, true) }"

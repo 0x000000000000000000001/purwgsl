@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-naga = { version = "24", features = ["wgsl-in", "msl-out"] }
-wgpu = "24"
+naga = { version = "25", features = ["wgsl-in", "msl-out"] }
+wgpu = "25"
 pollster = "0.4"

@@ -3,10 +3,14 @@ module Purwgsl.Workgroup
   , runWorkgroup
   , runWorkgroupNoParams
   , runWorkgroupTiled2D
+  , reduceStepSum
+  , reduceStepMax
   ) where
 
 import Prelude
 
+import Data.Int.Bits as Bits
+import Purwgsl.Buffer (index, length)
 import Purwgsl.Vec (Vec3i, vec3i)
 
 -- | Hardware workgroup topology builtins exposed identically on GPU (WGSL) and CPU (JS):
@@ -93,3 +97,35 @@ runWorkgroupTiled2D
   -> (acc -> WorkgroupInfo -> out)
   -> Array out
 runWorkgroupTiled2D = runWorkgroupTiled2DImpl vec3i
+
+-- | Reusable parallel `var<workgroup>` tree-reduction step (Sum).
+-- | Use inside a `--workgroup-kernel` step function over `log2(W)` rounds:
+-- | after `log2(W)` barrier rounds, `shared[0]` holds the exact workgroup sum.
+reduceStepSum :: Int -> Array Number -> WorkgroupInfo -> Number
+reduceStepSum round shared info =
+  let
+    n = length shared
+    stride = Bits.zshr n (round + 1)
+    tid = info.localIndex
+    cur = index shared tid
+  in
+    if stride > 0 && tid < stride then
+      cur + index shared (tid + stride)
+    else
+      cur
+
+-- | Reusable parallel `var<workgroup>` tree-reduction step (Max).
+-- | Useful for numerically stable `softmax`, `layerNorm`, and FFT peak normalization.
+reduceStepMax :: Int -> Array Number -> WorkgroupInfo -> Number
+reduceStepMax round shared info =
+  let
+    n = length shared
+    stride = Bits.zshr n (round + 1)
+    tid = info.localIndex
+    cur = index shared tid
+  in
+    if stride > 0 && tid < stride then
+      let other = index shared (tid + stride)
+      in if other > cur then other else cur
+    else
+      cur

@@ -2791,4 +2791,190 @@ if (hasWgpuVerify) {
 }
 }
 
+// ============================================================================
+// [20/20] NCA & GPU Audio FFT (POC #17: enable f16; + Bit Intrinsics + Workgroup Reductions)
+// ============================================================================
+{
+console.log('\n[20/20] Testing NcaFft (enable f16; + Static Fusion + reverseBits FFT + Workgroup Reductions)...');
+const nfDir = path.join(repoRoot, 'demo/nca-fft');
+const nfDist = path.join(nfDir, 'dist');
+const nfF16Wgsl = path.join(nfDist, 'nca-step-f16.wgsl');
+const nfF32Wgsl = path.join(nfDist, 'nca-step-f32.wgsl');
+const nfRenderWgsl = path.join(nfDist, 'nca-render.wgsl');
+const nfFftWgsl = path.join(nfDist, 'fft-radix2.wgsl');
+const nfRMaxWgsl = path.join(nfDist, 'reduce-max.wgsl');
+const nfRSumWgsl = path.join(nfDist, 'reduce-sum.wgsl');
+for (const p of [nfF16Wgsl, nfF32Wgsl, nfRenderWgsl, nfFftWgsl, nfRMaxWgsl, nfRSumWgsl]) {
+  assert.ok(fs.existsSync(p), `Missing ${p} (run npm run demo:build)`);
+}
+
+const f16Src = fs.readFileSync(nfF16Wgsl, 'utf8');
+const f32Src = fs.readFileSync(nfF32Wgsl, 'utf8');
+const fftSrc = fs.readFileSync(nfFftWgsl, 'utf8');
+const rMaxSrc = fs.readFileSync(nfRMaxWgsl, 'utf8');
+const rSumSrc = fs.readFileSync(nfRSumWgsl, 'utf8');
+
+assert.ok(f16Src.includes('enable f16;') && f16Src.includes('vec4<f16>') && f16Src.includes('f16('), 'Expected native enable f16; + vec4<f16> in nca-step-f16.wgsl');
+assert.ok(!f32Src.includes('enable f16;') && !f32Src.includes('vec4<f16>'), 'Expected clean f32 fallback in nca-step-f32.wgsl');
+assert.ok(f16Src.includes('fn stepNca(') && f16Src.includes('fn maskAlive('), 'Expected fused multi-kernel NCA entrypoints');
+assert.ok(
+  fftSrc.includes('reverseBits(') && fftSrc.includes('firstLeadingBit(')
+    && fftSrc.includes('countTrailingZeros(') && fftSrc.includes('countOneBits(')
+    && fftSrc.includes('workgroupBarrier()'),
+  'Expected all 4 WGSL 17.6 bit intrinsics + workgroupBarrier() in fft-radix2.wgsl'
+);
+assert.ok(rMaxSrc.includes('workgroupBarrier()') && rSumSrc.includes('workgroupBarrier()'), 'Expected workgroupBarrier() in parallel reductions');
+
+const NfF16Layout = await import(pathToFileURL(path.join(nfDist, 'nca-step-f16.layout.js')).href);
+const NfF32Layout = await import(pathToFileURL(path.join(nfDist, 'nca-step-f32.layout.js')).href);
+const NfRenderLayout = await import(pathToFileURL(path.join(nfDist, 'nca-render.layout.js')).href);
+const NfFftLayout = await import(pathToFileURL(path.join(nfDist, 'fft-radix2.layout.js')).href);
+const NfPS = await import(pathToFileURL(path.join(nfDist, 'nca-fft.cpu.js')).href);
+assert.equal(NfF16Layout.REQUIRES_F16, true);
+assert.equal(NfF32Layout.REQUIRES_F16, false);
+
+if (hasWgpuVerify) {
+  for (const p of [nfF16Wgsl, nfF32Wgsl, nfRenderWgsl, nfFftWgsl, nfRMaxWgsl, nfRSumWgsl]) {
+    console.log(' ', runChecked(wgpuVerifyBin, ['validate', p]).trim());
+  }
+
+  // --- Part A: Verify 256-pt Cooley-Tukey Radix-2 FFT + Workgroup Max & Sum Reductions on Metal ---
+  const N = 256;
+  const sigF32 = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    sigF32[i] = 0.6 * Math.sin(2 * Math.PI * 10 * i / N) + 0.4 * Math.sin(2 * Math.PI * 30 * i / N);
+  }
+  const fFftP = path.join(tmpDir, 'nf_fftp.bin');
+  const fFftIn = path.join(tmpDir, 'nf_fftin.bin');
+  const fFftZero = path.join(tmpDir, 'nf_fft0.bin');
+  const fFftOut = path.join(tmpDir, 'nf_fftout.bin');
+  const fR0 = path.join(tmpDir, 'nf_r0.bin');
+  const fRMaxOut = path.join(tmpDir, 'nf_rmax.bin');
+  const fRSumOut = path.join(tmpDir, 'nf_rsum.bin');
+
+  const fftPBuf = new ArrayBuffer(NfFftLayout.LAYOUT.FftParams.stride);
+  NfFftLayout.packFftParams({ n: N, applyWindow: false, gain: 1.0 }, new DataView(fftPBuf), 0);
+  fs.writeFileSync(fFftP, Buffer.from(fftPBuf));
+  fs.writeFileSync(fFftIn, Buffer.from(sigF32.buffer));
+  fs.writeFileSync(fFftZero, Buffer.alloc(N * 16));
+  fs.writeFileSync(fR0, Buffer.alloc(N * 4));
+
+  const mFft = JSON.parse(runChecked(wgpuVerifyBin, [
+    'run-multi', nfFftWgsl, '1', fFftP, `ro:${fFftIn}`, `rw:${fFftZero}:${fFftOut}`,
+  ]).trim());
+  runChecked(wgpuVerifyBin, ['run-multi', nfRMaxWgsl, '1', '-', `ro:${fFftOut}`, `rw:${fR0}:${fRMaxOut}`]);
+  runChecked(wgpuVerifyBin, ['run-multi', nfRSumWgsl, '1', '-', `ro:${fFftOut}`, `rw:${fR0}:${fRSumOut}`]);
+
+  const rawBins = fs.readFileSync(fFftOut);
+  const gBins = new Float32Array(rawBins.buffer, rawBins.byteOffset, rawBins.byteLength / 4);
+  const rawMax = fs.readFileSync(fRMaxOut);
+  const gMax = new Float32Array(rawMax.buffer, rawMax.byteOffset, 1)[0];
+  const rawSum = fs.readFileSync(fRSumOut);
+  const gSum = new Float32Array(rawSum.buffer, rawSum.byteOffset, 1)[0];
+
+  const cpuBins = NfPS.runWorkgroup(N)(8)(NfPS.fftLoad)(NfPS.fftStep)(NfPS.fftStore)({ n: N, applyWindow: false, gain: 1.0 })(Array.from(sigF32));
+  const cpuMax = NfPS.runWorkgroupNoParams(N)(8)(NfPS.redMaxLoad)(NfPS.redMaxStep)(NfPS.redMaxStore)(cpuBins)[0];
+  const cpuSum = NfPS.runWorkgroupNoParams(N)(8)(NfPS.redSumLoad)(NfPS.redSumStep)(NfPS.redSumStore)(cpuBins)[0];
+
+  let maxFftDiff = 0;
+  for (let i = 0; i < N; i++) {
+    maxFftDiff = Math.max(
+      maxFftDiff,
+      Math.abs(gBins[i * 4 + 0] - cpuBins[i].re),
+      Math.abs(gBins[i * 4 + 1] - cpuBins[i].im),
+      Math.abs(gBins[i * 4 + 2] - cpuBins[i].mag),
+    );
+  }
+  assert.ok(Math.abs(gBins[10 * 4 + 2] - 0.6) < 1e-4, `Expected bin 10 mag ~0.6, got ${gBins[10 * 4 + 2]}`);
+  assert.ok(Math.abs(gBins[30 * 4 + 2] - 0.4) < 1e-4, `Expected bin 30 mag ~0.4, got ${gBins[30 * 4 + 2]}`);
+  assert.ok(Math.abs(gMax - 0.6) < 1e-4 && Math.abs(gMax - cpuMax) < 1e-5, `Workgroup Max reduction mismatch: gpu=${gMax}, cpu=${cpuMax}`);
+  assert.ok(Math.abs(gSum - 0.52) < 1e-4 && Math.abs(gSum - cpuSum) < 1e-5, `Workgroup Sum reduction mismatch: gpu=${gSum}, cpu=${cpuSum}`);
+  assert.ok(maxFftDiff < 1e-4, `256-pt Radix-2 FFT CPU vs GPU mismatch: maxDiff=${maxFftDiff}`);
+
+  // --- Part B: Verify Self-Regenerating NCA in BOTH hardware `enable f16;` AND `f32` fallback on Metal ---
+  const nw = 32, nh = 32, nCells = nw * nh;
+  const cStride = NfF32Layout.LAYOUT.NcaCell.stride;
+  const fWeights = path.join(nfDist, 'nca-weights.bin');
+  const fNcaP = path.join(tmpDir, 'nf_ncap.bin');
+  const fNcaGrid = path.join(tmpDir, 'nf_ncag.bin');
+  const fNcaSeed = path.join(tmpDir, 'nf_seed.bin');
+  const fNcaF32Mid = path.join(tmpDir, 'nf_f32_mid.bin');
+  const fNcaF32Out = path.join(tmpDir, 'nf_f32_out.bin');
+  const fNcaF16Mid = path.join(tmpDir, 'nf_f16_mid.bin');
+  const fNcaF16Out = path.join(tmpDir, 'nf_f16_out.bin');
+  const fNcaRP = path.join(tmpDir, 'nf_rp.bin');
+  const fNcaRgba = path.join(tmpDir, 'nf_out.rgba');
+
+  const seedBuf = new ArrayBuffer(nCells * cStride);
+  const seedDv = new DataView(seedBuf);
+  NfF32Layout.packNcaCell({ s0: [0, 0, 0, 1], s1: [1, 1, 1, 1], s2: [1, 1, 1, 1] }, seedDv, (16 * nw + 16) * cStride);
+  fs.writeFileSync(fNcaSeed, Buffer.from(seedBuf));
+  fs.writeFileSync(fNcaGrid, Buffer.from(NfF32Layout.packGridDims(nw, nh).buffer));
+  const npObj = { stepIndex: 0, cutX: -10, cutY: -10, cutRadius: 4, cutActive: false, audioEnergy: 0.2 };
+  const npBuf = new ArrayBuffer(NfF32Layout.LAYOUT.NcaParams.stride);
+  NfF32Layout.packNcaParams(npObj, new DataView(npBuf), 0);
+  fs.writeFileSync(fNcaP, Buffer.from(npBuf));
+
+  // Run 1 fused stepNca + maskAlive in BOTH f32 AND hardware f16 on real Apple M4 Pro Metal!
+  const mNca32 = JSON.parse(runChecked(wgpuVerifyBin, [
+    'run-multi', `${nfF32Wgsl}#stepNca`, '4,4', fNcaP, `ro:${fNcaSeed}`, `ro:${fWeights}`, `rw:${fNcaSeed}:${fNcaF32Mid}`, `u:${fNcaGrid}`,
+  ]).trim());
+  runChecked(wgpuVerifyBin, [
+    'run-multi', `${nfF32Wgsl}#maskAlive`, '4,4', fNcaP, `ro:${fNcaF32Mid}`, `ro:${fWeights}`, `rw:${fNcaSeed}:${fNcaF32Out}`, `u:${fNcaGrid}`,
+  ]);
+
+  const mNca16 = JSON.parse(runChecked(wgpuVerifyBin, [
+    'run-multi', `${nfF16Wgsl}#stepNca`, '4,4', fNcaP, `ro:${fNcaSeed}`, `ro:${fWeights}`, `rw:${fNcaSeed}:${fNcaF16Mid}`, `u:${fNcaGrid}`,
+  ]).trim());
+  runChecked(wgpuVerifyBin, [
+    'run-multi', `${nfF16Wgsl}#maskAlive`, '4,4', fNcaP, `ro:${fNcaF16Mid}`, `ro:${fWeights}`, `rw:${fNcaSeed}:${fNcaF16Out}`, `u:${fNcaGrid}`,
+  ]);
+
+  // Exact PureScript CPU NCA parity vs GPU f32 AND hardware GPU f16
+  const wRaw = fs.readFileSync(fWeights);
+  const wF32 = new Float32Array(wRaw.buffer, wRaw.byteOffset, wRaw.byteLength / 4);
+  const wCpu = [];
+  for (let i = 0; i < wF32.length; i += 4) wCpu.push({ value0: wF32[i], value1: wF32[i + 1], value2: wF32[i + 2], value3: wF32[i + 3] });
+  const cpuSeed = Array.from({ length: nCells }, (_, idx) =>
+    idx === 16 * nw + 16
+      ? { s0: { value0: 0, value1: 0, value2: 0, value3: 1 }, s1: { value0: 1, value1: 1, value2: 1, value3: 1 }, s2: { value0: 1, value1: 1, value2: 1, value3: 1 } }
+      : { s0: { value0: 0, value1: 0, value2: 0, value3: 0 }, s1: { value0: 0, value1: 0, value2: 0, value3: 0 }, s2: { value0: 0, value1: 0, value2: 0, value3: 0 } }
+  );
+  const nDims = { value0: nw, value1: nh };
+  const s1Fn = NfPS.stepNca(npObj)(cpuSeed)(wCpu);
+  const cpuMid = Array.from({ length: nCells }, (_, i) => s1Fn({ value0: i % nw, value1: Math.floor(i / nw) })(nDims));
+  const m1Fn = NfPS.maskAlive(npObj)(cpuMid)(wCpu);
+  const cpuOut = Array.from({ length: nCells }, (_, i) => m1Fn({ value0: i % nw, value1: Math.floor(i / nw) })(nDims));
+
+  const g32Raw = fs.readFileSync(fNcaF32Out);
+  const g32Dv = new DataView(g32Raw.buffer, g32Raw.byteOffset, g32Raw.byteLength);
+  const g16Raw = fs.readFileSync(fNcaF16Out);
+  const g16Dv = new DataView(g16Raw.buffer, g16Raw.byteOffset, g16Raw.byteLength);
+  let max32Diff = 0, max16Diff = 0, aliveCells = 0;
+  for (let i = 0; i < nCells; i++) {
+    const c = cpuOut[i];
+    const g32 = NfF32Layout.unpackNcaCell(g32Dv, i * cStride);
+    const g16 = NfF16Layout.unpackNcaCell(g16Dv, i * cStride);
+    for (const k of ['s0', 's1', 's2']) {
+      for (const f of ['value0', 'value1', 'value2', 'value3']) {
+        max32Diff = Math.max(max32Diff, Math.abs(g32[k][f] - c[k][f]));
+        max16Diff = Math.max(max16Diff, Math.abs(g16[k][f] - g32[k][f]));
+      }
+    }
+    if (g16.s0.value3 > 0.1) aliveCells++;
+  }
+  assert.ok(aliveCells >= 1, 'Expected active NCA growth cells from seed');
+  assert.ok(max32Diff < 1e-4, `NCA f32 CPU vs GPU mismatch: maxDiff=${max32Diff}`);
+  assert.ok(max16Diff < 2e-2, `NCA hardware f16 vs f32 divergence too large: maxDiff=${max16Diff}`);
+
+  // Render NCA via fullscreen @fragment
+  const nrBuf = new ArrayBuffer(NfRenderLayout.LAYOUT.NcaRenderParams.stride);
+  NfRenderLayout.packNcaRenderParams({ width: nw, height: nh, time: 0.5, cutX: -10, cutY: -10, cutRadius: 4, showCut: false, viewMode: NfPS.Emblem.value }, new DataView(nrBuf), 0);
+  fs.writeFileSync(fNcaRP, Buffer.from(nrBuf));
+  runChecked(wgpuVerifyBin, ['render-storage', nfRenderWgsl, '64', '64', fNcaRP, fNcaRgba, fNcaF16Out]);
+  assert.equal(fs.readFileSync(fNcaRgba).length, 64 * 64 * 4);
+
+  console.log(`  PASS NcaFft (HW enable f16; Δ_f16=${max16Diff.toExponential(2)}, Δ_f32=${max32Diff.toExponential(2)}, 256-pt FFT Δ=${maxFftDiff.toExponential(2)}, max=${gMax.toFixed(3)}, sum=${gSum.toFixed(3)}) on ${mNca16.adapter} (f16 ${mNca16.gpuMs.toFixed(2)} ms / f32 ${mNca32.gpuMs.toFixed(2)} ms / FFT ${mFft.gpuMs.toFixed(2)} ms)`);
+}
+
 console.log('\nALL PURWGSL TESTS PASSED!');

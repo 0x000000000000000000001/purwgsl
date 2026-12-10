@@ -6,6 +6,7 @@ module Purwgsl.Types
   , TypeRegistry
   , NewtypeInfo
   , emptyRegistry
+  , setRegistryEnableF16
   , registerDataDecls
   , registerNewtypes
   , resolveExprType
@@ -90,6 +91,7 @@ type TypeRegistry =
   , ctorToStruct :: Map String { structName :: String, ctorIndex :: Int, isSum :: Boolean }
   , compactEnums :: Map String (Array String)
   , ctorToEnum :: Map String { enumFqn :: String, tag :: Int, ctors :: Array String }
+  , enableF16 :: Boolean
   }
 
 emptyRegistry :: TypeRegistry
@@ -104,7 +106,11 @@ emptyRegistry =
   , ctorToStruct: Map.empty
   , compactEnums: Map.empty
   , ctorToEnum: Map.empty
+  , enableF16: false
   }
+
+setRegistryEnableF16 :: Boolean -> TypeRegistry -> TypeRegistry
+setRegistryEnableF16 flag reg = reg { enableF16 = flag }
 
 -- | Register CoreFn newtype type/constructor FQNs for guaranteed zero-cost WGSL erasure.
 registerNewtypes :: NewtypeInfo -> TypeRegistry -> TypeRegistry
@@ -164,6 +170,7 @@ extractFuncSignature ty = case stripTypeWrappers ty of
 wgslTypeKey :: WgslType -> String
 wgslTypeKey = case _ of
   TF32 -> "f32"
+  TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
   TBool -> "bool"
@@ -171,6 +178,7 @@ wgslTypeKey = case _ of
   TVec2 -> "vec2f"
   TVec3 -> "vec3f"
   TVec4 -> "vec4f"
+  TVec4h -> "vec4h"
   TVec2i -> "vec2i"
   TVec2u -> "vec2u"
   TVec3i -> "vec3i"
@@ -251,6 +259,8 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Atomic.AtomicU32Buffer" _ _ -> Right (Tuple (TArray TAtomicU32 Nothing) reg)
   ADT "Purwgsl.Atomic.AtomicI32Buffer" _ _ -> Right (Tuple (TArray TAtomicI32 Nothing) reg)
   ADT "Purwgsl.UInt.UInt" _ _ -> Right (Tuple TU32 reg)
+  ADT "Purwgsl.Half.Half" _ _ -> Right (Tuple (if reg.enableF16 then TF16 else TF32) reg)
+  ADT "Purwgsl.Half.Vec4h" _ _ -> Right (Tuple (if reg.enableF16 then TVec4h else TVec4) reg)
   ADT "Purwgsl.FixedArray.FixedArray" _ [ nTy, elemTy ] ->
     case stripTypeWrappers nTy of
       TypeLevelString nStr -> case Int.fromString nStr of

@@ -27,6 +27,10 @@ module Purwgsl.UInt
   , unpack4x8snorm
   , pack4x8unorm
   , unpack4x8unorm
+  , reverseBits
+  , countTrailingZeros
+  , firstLeadingBit
+  , countOneBits
   ) where
 
 import Purwgsl.Vec (Vec4, vec4)
@@ -79,3 +83,9 @@ foreign import unpack4x8unormImpl :: (Number -> Number -> Number -> Number -> Ve
 -- | Unpack 4x8-bit unsigned normalized bytes from a `u32` into `Vec4` in [0, 1].
 unpack4x8unorm :: UInt -> Vec4
 unpack4x8unorm = unpack4x8unormImpl vec4
+
+-- | W3C WGSL 17.6 bit-level intrinsics (exact 32-bit unsigned parity on CPU JS and GPU WGSL).
+foreign import reverseBits :: UInt -> UInt
+foreign import countTrailingZeros :: UInt -> UInt
+foreign import firstLeadingBit :: UInt -> UInt
+foreign import countOneBits :: UInt -> UInt

@@ -3068,21 +3068,10 @@ fn run_multi(
             label: Some(actual_wgsl_path),
             source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("multi-compute"),
-            layout: None,
-            module: &module,
-            entry_point: Some(entry_point),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &const_map.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, f64)>>(),
-                ..Default::default()
-            },
-            cache: None,
-        });
 
         let mut bufs: Vec<wgpu::Buffer> = Vec::new();
         let mut rw_outs: Vec<(usize, String, u64)> = Vec::new();
-        let mut entries_meta: Vec<(u32, usize)> = Vec::new();
+        let mut entries_meta: Vec<(u32, usize, wgpu::BufferBindingType)> = Vec::new();
         let mut next_binding: u32 = 0;
 
         if params_path != "-" {
@@ -3094,7 +3083,7 @@ fn run_multi(
             });
             let idx = bufs.len();
             bufs.push(p_buf);
-            entries_meta.push((next_binding, idx));
+            entries_meta.push((next_binding, idx, wgpu::BufferBindingType::Uniform));
             next_binding += 1;
         }
 
@@ -3108,7 +3097,7 @@ fn run_multi(
                 });
                 let idx = bufs.len();
                 bufs.push(buf);
-                entries_meta.push((next_binding, idx));
+                entries_meta.push((next_binding, idx, wgpu::BufferBindingType::Uniform));
                 next_binding += 1;
             } else if let Some(rest) = spec.strip_prefix("ro:") {
                 let data = fs::read(rest).map_err(|e| format!("Failed to read {rest}: {e}"))?;
@@ -3119,7 +3108,7 @@ fn run_multi(
                 });
                 let idx = bufs.len();
                 bufs.push(buf);
-                entries_meta.push((next_binding, idx));
+                entries_meta.push((next_binding, idx, wgpu::BufferBindingType::Storage { read_only: true }));
                 next_binding += 1;
             } else if let Some(rest) = spec.strip_prefix("rw:") {
                 let parts: Vec<&str> = rest.splitn(2, ':').collect();
@@ -3135,7 +3124,7 @@ fn run_multi(
                 });
                 let idx = bufs.len();
                 bufs.push(buf);
-                entries_meta.push((next_binding, idx));
+                entries_meta.push((next_binding, idx, wgpu::BufferBindingType::Storage { read_only: false }));
                 rw_outs.push((idx, parts[1].to_string(), byte_len));
                 next_binding += 1;
             } else {
@@ -3143,16 +3132,50 @@ fn run_multi(
             }
         }
 
+        let bgl_entries: Vec<wgpu::BindGroupLayoutEntry> = entries_meta
+            .iter()
+            .map(|(b, _, ty)| wgpu::BindGroupLayoutEntry {
+                binding: *b,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: *ty,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            })
+            .collect();
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("multi-bgl"),
+            entries: &bgl_entries,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("multi-pl"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("multi-compute"),
+            layout: Some(&pipeline_layout),
+            module: &module,
+            entry_point: Some(entry_point),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &const_map.iter().map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, f64)>>(),
+                ..Default::default()
+            },
+            cache: None,
+        });
+
         let bind_entries: Vec<wgpu::BindGroupEntry> = entries_meta
             .iter()
-            .map(|(b, idx)| wgpu::BindGroupEntry {
+            .map(|(b, idx, _)| wgpu::BindGroupEntry {
                 binding: *b,
                 resource: bufs[*idx].as_entire_binding(),
             })
             .collect();
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("multi-bg"),
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &bind_group_layout,
             entries: &bind_entries,
         });
 

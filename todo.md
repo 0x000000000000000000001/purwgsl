@@ -17,7 +17,7 @@
 
 ---
 
-## Overview (17/23 completed)
+## Overview (17/24 completed)
 
 | # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
@@ -44,6 +44,7 @@
 | **21** | **Real-Time 3D Gaussian Splatting** | Neural Rendering | WGSL `enable subgroups;` (`Purwgsl.Subgroup`: `subgroupAdd`/`ExclusiveAdd`/`Shuffle`/`Ballot` + workgroup fallback), GPU Radix Sort, `pack2x16float`/`unpack2x16float` | ⬜ Planned |
 | **22** | **Nano-Transformer / Mini-GPT on WebGPU** | Generative LLM | Packed int8 dot products (`dot4I8Packed`/`dot4U8Packed`), `unpack2x16float` weights, fused `RMSNorm`/`RoPE`/`Causal Softmax` workgroup kernels, persistent KV-cache | ⬜ Planned |
 | **23** | **3D MLS-MPM Fluid, Jelly & Snow + IBL** | 3D Continuum Physics | `StorageTexture3D` (`texture_storage_3d`), `TextureCube` / `Texture2DArray` / `TextureDepth2D` + `sampler_comparison` (`textureSampleCompare`), CAS `atomicAddF32` P2G/G2P scatter | ⬜ Planned |
+| **24** | **Motion Design Studio (PlayPlay / Pitchy)** | Motion Graphics / Video | Mixed-stage single-module compilation (`@compute` + `@vertex` + `@fragment` sharing ADTs), nested Sum ADTs in storage arrays, multi-`Sampler` bindings, `Purwgsl.Curves` (MSDF, Bezier SDFs, easing/springs) | ⬜ Planned |
 
 ---
 
@@ -253,3 +254,12 @@
   - **Cubemaps, texture arrays, and hardware shadow samplers**: `TextureCube` (`texture_cube<f32>` for HDR IBL reflections), `Texture2DArray` (`texture_2d_array<f32>`), and `TextureDepth2D` + `ComparisonSampler` (`textureSampleCompare` for single-instruction hardware PCF shadows).
   - **Floating-point atomic accumulation (`atomicAddF32`)**: reusable CAS-loop helper in `Purwgsl.Atomic` for P2G/G2P continuum physics scatter.
 - **Demo highlights:** interactive 3D Material Point Method sandbox switching live between water, elastic jelly, and snow (`Material` ADT), illuminated by a prefiltered `TextureCube` IBL sky and hardware-PCF shadows, with CPU ≡ GPU P2G/G2P parity verification.
+
+#### [ ] #24 · Motion Design Studio (PlayPlay / Pitchy-Style Video Engine)
+- **Target:** `demo/motion-studio/` -> `docs/motion-studio/`.
+- **Why:** proves `purwgsl` can drive a full real-time 2D/2.5D motion-graphics & template video compositor (like PlayPlay / Pitchy / Remotion) where declarative PureScript scene timelines, typography, vector graphics, glassmorphism blur, and transitions compile into a single unified GPU pipeline with deterministic frame-accurate video export.
+- **New `purwgsl` capabilities:**
+  - **Mixed-stage single-module compilation**: compile `@compute` (keyframe/spring timeline evaluator), instanced `@vertex` + `@fragment` (layered MSDF text, vector shapes & media compositor), and fullscreen `@fragment` (dual-scene transitions, Kawase frosted-glass blur & color grading) into ONE unified `.wgsl` module sharing all PureScript ADTs and struct layouts.
+  - **Deeply nested multi-payload Sum ADTs in storage arrays**: cleanly pack and `switch`-dispatch composite scene-graph records (`Layer` embedding `LayerKind`, `Easing`, `BlendMode`, and `MaskKind` ADTs) with verified §14.4 host packing.
+  - **Multi-`Sampler` bindings (`smp_0`, `smp_1`)** + **`Purwgsl.Curves` stdlib**: analytical cubic-bezier easing, damped spring solver, 2D rounded-rect/capsule/quadratic-bezier SDFs, and MSDF `median3` crisp typography decoding at arbitrary zoom with bit-exact CPU JS preview parity.
+- **Demo highlights:** full PlayPlay/Pitchy-style interactive motion design studio featuring a multi-slide storyboard timeline (`Intro Kinetic Title`, `Animated KPI Counter & Chart`, `Pull Quote Card`, `Split Media + Lower Third`, `Outro CTA`), live text & brand-kit editor (colors, fonts, logo), aspect-ratio switcher (`16:9 Landscape | 9:16 Vertical Reels | 1:1 Square`), kinetic text animation presets (`Pop | SlideMask | ElasticSpring | StaggerReveal`), frosted-glass cards (multi-pass Kawase blur), dual-scene `Transition` ADTs (`Wipe | ZoomBlur | SplitReveal | Iris | CrossDissolve`), beat-synced Web Audio soundtrack, 1-click GPU-rendered WebM/MP4 video export, and live CPU ≡ GPU frame parity verification.

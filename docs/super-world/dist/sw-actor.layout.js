@@ -135,6 +135,8 @@ export const BINDINGS = [
   { group: 0, binding: 4, name: "smp_0", addressSpace: "handle", type: "sampler" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const SHADER = {
   stage: "graphics",
   vertexEntryPoint: "vs_main",

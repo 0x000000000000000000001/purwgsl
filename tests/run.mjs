@@ -2976,5 +2976,6 @@ if (hasWgpuVerify) {
 
   console.log(`  PASS NcaFft (HW enable f16; Δ_f16=${max16Diff.toExponential(2)}, Δ_f32=${max32Diff.toExponential(2)}, 256-pt FFT Δ=${maxFftDiff.toExponential(2)}, max=${gMax.toFixed(3)}, sum=${gSum.toFixed(3)}) on ${mNca16.adapter} (f16 ${mNca16.gpuMs.toFixed(2)} ms / f32 ${mNca32.gpuMs.toFixed(2)} ms / FFT ${mFft.gpuMs.toFixed(2)} ms)`);
 }
+}
 
 console.log('\nALL PURWGSL TESTS PASSED!');

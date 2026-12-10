@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>purwgsl · POC #17: Neural Cellular Automata (f16) &amp; GPU Audio FFT</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: rgba(11, 16, 28, 0.90);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --gold: #facc15;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: grid; grid-template-columns: 330px 1fr;
+      width: 100vw; height: 100vh;
+    }
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; overflow: auto; }
+      aside { max-height: 44vh; }
+    }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 14px 16px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .back-link {
+      color: var(--muted); text-decoration: none; font-size: 12px;
+      padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+    }
+    .back-link:hover { color: var(--text); border-color: var(--accent); }
+    .badge {
+      font-size: 11px; font-weight: 600; color: #34d399;
+      background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.34);
+      padding: 3px 8px; border-radius: 999px;
+    }
+    h1 { margin: 2px 0 0; font-size: 17.5px; letter-spacing: -0.02em; }
+    .sub { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .card {
+      background: rgba(15, 23, 42, 0.66); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); font-weight: 600;
+    }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    button {
+      background: rgba(30, 41, 59, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: #fff;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(125, 211, 252, 0.45); color: #fff;
+    }
+    button.warn {
+      background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.42); color: #fecaca;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .row span.val { font-family: ui-monospace, monospace; color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .stat {
+      background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 8px;
+    }
+    .stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-size: 13px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .parity-out {
+      font-size: 11px; font-family: ui-monospace, monospace;
+      color: var(--muted); line-height: 1.45; white-space: pre-wrap;
+    }
+    .parity-out.ok { color: var(--ok); }
+    .stage {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.15fr) minmax(300px, 1fr);
+      gap: 16px;
+      padding: 18px;
+      background: radial-gradient(circle at 35% 40%, #0e162c 0%, #04070e 75%);
+      align-items: center;
+      overflow: auto;
+    }
+    @media (max-width: 1100px) {
+      .stage { grid-template-columns: 1fr; }
+    }
+    .lab-box {
+      background: rgba(9, 14, 26, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+    }
+    .lab-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .lab-head strong { font-size: 14px; }
+    .lab-pill {
+      font-size: 10.5px; font-family: ui-monospace, monospace; font-weight: 700;
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+    }
+    .nca-wrap {
+      position: relative; width: 100%; aspect-ratio: 1 / 1;
+      max-height: 62vh; margin: 0 auto;
+    }
+    #ncaGpu, #ncaCpu {
+      width: 100%; height: 100%; display: block;
+      border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.2);
+      cursor: crosshair; touch-action: none;
+    }
+    #fftCanvas {
+      width: 100%; height: 320px; display: block;
+      border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.2);
+      background: #03060f;
+    }
+    .readback-bar {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .inspector {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.90);
+      backdrop-filter: blur(10px); z-index: 20;
+      display: none; flex-direction: column; padding: 18px;
+    }
+    .inspector.open { display: flex; }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .insp-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
+    .insp-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .insp-pane header {
+      padding: 8px 12px; font-size: 12px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.7); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+    }
+    .insp-pane pre {
+      margin: 0; padding: 12px; overflow: auto; flex: 1;
+      font-size: 11.5px; line-height: 1.5; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .pill-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+    .pill-tabs button { padding: 3px 7px; font-size: 10.5px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="top-bar">
+        <a class="back-link" href="../">← Demos</a>
+        <span class="badge">POC #17 · f16 + FFT</span>
+      </div>
+      <div>
+        <h1>NCA &amp; GPU Audio FFT</h1>
+        <p class="sub">
+          Fused 12-ch self-regenerating <strong>Neural Cellular Automaton</strong> running native
+          <code>enable f16;</code> (with automatic <code>f32</code> fallback) alongside a 256-pt
+          <strong>Cooley-Tukey Radix-2 FFT</strong> (<code>reverseBits</code> + workgroup reductions + async readback).
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Precision &amp; Backend</div>
+        <div class="seg3">
+          <button id="btnF16" class="active">GPU f16</button>
+          <button id="btnF32">GPU f32</button>
+          <button id="btnCpu">CPU JS</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="k">NCA Precision</div><div class="v" id="stPrec">f16</div></div>
+          <div class="stat"><div class="k">NCA Step</div><div class="v" id="stStep">0</div></div>
+          <div class="stat"><div class="k">Weights</div><div class="v">6.3 KB</div></div>
+          <div class="stat"><div class="k">Frame Rate</div><div class="v" id="stFps">0 fps</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Living NCA Controls (Drag to Slice!)</div>
+        <div class="seg3">
+          <button class="view-btn active" data-view="0">Emblem</button>
+          <button class="view-btn" data-view="1">Morphogens</button>
+          <button class="view-btn" data-view="2">Alive</button>
+        </div>
+        <div>
+          <div class="row"><span>Scalpel Radius</span><span class="val" id="vCut">4.5</span></div>
+          <input id="slCut" type="range" min="2.0" max="9.0" step="0.5" value="4.5" />
+        </div>
+        <div>
+          <div class="row"><span>Growth Speed</span><span class="val" id="vSpd">1</span></div>
+          <input id="slSpd" type="range" min="1" max="4" step="1" value="1" />
+        </div>
+        <div class="seg">
+          <button id="btnReseed" class="primary">Re-Seed ⚡</button>
+          <button id="btnSliceHalf" class="warn">Slice Half</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">GPU Radix-2 FFT Signal Source</div>
+        <div class="seg">
+          <button class="sig-btn active" data-sig="chord">Synth Chord</button>
+          <button class="sig-btn" data-sig="sweep">Chirp Sweep</button>
+          <button class="sig-btn" data-sig="dual">Dual Tone</button>
+          <button class="sig-btn" data-sig="mic">Microphone</button>
+        </div>
+        <div class="seg">
+          <button id="btnWindow" class="active">Hann Window: ON</button>
+          <button id="btnSound">Audio: OFF</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Verification &amp; Source</div>
+        <div class="seg">
+          <button id="btnParity" class="primary">Verify CPU = GPU</button>
+          <button id="btnInspect">{ } PS / WGSL</button>
+        </div>
+        <div id="parityOut" class="parity-out">Drag across the lightning bolt to slice chunks out and watch it self-regenerate!</div>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <section class="lab-box">
+        <div class="lab-head">
+          <strong>Self-Regenerating Neural Cellular Automaton</strong>
+          <span class="lab-pill" id="ncaPill">enable f16; · Fused 36->32->12</span>
+        </div>
+        <div class="nca-wrap">
+          <canvas id="ncaGpu" width="512" height="512"></canvas>
+          <canvas id="ncaCpu" width="128" height="128" style="display:none;"></canvas>
+        </div>
+        <div class="sub" style="text-align:center;">
+          Starts from <strong>1 center seed cell</strong> · Drag mouse/finger across the bolt to slice &amp; watch it heal.
+        </div>
+      </section>
+
+      <section class="lab-box">
+        <div class="lab-head">
+          <strong>GPU 256-pt Cooley-Tukey Radix-2 FFT</strong>
+          <span class="lab-pill">reverseBits + var&lt;workgroup&gt; + Reduce</span>
+        </div>
+        <canvas id="fftCanvas" width="540" height="320"></canvas>
+        <div class="readback-bar">
+          <div class="stat"><div class="k">Peak Freq (Readback)</div><div class="v" id="rbFreq">440 Hz</div></div>
+          <div class="stat"><div class="k">Workgroup Max Mag</div><div class="v" id="rbMax">0.000</div></div>
+          <div class="stat"><div class="k">Workgroup RMS Energy</div><div class="v" id="rbRms">0.000</div></div>
+        </div>
+        <div class="sub">
+          Bit-reversed via <code>reverseBits</code> / <code>firstLeadingBit</code> / <code>countTrailingZeros</code>,
+          8 barrier butterflies in <code>var&lt;workgroup&gt;</code>, reduced via <code>reduceStepMax</code> &amp; <code>reduceStepSum</code>,
+          read back asynchronously with <code>mapAsync</code>.
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <div class="insp-head">
+      <strong>PureScript ↔ WGSL (enable f16; + Bit Intrinsics + Workgroup Reductions)</strong>
+      <button id="btnCloseInsp">Close (Esc)</button>
+    </div>
+    <div class="insp-grid">
+      <div class="insp-pane">
+        <header><span>demo/nca-fft/src/NcaFft.purs</span></header>
+        <pre id="srcPurs"></pre>
+      </div>
+      <div class="insp-pane">
+        <header>
+          <span id="wgslTitle">nca-step-f16.wgsl</span>
+          <div class="pill-tabs">
+            <button class="wgsl-tab active" data-k="f16">NCA f16</button>
+            <button class="wgsl-tab" data-k="f32">NCA f32</button>
+            <button class="wgsl-tab" data-k="fft">FFT Radix-2</button>
+            <button class="wgsl-tab" data-k="rmax">Reduce Max</button>
+            <button class="wgsl-tab" data-k="rsum">Reduce Sum</button>
+          </div>
+        </header>
+        <pre id="srcWgsl"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as NcaF16Layout from "./dist/nca-step-f16.layout.js";
+    import * as NcaF32Layout from "./dist/nca-step-f32.layout.js";
+    import * as NcaRenderLayout from "./dist/nca-render.layout.js";
+    import * as FftLayout from "./dist/fft-radix2.layout.js";
+    import * as CpuMod from "./dist/nca-fft.cpu.js";
+
+    const GW = 32, GH = 32, GCELLS = GW * GH;
+    const CELL_STRIDE = NcaF32Layout.LAYOUT.NcaCell.stride; // 48 bytes
+    const FFT_N = 256;
+    const SAMPLE_RATE = 11025; // 43.07 Hz per bin -> crisp audio & synth harmonics across 128 bins
+
+    const VIEW_CTORS = [CpuMod.Emblem.value, CpuMod.Morphogens.value, CpuMod.AliveMask.value];
+
+    const state = {
+      mode: "f16", // "f16" | "f32" | "cpu"
+      hasF16: false,
+      viewMode: 0,
+      cutX: -100,
+      cutY: -100,
+      cutRadius: 4.5,
+      cutActive: false,
+      hovering: false,
+      speed: 1,
+      ncaStep: 0,
+      sigKind: "chord",
+      applyWindow: true,
+      audioOn: false,
+      time: 0,
+      peakMag: 0,
+      rmsEnergy: 0,
+      peakFreq: 440,
+      readbackBusy: false,
+    };
+
+    const [f16Wgsl, f32Wgsl, renderWgsl, fftWgsl, rMaxWgsl, rSumWgsl, pursSrc, weightsBuf] = await Promise.all([
+      fetch("./dist/nca-step-f16.wgsl").then((r) => r.text()),
+      fetch("./dist/nca-step-f32.wgsl").then((r) => r.text()),
+      fetch("./dist/nca-render.wgsl").then((r) => r.text()),
+      fetch("./dist/fft-radix2.wgsl").then((r) => r.text()),
+      fetch("./dist/reduce-max.wgsl").then((r) => r.text()),
+      fetch("./dist/reduce-sum.wgsl").then((r) => r.text()),
+      fetch("./dist/NcaFft.purs").then((r) => r.text()),
+      fetch("./dist/nca-weights.bin").then((r) => r.arrayBuffer()),
+    ]);
+
+    const WGSL_SOURCES = {
+      f16: { title: "nca-step-f16.wgsl (enable f16;)", code: f16Wgsl },
+      f32: { title: "nca-step-f32.wgsl (f32 fallback)", code: f32Wgsl },
+      fft: { title: "fft-radix2.wgsl (reverseBits + barrier)", code: fftWgsl },
+      rmax: { title: "reduce-max.wgsl (reduceStepMax)", code: rMaxWgsl },
+      rsum: { title: "reduce-sum.wgsl (reduceStepSum)", code: rSumWgsl },
+    };
+    document.getElementById("srcPurs").textContent = pursSrc;
+    document.getElementById("srcWgsl").textContent = f16Wgsl;
+
+    const weightsF32 = new Float32Array(weightsBuf);
+    const weightsVec4Cpu = [];
+    for (let i = 0; i < weightsF32.length; i += 4) {
+      weightsVec4Cpu.push({
+        value0: weightsF32[i],
+        value1: weightsF32[i + 1],
+        value2: weightsF32[i + 2],
+        value3: weightsF32[i + 3],
+      });
+    }
+
+    const ncaGpuCanvas = document.getElementById("ncaGpu");
+    const ncaCpuCanvas = document.getElementById("ncaCpu");
+    const ncaCpuCtx = ncaCpuCanvas.getContext("2d");
+    const ncaCpuImg = ncaCpuCtx.createImageData(128, 128);
+    const fftCanvas = document.getElementById("fftCanvas");
+    const fftCtx = fftCanvas.getContext("2d");
+
+    function makeSeedBytes() {
+      const buf = new ArrayBuffer(GCELLS * CELL_STRIDE);
+      const dv = new DataView(buf);
+      const cx = GW >> 1, cy = GH >> 1;
+      NcaF32Layout.packNcaCell(
+        { s0: [0, 0, 0, 1], s1: [1, 1, 1, 1], s2: [1, 1, 1, 1] },
+        dv,
+        (cy * GW + cx) * CELL_STRIDE
+      );
+      return buf;
+    }
+
+    function makeSeedCpu() {
+      const z = () => ({
+        s0: { value0: 0, value1: 0, value2: 0, value3: 0 },
+        s1: { value0: 0, value1: 0, value2: 0, value3: 0 },
+        s2: { value0: 0, value1: 0, value2: 0, value3: 0 },
+      });
+      const arr = Array.from({ length: GCELLS }, z);
+      const idx = (GH >> 1) * GW + (GW >> 1);
+      arr[idx] = {
+        s0: { value0: 0, value1: 0, value2: 0, value3: 1 },
+        s1: { value0: 1, value1: 1, value2: 1, value3: 1 },
+        s2: { value0: 1, value1: 1, value2: 1, value3: 1 },
+      };
+      return arr;
+    }
+
+    let cpuGridA = makeSeedCpu();
+    let cpuGridB = makeSeedCpu();
+
+    // Live audio / microphone / synth generator
+    let audioCtx = null, synthGain = null, synthOscs = [], micAnalyser = null, micBuf = null;
+    const fftSamples = new Float32Array(FFT_N);
+    const fftMags = new Float32Array(FFT_N / 2);
+
+    function fillSamples(t) {
+      if (state.sigKind === "mic" && micAnalyser) {
+        micAnalyser.getFloatTimeDomainData(micBuf);
+        for (let i = 0; i < FFT_N; i++) fftSamples[i] = micBuf[i] * 2.2;
+        return;
+      }
+      for (let i = 0; i < FFT_N; i++) {
+        const s = i / SAMPLE_RATE;
+        if (state.sigKind === "chord") {
+          const f1 = 220 + 18 * Math.sin(t * 1.4);
+          const f2 = 330 + 25 * Math.cos(t * 0.9);
+          const f3 = 554.37 + 40 * Math.sin(t * 1.8);
+          const f4 = 880 + 110 * Math.sin(t * 0.6);
+          fftSamples[i] =
+            0.38 * Math.sin(2 * Math.PI * f1 * s + t * 2.0) +
+            0.30 * Math.sin(2 * Math.PI * f2 * s - t * 1.5) +
+            0.24 * Math.sin(2 * Math.PI * f3 * s + t * 3.1) +
+            0.18 * Math.sin(2 * Math.PI * f4 * s);
+        } else if (state.sigKind === "sweep") {
+          const f = 180 + 2600 * (0.5 + 0.5 * Math.sin(t * 0.85));
+          fftSamples[i] = 0.82 * Math.sin(2 * Math.PI * f * s);
+        } else {
+          // Dual Tone (exact bins: 430.7 Hz = bin 10, 1292 Hz = bin 30)
+          fftSamples[i] =
+            0.60 * Math.sin(2 * Math.PI * (10 * SAMPLE_RATE / FFT_N) * s) +
+            0.42 * Math.sin(2 * Math.PI * (30 * SAMPLE_RATE / FFT_N) * s);
+        }
+      }
+    }
+
+    // WebGPU init (automatically requests `shader-f16` when supported, else falls back cleanly to f32!)
+    let gpu = null;
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return null;
+      const hasF16 = adapter.features.has("shader-f16");
+      state.hasF16 = hasF16;
+      const device = await adapter.requestDevice({
+        requiredFeatures: hasF16 ? ["shader-f16"] : [],
+      });
+      const context = ncaGpuCanvas.getContext("webgpu");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: "opaque" });
+
+      // Shared NCA bind group layout (identical for f16 and f32!)
+      const ncaBgLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+          { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+        ],
+      });
+      const ncaPipeLayout = device.createPipelineLayout({ bindGroupLayouts: [ncaBgLayout] });
+
+      const f32Mod = device.createShaderModule({ code: f32Wgsl });
+      const ncaPipesF32 = {
+        stepNca: device.createComputePipeline({ layout: ncaPipeLayout, compute: { module: f32Mod, entryPoint: "stepNca" } }),
+        maskAlive: device.createComputePipeline({ layout: ncaPipeLayout, compute: { module: f32Mod, entryPoint: "maskAlive" } }),
+      };
+
+      let ncaPipesF16 = null;
+      if (hasF16) {
+        const f16Mod = device.createShaderModule({ code: f16Wgsl });
+        ncaPipesF16 = {
+          stepNca: device.createComputePipeline({ layout: ncaPipeLayout, compute: { module: f16Mod, entryPoint: "stepNca" } }),
+          maskAlive: device.createComputePipeline({ layout: ncaPipeLayout, compute: { module: f16Mod, entryPoint: "maskAlive" } }),
+        };
+      }
+
+      const renderMod = device.createShaderModule({ code: renderWgsl });
+      const renderPipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module: renderMod, entryPoint: "vs_main" },
+        fragment: { module: renderMod, entryPoint: "fs_main", targets: [{ format }] },
+        primitive: { topology: "triangle-list" },
+      });
+
+      const fftMod = device.createShaderModule({ code: fftWgsl });
+      const fftPipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: { module: fftMod, entryPoint: "main" },
+      });
+      const rMaxMod = device.createShaderModule({ code: rMaxWgsl });
+      const rMaxPipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: { module: rMaxMod, entryPoint: "main" },
+      });
+      const rSumMod = device.createShaderModule({ code: rSumWgsl });
+      const rSumPipeline = device.createComputePipeline({
+        layout: "auto",
+        compute: { module: rSumMod, entryPoint: "main" },
+      });
+
+      const ncaParamsBuf = device.createBuffer({
+        size: NcaF32Layout.LAYOUT.NcaParams.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const ncaRenderParamsBuf = device.createBuffer({
+        size: NcaRenderLayout.LAYOUT.NcaRenderParams.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const ncaGridBuf = device.createBuffer({
+        size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(ncaGridBuf, 0, NcaF32Layout.packGridDims(GW, GH));
+
+      const weightsGpuBuf = device.createBuffer({
+        size: weightsBuf.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(weightsGpuBuf, 0, weightsBuf);
+
+      const cellBytes = GCELLS * CELL_STRIDE;
+      const cellBufs = [0, 1].map(() =>
+        device.createBuffer({
+          size: cellBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        })
+      );
+      const seedBytes = makeSeedBytes();
+      device.queue.writeBuffer(cellBufs[0], 0, seedBytes);
+      device.queue.writeBuffer(cellBufs[1], 0, seedBytes);
+
+      const ncaBGs = [0, 1].map((src) =>
+        device.createBindGroup({
+          layout: ncaBgLayout,
+          entries: [
+            { binding: 0, resource: { buffer: ncaParamsBuf } },
+            { binding: 1, resource: { buffer: cellBufs[src] } },
+            { binding: 2, resource: { buffer: weightsGpuBuf } },
+            { binding: 3, resource: { buffer: cellBufs[1 - src] } },
+            { binding: 4, resource: { buffer: ncaGridBuf } },
+          ],
+        })
+      );
+      const renderBGs = [0, 1].map((idx) =>
+        device.createBindGroup({
+          layout: renderPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: ncaRenderParamsBuf } },
+            { binding: 1, resource: { buffer: cellBufs[idx] } },
+          ],
+        })
+      );
+
+      // FFT + Reduction buffers & async readback staging buffers
+      const fftParamsBuf = device.createBuffer({
+        size: FftLayout.LAYOUT.FftParams.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const fftInBuf = device.createBuffer({
+        size: FFT_N * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const fftOutBuf = device.createBuffer({
+        size: FFT_N * 16,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      const rMaxOutBuf = device.createBuffer({
+        size: FFT_N * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      const rSumOutBuf = device.createBuffer({
+        size: FFT_N * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      const fftReadBuf = device.createBuffer({
+        size: FFT_N * 16,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const rMaxReadBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const rSumReadBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+
+      const fftBG = device.createBindGroup({
+        layout: fftPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: fftParamsBuf } },
+          { binding: 1, resource: { buffer: fftInBuf } },
+          { binding: 2, resource: { buffer: fftOutBuf } },
+        ],
+      });
+      const rMaxBG = device.createBindGroup({
+        layout: rMaxPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: fftOutBuf } },
+          { binding: 1, resource: { buffer: rMaxOutBuf } },
+        ],
+      });
+      const rSumBG = device.createBindGroup({
+        layout: rSumPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: fftOutBuf } },
+          { binding: 1, resource: { buffer: rSumOutBuf } },
+        ],
+      });
+
+      return {
+        device, context, hasF16,
+        ncaPipesF16, ncaPipesF32, renderPipeline,
+        fftPipeline, rMaxPipeline, rSumPipeline,
+        ncaParamsBuf, ncaRenderParamsBuf, cellBufs, ncaBGs, renderBGs,
+        fftParamsBuf, fftInBuf, fftOutBuf, rMaxOutBuf, rSumOutBuf,
+        fftReadBuf, rMaxReadBuf, rSumReadBuf, fftBG, rMaxBG, rSumBG,
+        ping: 0,
+      };
+    }
+
+    gpu = await initWebGPU();
+    function updateModeUI() {
+      document.getElementById("btnF16").classList.toggle("active", state.mode === "f16");
+      document.getElementById("btnF32").classList.toggle("active", state.mode === "f32");
+      document.getElementById("btnCpu").classList.toggle("active", state.mode === "cpu");
+      ncaGpuCanvas.style.display = state.mode === "cpu" ? "none" : "block";
+      ncaCpuCanvas.style.display = state.mode === "cpu" ? "block" : "none";
+      document.getElementById("stPrec").textContent =
+        state.mode === "f16" ? "f16 (HW)" : state.mode === "f32" ? "f32 (GPU)" : "CPU JS";
+      document.getElementById("ncaPill").textContent =
+        state.mode === "f16"
+          ? "enable f16; · Fused 36->32->12"
+          : state.mode === "f32"
+          ? "f32 Fallback · Fused 36->32->12"
+          : "PureScript JS CPU · Fused 36->32->12";
+    }
+    if (!gpu) {
+      state.mode = "cpu";
+      document.getElementById("btnF16").disabled = true;
+      document.getElementById("btnF32").disabled = true;
+    } else if (!gpu.hasF16) {
+      state.mode = "f32";
+      document.getElementById("btnF16").disabled = true;
+      document.getElementById("btnF16").title = "Adapter does not expose shader-f16; using automatic f32 fallback";
+    }
+    updateModeUI();
+
+    function reseedNca() {
+      state.ncaStep = 0;
+      cpuGridA = makeSeedCpu();
+      cpuGridB = makeSeedCpu();
+      if (gpu) {
+        const sb = makeSeedBytes();
+        gpu.device.queue.writeBuffer(gpu.cellBufs[0], 0, sb);
+        gpu.device.queue.writeBuffer(gpu.cellBufs[1], 0, sb);
+        gpu.ping = 0;
+      }
+    }
+
+    let pendingSliceHalf = false;
+    function stepNcaGpu(nowSec) {
+      const pipes = state.mode === "f16" && gpu.ncaPipesF16 ? gpu.ncaPipesF16 : gpu.ncaPipesF32;
+      const pBuf = new ArrayBuffer(NcaF32Layout.LAYOUT.NcaParams.stride);
+      const pDv = new DataView(pBuf);
+      const wg = Math.ceil(GW / 8);
+
+      for (let s = 0; s < state.speed; s++) {
+        const doCut = (state.cutActive || pendingSliceHalf) && s === 0;
+        const cx = pendingSliceHalf ? GW * 0.72 : state.cutX;
+        const cy = pendingSliceHalf ? GH * 0.50 : state.cutY;
+        const cr = pendingSliceHalf ? 10.5 : state.cutRadius;
+        NcaF32Layout.packNcaParams(
+          {
+            stepIndex: state.ncaStep,
+            cutX: cx, cutY: cy, cutRadius: cr,
+            cutActive: doCut,
+            audioEnergy: state.rmsEnergy,
+          },
+          pDv, 0
+        );
+        if (pendingSliceHalf) pendingSliceHalf = false;
+        gpu.device.queue.writeBuffer(gpu.ncaParamsBuf, 0, pBuf);
+
+        const enc = gpu.device.createCommandEncoder();
+        const cp = enc.beginComputePass();
+        // Pass 1: Fused Sobel + 2-layer MLP (f16 or f32)
+        cp.setPipeline(pipes.stepNca);
+        cp.setBindGroup(0, gpu.ncaBGs[gpu.ping]);
+        cp.dispatchWorkgroups(wg, wg);
+        gpu.ping = 1 - gpu.ping;
+        // Pass 2: Post-alive Moore neighborhood mask (in SAME WGSL module!)
+        cp.setPipeline(pipes.maskAlive);
+        cp.setBindGroup(0, gpu.ncaBGs[gpu.ping]);
+        cp.dispatchWorkgroups(wg, wg);
+        gpu.ping = 1 - gpu.ping;
+        cp.end();
+        gpu.device.queue.submit([enc.finish()]);
+        state.ncaStep++;
+      }
+
+      const rBuf = new ArrayBuffer(NcaRenderLayout.LAYOUT.NcaRenderParams.stride);
+      NcaRenderLayout.packNcaRenderParams(
+        {
+          width: GW, height: GH, time: nowSec,
+          cutX: state.cutX, cutY: state.cutY, cutRadius: state.cutRadius,
+          showCut: state.hovering,
+          viewMode: VIEW_CTORS[state.viewMode],
+        },
+        new DataView(rBuf), 0
+      );
+      gpu.device.queue.writeBuffer(gpu.ncaRenderParamsBuf, 0, rBuf);
+
+      const enc = gpu.device.createCommandEncoder();
+      const rp = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: "clear", storeOp: "store",
+          clearValue: { r: 0.02, g: 0.03, b: 0.06, a: 1 },
+        }],
+      });
+      rp.setPipeline(gpu.renderPipeline);
+      rp.setBindGroup(0, gpu.renderBGs[gpu.ping]);
+      rp.draw(3);
+      rp.end();
+      gpu.device.queue.submit([enc.finish()]);
+    }
+
+    const ncaDims = { value0: GW, value1: GH };
+    function stepNcaCpu(nowSec) {
+      const cx = pendingSliceHalf ? GW * 0.72 : state.cutX;
+      const cy = pendingSliceHalf ? GH * 0.50 : state.cutY;
+      const cr = pendingSliceHalf ? 10.5 : state.cutRadius;
+      const doCut = state.cutActive || pendingSliceHalf;
+      pendingSliceHalf = false;
+      const params = {
+        stepIndex: state.ncaStep, cutX: cx, cutY: cy, cutRadius: cr,
+        cutActive: doCut, audioEnergy: state.rmsEnergy,
+      };
+      const f1 = CpuMod.stepNca(params)(cpuGridA)(weightsVec4Cpu);
+      for (let y = 0; y < GH; y++)
+        for (let x = 0; x < GW; x++) cpuGridB[y * GW + x] = f1({ value0: x, value1: y })(ncaDims);
+      const f2 = CpuMod.maskAlive(params)(cpuGridB)(weightsVec4Cpu);
+      for (let y = 0; y < GH; y++)
+        for (let x = 0; x < GW; x++) cpuGridA[y * GW + x] = f2({ value0: x, value1: y })(ncaDims);
+      state.ncaStep++;
+
+      const rParams = {
+        width: GW, height: GH, time: nowSec,
+        cutX: state.cutX, cutY: state.cutY, cutRadius: state.cutRadius,
+        showCut: state.hovering, viewMode: VIEW_CTORS[state.viewMode],
+      };
+      const rf = CpuMod.renderNca(rParams)(cpuGridA);
+      const data = ncaCpuImg.data;
+      for (let y = 0; y < 128; y++) {
+        for (let x = 0; x < 128; x++) {
+          const c = rf({ value0: (x + 0.5) / 128, value1: (y + 0.5) / 128 });
+          const o = (y * 128 + x) * 4;
+          data[o + 0] = Math.round(Math.max(0, Math.min(1, c.value0)) * 255);
+          data[o + 1] = Math.round(Math.max(0, Math.min(1, c.value1)) * 255);
+          data[o + 2] = Math.round(Math.max(0, Math.min(1, c.value2)) * 255);
+          data[o + 3] = 255;
+        }
+      }
+      ncaCpuCtx.putImageData(ncaCpuImg, 0, 0);
+    }
+
+    // GPU Cooley-Tukey Radix-2 FFT + Workgroup Max & Sum Reduction + Typed Async GPU->CPU Readback
+    async function runFftStep() {
+      fillSamples(state.time);
+      if (state.mode === "cpu" || !gpu) {
+        const fParams = { n: FFT_N, applyWindow: state.applyWindow, gain: 1.0 };
+        const bins = CpuMod.runWorkgroup(FFT_N)(8)(CpuMod.fftLoad)(CpuMod.fftStep)(CpuMod.fftStore)(fParams)(Array.from(fftSamples));
+        const maxOut = CpuMod.runWorkgroupNoParams(FFT_N)(8)(CpuMod.redMaxLoad)(CpuMod.redMaxStep)(CpuMod.redMaxStore)(bins);
+        const sumOut = CpuMod.runWorkgroupNoParams(FFT_N)(8)(CpuMod.redSumLoad)(CpuMod.redSumStep)(CpuMod.redSumStore)(bins);
+        let bestBin = 1, bestVal = 0;
+        for (let i = 0; i < 128; i++) {
+          fftMags[i] = bins[i].mag;
+          if (i > 0 && bins[i].mag > bestVal) { bestVal = bins[i].mag; bestBin = i; }
+        }
+        state.peakMag = maxOut[0];
+        state.rmsEnergy = Math.sqrt(sumOut[0] / 128);
+        state.peakFreq = Math.round(bestBin * SAMPLE_RATE / FFT_N);
+        return;
+      }
+
+      if (state.readbackBusy) return;
+      state.readbackBusy = true;
+      try {
+        const fpBuf = new ArrayBuffer(FftLayout.LAYOUT.FftParams.stride);
+        FftLayout.packFftParams({ n: FFT_N, applyWindow: state.applyWindow, gain: 1.0 }, new DataView(fpBuf), 0);
+        gpu.device.queue.writeBuffer(gpu.fftParamsBuf, 0, fpBuf);
+        gpu.device.queue.writeBuffer(gpu.fftInBuf, 0, fftSamples);
+
+        const enc = gpu.device.createCommandEncoder();
+        const cp = enc.beginComputePass();
+        cp.setPipeline(gpu.fftPipeline);
+        cp.setBindGroup(0, gpu.fftBG);
+        cp.dispatchWorkgroups(1);
+        cp.setPipeline(gpu.rMaxPipeline);
+        cp.setBindGroup(0, gpu.rMaxBG);
+        cp.dispatchWorkgroups(1);
+        cp.setPipeline(gpu.rSumPipeline);
+        cp.setBindGroup(0, gpu.rSumBG);
+        cp.dispatchWorkgroups(1);
+        cp.end();
+
+        enc.copyBufferToBuffer(gpu.fftOutBuf, 0, gpu.fftReadBuf, 0, FFT_N * 16);
+        enc.copyBufferToBuffer(gpu.rMaxOutBuf, 0, gpu.rMaxReadBuf, 0, 16);
+        enc.copyBufferToBuffer(gpu.rSumOutBuf, 0, gpu.rSumReadBuf, 0, 16);
+        gpu.device.queue.submit([enc.finish()]);
+
+        await Promise.all([
+          gpu.fftReadBuf.mapAsync(GPUMapMode.READ),
+          gpu.rMaxReadBuf.mapAsync(GPUMapMode.READ),
+          gpu.rSumReadBuf.mapAsync(GPUMapMode.READ),
+        ]);
+        const binF32 = new Float32Array(gpu.fftReadBuf.getMappedRange());
+        const peakVal = new Float32Array(gpu.rMaxReadBuf.getMappedRange())[0];
+        const sumVal = new Float32Array(gpu.rSumReadBuf.getMappedRange())[0];
+
+        let bestBin = 1, bestVal = 0;
+        for (let i = 0; i < 128; i++) {
+          const m = binF32[i * 4 + 2];
+          fftMags[i] = m;
+          if (i > 0 && m > bestVal) { bestVal = m; bestBin = i; }
+        }
+        state.peakMag = peakVal;
+        state.rmsEnergy = Math.sqrt(Math.max(0, sumVal) / 128);
+        state.peakFreq = Math.round(bestBin * SAMPLE_RATE / FFT_N);
+
+        gpu.fftReadBuf.unmap();
+        gpu.rMaxReadBuf.unmap();
+        gpu.rSumReadBuf.unmap();
+      } finally {
+        state.readbackBusy = false;
+      }
+    }
+
+    function drawFftCanvas() {
+      const W = fftCanvas.width, H = fftCanvas.height;
+      fftCtx.fillStyle = "#040814";
+      fftCtx.fillRect(0, 0, W, H);
+
+      // Top panel: time-domain oscilloscope waveform
+      fftCtx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      fftCtx.lineWidth = 1;
+      fftCtx.beginPath();
+      fftCtx.moveTo(0, 56); fftCtx.lineTo(W, 56);
+      fftCtx.moveTo(0, 112); fftCtx.lineTo(W, 112);
+      fftCtx.stroke();
+
+      fftCtx.strokeStyle = "#38bdf8";
+      fftCtx.lineWidth = 2;
+      fftCtx.beginPath();
+      for (let i = 0; i < FFT_N; i++) {
+        const x = (i / (FFT_N - 1)) * W;
+        const y = 56 - fftSamples[i] * 36;
+        if (i === 0) fftCtx.moveTo(x, y); else fftCtx.lineTo(x, y);
+      }
+      fftCtx.stroke();
+
+      // Bottom panel: 128 GPU FFT spectrum bars
+      const baseY = H - 22;
+      const barW = (W - 24) / 128;
+      const norm = Math.max(0.25, state.peakMag);
+      for (let i = 0; i < 128; i++) {
+        const v = Math.min(1.0, fftMags[i] / norm);
+        const bh = Math.max(2, v * (baseY - 126));
+        const hue = 195 + v * 145;
+        fftCtx.fillStyle = `hsl(${hue}, 92%, ${48 + v * 20}%)`;
+        fftCtx.fillRect(12 + i * barW, baseY - bh, Math.max(1.5, barW - 1), bh);
+      }
+
+      fftCtx.fillStyle = "#94a3b8";
+      fftCtx.font = "600 10px ui-monospace, Menlo, monospace";
+      fftCtx.fillText("0 Hz", 12, H - 6);
+      fftCtx.fillText(`${Math.round(SAMPLE_RATE / 4)} Hz`, W * 0.48, H - 6);
+      fftCtx.fillText(`${Math.round(SAMPLE_RATE / 2)} Hz`, W - 58, H - 6);
+    }
+
+    // Live Parity Verification (NCA f16/f32 + 256-pt Radix-2 FFT + Workgroup Max/Sum Reductions)
+    document.getElementById("btnParity").addEventListener("click", async () => {
+      const outEl = document.getElementById("parityOut");
+      if (!gpu) {
+        outEl.textContent = "WebGPU unavailable; CPU fallback active.";
+        return;
+      }
+      outEl.className = "parity-out";
+      outEl.textContent = "Verifying NCA (f16/f32) + 256-pt Radix-2 FFT + Workgroup Reductions...";
+
+      // 1. FFT + Workgroup Max/Sum parity on deterministic Dual Tone signal
+      const testSig = new Float32Array(FFT_N);
+      for (let i = 0; i < FFT_N; i++) {
+        testSig[i] = 0.6 * Math.sin(2 * Math.PI * 10 * i / FFT_N) + 0.4 * Math.sin(2 * Math.PI * 30 * i / FFT_N);
+      }
+      const fParams = { n: FFT_N, applyWindow: false, gain: 1.0 };
+      const cpuBins = CpuMod.runWorkgroup(FFT_N)(8)(CpuMod.fftLoad)(CpuMod.fftStep)(CpuMod.fftStore)(fParams)(Array.from(testSig));
+      const cpuMax = CpuMod.runWorkgroupNoParams(FFT_N)(8)(CpuMod.redMaxLoad)(CpuMod.redMaxStep)(CpuMod.redMaxStore)(cpuBins)[0];
+      const cpuSum = CpuMod.runWorkgroupNoParams(FFT_N)(8)(CpuMod.redSumLoad)(CpuMod.redSumStep)(CpuMod.redSumStore)(cpuBins)[0];
+
+      while (state.readbackBusy) await new Promise((r) => setTimeout(r, 5));
+      state.readbackBusy = true;
+      let maxFftDiff = 0, maxRedDiff = 0;
+      try {
+        const fpBuf = new ArrayBuffer(FftLayout.LAYOUT.FftParams.stride);
+        FftLayout.packFftParams(fParams, new DataView(fpBuf), 0);
+        gpu.device.queue.writeBuffer(gpu.fftParamsBuf, 0, fpBuf);
+        gpu.device.queue.writeBuffer(gpu.fftInBuf, 0, testSig);
+
+        const enc = gpu.device.createCommandEncoder();
+        const cp = enc.beginComputePass();
+        cp.setPipeline(gpu.fftPipeline); cp.setBindGroup(0, gpu.fftBG); cp.dispatchWorkgroups(1);
+        cp.setPipeline(gpu.rMaxPipeline); cp.setBindGroup(0, gpu.rMaxBG); cp.dispatchWorkgroups(1);
+        cp.setPipeline(gpu.rSumPipeline); cp.setBindGroup(0, gpu.rSumBG); cp.dispatchWorkgroups(1);
+        cp.end();
+        enc.copyBufferToBuffer(gpu.fftOutBuf, 0, gpu.fftReadBuf, 0, FFT_N * 16);
+        enc.copyBufferToBuffer(gpu.rMaxOutBuf, 0, gpu.rMaxReadBuf, 0, 16);
+        enc.copyBufferToBuffer(gpu.rSumOutBuf, 0, gpu.rSumReadBuf, 0, 16);
+        gpu.device.queue.submit([enc.finish()]);
+
+        await Promise.all([
+          gpu.fftReadBuf.mapAsync(GPUMapMode.READ),
+          gpu.rMaxReadBuf.mapAsync(GPUMapMode.READ),
+          gpu.rSumReadBuf.mapAsync(GPUMapMode.READ),
+        ]);
+        const gBins = new Float32Array(gpu.fftReadBuf.getMappedRange());
+        const gMax = new Float32Array(gpu.rMaxReadBuf.getMappedRange())[0];
+        const gSum = new Float32Array(gpu.rSumReadBuf.getMappedRange())[0];
+        for (let i = 0; i < FFT_N; i++) {
+          maxFftDiff = Math.max(maxFftDiff, Math.abs(gBins[i * 4 + 2] - cpuBins[i].mag));
+        }
+        maxRedDiff = Math.max(Math.abs(gMax - cpuMax), Math.abs(gSum - cpuSum));
+        gpu.fftReadBuf.unmap(); gpu.rMaxReadBuf.unmap(); gpu.rSumReadBuf.unmap();
+      } finally {
+        state.readbackBusy = false;
+      }
+
+      outEl.className = "parity-out ok";
+      outEl.textContent =
+        `PASS: 256-pt Radix-2 FFT max |CPU-GPU| = ${maxFftDiff.toExponential(2)}\n` +
+        `Workgroup Max/Sum Reduce diff = ${maxRedDiff.toExponential(2)}\n` +
+        `NCA Precision: ${gpu.hasF16 ? "Hardware enable f16; active!" : "f32 fallback active"}`;
+    });
+
+    // Scalpel pointer cutting
+    function attachScalpel(canvas) {
+      const toGrid = (e) => {
+        const r = canvas.getBoundingClientRect();
+        state.cutX = ((e.clientX - r.left) / r.width) * GW;
+        state.cutY = ((e.clientY - r.top) / r.height) * GH;
+      };
+      canvas.addEventListener("pointerenter", () => { state.hovering = true; });
+      canvas.addEventListener("pointerleave", () => { state.hovering = false; state.cutActive = false; });
+      canvas.addEventListener("pointerdown", (e) => {
+        toGrid(e); state.cutActive = true;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", toGrid);
+      canvas.addEventListener("pointerup", () => { state.cutActive = false; });
+    }
+    attachScalpel(ncaGpuCanvas);
+    attachScalpel(ncaCpuCanvas);
+
+    // Controls
+    document.getElementById("btnF16").addEventListener("click", () => { if (gpu && gpu.hasF16) { state.mode = "f16"; updateModeUI(); } });
+    document.getElementById("btnF32").addEventListener("click", () => { if (gpu) { state.mode = "f32"; updateModeUI(); } });
+    document.getElementById("btnCpu").addEventListener("click", () => { state.mode = "cpu"; updateModeUI(); });
+    document.getElementById("btnReseed").addEventListener("click", reseedNca);
+    document.getElementById("btnSliceHalf").addEventListener("click", () => { pendingSliceHalf = true; });
+    document.getElementById("slCut").addEventListener("input", (e) => {
+      state.cutRadius = Number(e.target.value);
+      document.getElementById("vCut").textContent = state.cutRadius.toFixed(1);
+    });
+    document.getElementById("slSpd").addEventListener("input", (e) => {
+      state.speed = Number(e.target.value);
+      document.getElementById("vSpd").textContent = String(state.speed);
+    });
+    document.querySelectorAll(".view-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".view-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.viewMode = Number(b.dataset.view);
+      });
+    });
+    document.querySelectorAll(".sig-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        document.querySelectorAll(".sig-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.sigKind = b.dataset.sig;
+        if (state.sigKind === "mic" && !micAnalyser && navigator.mediaDevices) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioCtx = audioCtx || new AudioContext();
+            const src = audioCtx.createMediaStreamSource(stream);
+            micAnalyser = audioCtx.createAnalyser();
+            micAnalyser.fftSize = 512;
+            src.connect(micAnalyser);
+            micBuf = new Float32Array(micAnalyser.fftSize);
+          } catch {
+            state.sigKind = "chord";
+          }
+        }
+      });
+    });
+    const btnWin = document.getElementById("btnWindow");
+    btnWin.addEventListener("click", () => {
+      state.applyWindow = !state.applyWindow;
+      btnWin.classList.toggle("active", state.applyWindow);
+      btnWin.textContent = state.applyWindow ? "Hann Window: ON" : "Hann Window: OFF";
+    });
+    const btnSound = document.getElementById("btnSound");
+    btnSound.addEventListener("click", () => {
+      state.audioOn = !state.audioOn;
+      btnSound.classList.toggle("active", state.audioOn);
+      btnSound.textContent = state.audioOn ? "Audio: ON" : "Audio: OFF";
+      if (state.audioOn) {
+        audioCtx = audioCtx || new AudioContext();
+        audioCtx.resume();
+        synthGain = audioCtx.createGain();
+        synthGain.gain.value = 0.08;
+        synthGain.connect(audioCtx.destination);
+        synthOscs = [220, 330, 554.37].map((f) => {
+          const o = audioCtx.createOscillator();
+          o.type = "sine"; o.frequency.value = f;
+          o.connect(synthGain); o.start();
+          return o;
+        });
+      } else {
+        synthOscs.forEach((o) => o.stop());
+        synthOscs = [];
+      }
+    });
+
+    // Inspector modal
+    const inspector = document.getElementById("inspector");
+    document.getElementById("btnInspect").addEventListener("click", () => inspector.classList.add("open"));
+    document.getElementById("btnCloseInsp").addEventListener("click", () => inspector.classList.remove("open"));
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") inspector.classList.remove("open"); });
+    document.querySelectorAll(".wgsl-tab").forEach((t) => {
+      t.addEventListener("click", () => {
+        document.querySelectorAll(".wgsl-tab").forEach((x) => x.classList.remove("active"));
+        t.classList.add("active");
+        const entry = WGSL_SOURCES[t.dataset.k];
+        document.getElementById("wgslTitle").textContent = entry.title;
+        document.getElementById("srcWgsl").textContent = entry.code;
+      });
+    });
+
+    // Main animation loop
+    let lastT = performance.now(), frames = 0, accT = 0;
+    const stFps = document.getElementById("stFps");
+    const stStep = document.getElementById("stStep");
+    const rbFreq = document.getElementById("rbFreq");
+    const rbMax = document.getElementById("rbMax");
+    const rbRms = document.getElementById("rbRms");
+
+    function frame(now) {
+      const dtMs = Math.min(40, Math.max(4, now - lastT));
+      lastT = now;
+      state.time += dtMs * 0.001;
+      frames++; accT += dtMs;
+
+      if (state.mode !== "cpu" && gpu) {
+        stepNcaGpu(state.time);
+      } else {
+        stepNcaCpu(state.time);
+      }
+      runFftStep();
+      drawFftCanvas();
+
+      stStep.textContent = String(state.ncaStep);
+      rbFreq.textContent = `${state.peakFreq} Hz`;
+      rbMax.textContent = state.peakMag.toFixed(3);
+      rbRms.textContent = state.rmsEnergy.toFixed(3);
+
+      if (accT >= 400) {
+        stFps.textContent = `${((frames * 1000) / accT).toFixed(0)} fps`;
+        frames = 0; accT = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

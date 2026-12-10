@@ -24,6 +24,8 @@ export const BINDINGS = [
   { group: 0, binding: 1, name: "buf_in_0", addressSpace: "storage, read", type: "array<u32>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const SHADER = {
   stage: "fragment",
   vertexEntryPoint: "vs_main",

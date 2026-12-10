@@ -116,6 +116,8 @@ export const BINDINGS = [
   { group: 0, binding: 1, name: "buf_instances", addressSpace: "storage, read", type: "array<Sparkle>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const SHADER = {
   stage: "graphics",
   vertexEntryPoint: "vs_main",

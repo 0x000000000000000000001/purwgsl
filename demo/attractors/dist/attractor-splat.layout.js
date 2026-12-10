@@ -57,6 +57,8 @@ export const BINDINGS = [
   { group: 0, binding: 4, name: "buf_in_0", addressSpace: "storage, read", type: "array<Seed>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "SplatParams",
   inItemStruct: null,

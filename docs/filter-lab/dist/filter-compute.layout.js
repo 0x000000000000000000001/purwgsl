@@ -48,6 +48,8 @@ export const BINDINGS = [
   { group: 0, binding: 2, name: "tex_out", addressSpace: "handle", type: "texture_storage_2d<rgba8unorm, write>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "FilterParams",
   inItemStruct: null,

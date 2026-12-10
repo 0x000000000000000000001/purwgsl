@@ -35,6 +35,9 @@ var intMul = function(x) {
   };
 };
 
+// demo/nca-fft/output/Data.Unit/foreign.js
+var unit = void 0;
+
 // demo/nca-fft/output/Data.Semiring/index.js
 var semiringInt = {
   add: intAdd,
@@ -339,6 +342,22 @@ var Vec4 = /* @__PURE__ */ (function() {
   };
   return Vec42;
 })();
+var Vec3i = /* @__PURE__ */ (function() {
+  function Vec3i2(value0, value1, value2) {
+    this.value0 = value0;
+    this.value1 = value1;
+    this.value2 = value2;
+  }
+  ;
+  Vec3i2.create = function(value0) {
+    return function(value1) {
+      return function(value2) {
+        return new Vec3i2(value0, value1, value2);
+      };
+    };
+  };
+  return Vec3i2;
+})();
 var Vec3 = /* @__PURE__ */ (function() {
   function Vec32(value0, value1, value2) {
     this.value0 = value0;
@@ -369,6 +388,9 @@ var vec4W = function(v) {
 };
 var vec4 = /* @__PURE__ */ (function() {
   return Vec4.create;
+})();
+var vec3i = /* @__PURE__ */ (function() {
+  return Vec3i.create;
 })();
 var vec3Z = function(v) {
   return v.value2;
@@ -481,7 +503,84 @@ var countOneBits = (u) => {
   return Math.imul(x + (x >>> 4) & 252645135, 16843009) >>> 24 >>> 0;
 };
 
+// demo/nca-fft/output/Purwgsl.Workgroup/foreign.js
+var runWorkgroupImpl = (mkVec3i) => (wgSize) => (rounds) => (loadFn) => (stepFn) => (storeFn) => (params) => (input) => {
+  const n = input.length;
+  const w = wgSize < 1 ? 1 : wgSize | 0;
+  const numGroups = n === 0 ? 0 : Math.ceil(n / w);
+  const numGroupsVec = mkVec3i(numGroups)(0)(0);
+  const out = new Array(n);
+  const tileA = new Array(w);
+  const tileB = new Array(w);
+  const infos = new Array(w);
+  for (let g = 0; g < numGroups; g++) {
+    const wgVec = mkVec3i(g)(0)(0);
+    const base = g * w;
+    for (let l = 0; l < w; l++) {
+      infos[l] = {
+        globalId: mkVec3i(base + l)(0)(0),
+        localId: mkVec3i(l)(0)(0),
+        localIndex: l,
+        workgroupId: wgVec,
+        numWorkgroups: numGroupsVec
+      };
+    }
+    for (let l = 0; l < w; l++) {
+      tileA[l] = loadFn(params)(input)(infos[l]);
+    }
+    let cur = tileA;
+    let next = tileB;
+    for (let r = 0; r < rounds; r++) {
+      for (let l = 0; l < w; l++) {
+        next[l] = stepFn(params)(r)(cur)(infos[l]);
+      }
+      const tmp = cur;
+      cur = next;
+      next = tmp;
+    }
+    const validCount = Math.min(w, n - base);
+    for (let l = 0; l < validCount; l++) {
+      out[base + l] = storeFn(params)(cur)(infos[l]);
+    }
+  }
+  return out;
+};
+
 // demo/nca-fft/output/Purwgsl.Workgroup/index.js
+var runWorkgroup = /* @__PURE__ */ runWorkgroupImpl(vec3i);
+var runWorkgroupNoParams = function(wgSize) {
+  return function(rounds) {
+    return function(loadFn) {
+      return function(stepFn) {
+        return function(storeFn) {
+          return function(input) {
+            return runWorkgroup(wgSize)(rounds)(function(v) {
+              return function(arr) {
+                return function(info) {
+                  return loadFn(arr)(info);
+                };
+              };
+            })(function(v) {
+              return function(r) {
+                return function(sh) {
+                  return function(info) {
+                    return stepFn(r)(sh)(info);
+                  };
+                };
+              };
+            })(function(v) {
+              return function(sh) {
+                return function(info) {
+                  return storeFn(sh)(info);
+                };
+              };
+            })(unit)(input);
+          };
+        };
+      };
+    };
+  };
+};
 var reduceStepSum = function(round2) {
   return function(shared) {
     return function(info) {
@@ -957,6 +1056,10 @@ export {
   redSumLoad,
   redSumStep,
   redSumStore,
+  reduceStepMax,
+  reduceStepSum,
   renderNca,
+  runWorkgroup,
+  runWorkgroupNoParams,
   stepNca
 };

@@ -104,6 +104,8 @@ export const BINDINGS = [
   { group: 0, binding: 2, name: "buf_out", addressSpace: "storage, read_write", type: "array<Racer>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "SimParams",
   inItemStruct: "Racer",

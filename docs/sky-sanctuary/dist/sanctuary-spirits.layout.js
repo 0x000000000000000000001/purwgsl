@@ -49,6 +49,8 @@ export const BINDINGS = [
   { group: 0, binding: 1, name: "buf_items", addressSpace: "storage, read_write", type: "array<Spirit>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "SpiritParams",
   inItemStruct: null,

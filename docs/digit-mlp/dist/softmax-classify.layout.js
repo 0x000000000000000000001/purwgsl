@@ -47,6 +47,8 @@ export const OVERRIDES = [
   { name: "TEMPERATURE", type: "f32", defaultValue: 1.0 }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "SoftmaxParams",
   inItemStruct: null,

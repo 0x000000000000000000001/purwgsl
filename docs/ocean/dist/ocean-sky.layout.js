@@ -40,6 +40,8 @@ export const BINDINGS = [
   { group: 0, binding: 0, name: "u_params", addressSpace: "uniform", type: "Params" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const SHADER = {
   stage: "fragment",
   vertexEntryPoint: "vs_main",

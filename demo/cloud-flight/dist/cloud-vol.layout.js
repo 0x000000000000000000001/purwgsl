@@ -10,6 +10,8 @@ export const BINDINGS = [
   { group: 0, binding: 1, name: "u_grid", addressSpace: "uniform", type: "vec4<u32>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: null,
   inItemStruct: null,

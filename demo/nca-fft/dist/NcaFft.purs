@@ -18,6 +18,7 @@ module NcaFft
   , redSumLoad
   , redSumStep
   , redSumStore
+  , module Purwgsl.Workgroup
   ) where
 
 import Prelude
@@ -25,12 +26,11 @@ import Prelude
 import Data.Int as Int
 import Data.Int.Bits as Bits
 import Purwgsl.Buffer (index)
-import Purwgsl.Half (Half, Vec4h, add4h, addH, clamp4h, dot4h, fromHalf, fromVec4h, maxH, scale4h, sub4h, toHalf, toVec4h, vec4h)
-import Purwgsl.Hof (foldRange)
-import Purwgsl.Math (clampF, cos, log, maxF, mix, pi, sin, sqrt)
+import Purwgsl.Half (Half, add4h, addH, clamp4h, dot4h, fromVec4h, maxH, scale4h, sub4h, toHalf, toVec4h, vec4h)
+import Purwgsl.Math (clampF, cos, log, maxF, pi, sin, sqrt)
 import Purwgsl.UInt (andU, countOneBits, countTrailingZeros, firstLeadingBit, fromInt, reverseBits, shrU, subU, toInt)
 import Purwgsl.Vec (Vec2, Vec2i(..), Vec3, Vec4, add3, mix3, mix4, scale3, vec2X, vec2Y, vec3, vec3X, vec3Y, vec3Z, vec4, vec4W, vec4X, vec4Y, vec4Z)
-import Purwgsl.Workgroup (WorkgroupInfo, reduceStepMax, reduceStepSum)
+import Purwgsl.Workgroup (WorkgroupInfo, reduceStepMax, reduceStepSum, runWorkgroup, runWorkgroupNoParams)
 
 -- ============================================================================
 -- PART 1: Self-Regenerating Neural Cellular Automaton (enable f16 + Fusion)

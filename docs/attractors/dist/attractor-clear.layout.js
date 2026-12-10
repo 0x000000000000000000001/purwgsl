@@ -21,6 +21,8 @@ export const BINDINGS = [
   { group: 0, binding: 3, name: "buf_atomic_2", addressSpace: "storage, read_write", type: "array<atomic<u32>>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "ClearParams",
   inItemStruct: null,

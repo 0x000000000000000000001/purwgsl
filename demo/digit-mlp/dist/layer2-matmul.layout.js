@@ -52,6 +52,8 @@ export const OVERRIDES = [
   { name: "WEIGHT_SCALE_2", type: "f32", defaultValue: 1.248027 }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "LayerParams",
   inItemStruct: null,

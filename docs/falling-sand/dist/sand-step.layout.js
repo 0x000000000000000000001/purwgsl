@@ -49,6 +49,8 @@ export const BINDINGS = [
   { group: 0, binding: 3, name: "u_grid", addressSpace: "uniform", type: "vec4<u32>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const KERNEL = {
   paramsStruct: "SandParams",
   inItemStruct: null,

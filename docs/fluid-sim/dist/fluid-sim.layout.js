@@ -43,6 +43,8 @@ export const BINDINGS = [
   { group: 0, binding: 3, name: "u_grid", addressSpace: "uniform", type: "vec4<u32>" }
 ];
 
+export const REQUIRES_F16 = false;
+
 export const ENTRYPOINTS = [
   { name: "splat", mode: "ping-pong-2d", workgroup: { x: 8, y: 8, z: 1 }, dimensions: 2, paramsStruct: "FluidParams", itemStruct: "FluidCell", bindings: [0, 1, 2, 3] },
   { name: "vorticity", mode: "ping-pong-2d", workgroup: { x: 8, y: 8, z: 1 }, dimensions: 2, paramsStruct: "FluidParams", itemStruct: "FluidCell", bindings: [0, 1, 2, 3] },

@@ -17,7 +17,7 @@
 
 ---
 
-## Overview (17/17 completed)
+## Overview (17/23 completed)
 
 | # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
@@ -38,6 +38,12 @@
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | ADT compaction (payload-free enums lowered to bare `u32`), bit-packed 4-byte cell states, race-free 2x2 Margolus neighborhoods | ✅ Done |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel single-module compilation (`--kernels`), unified bindings & shared structs/helpers, `ENTRYPOINTS` pass graph | ✅ Done |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (`Purwgsl.Half` with `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`/`ctz`/`flb`/`popcnt`), workgroup reductions & async readback | ✅ Done |
+| **18** | **BVH 3D Triangle-Mesh Ray Tracer** | PBR Ray Tracing | Mutable stack-allocated local arrays (`var stack: array<T, N>`, `ptr<function, ...>` / `Purwgsl.MutFixedArray`), iterative BVH traversal over real triangle meshes | ⬜ Planned |
+| **19** | **1M-Blade Wind Meadow (GPU-Driven)** | GPU-Driven 3D | Indirect draw & dispatch (`drawIndirect` / `dispatchWorkgroupsIndirect`), atomic frustum culling + LOD compaction, `@builtin(vertex_index)` procedural geometry, multi-`@group(0..N)` | ⬜ Planned |
+| **20** | **Deferred PBR Cyberpunk City (128+ Lights)** | Deferred Rendering | Multiple Render Targets (MRT `@location(0..N)` record outputs), screen-space derivatives (`dpdx`/`dpdy`/`fwidth`), `discard`, `@builtin(front_facing)`, `@builtin(frag_depth)` | ⬜ Planned |
+| **21** | **Real-Time 3D Gaussian Splatting** | Neural Rendering | WGSL `enable subgroups;` (`Purwgsl.Subgroup`: `subgroupAdd`/`ExclusiveAdd`/`Shuffle`/`Ballot` + workgroup fallback), GPU Radix Sort, `pack2x16float`/`unpack2x16float` | ⬜ Planned |
+| **22** | **Nano-Transformer / Mini-GPT on WebGPU** | Generative LLM | Packed int8 dot products (`dot4I8Packed`/`dot4U8Packed`), `unpack2x16float` weights, fused `RMSNorm`/`RoPE`/`Causal Softmax` workgroup kernels, persistent KV-cache | ⬜ Planned |
+| **23** | **3D MLS-MPM Fluid, Jelly & Snow + IBL** | 3D Continuum Physics | `StorageTexture3D` (`texture_storage_3d`), `TextureCube` / `Texture2DArray` / `TextureDepth2D` + `sampler_comparison` (`textureSampleCompare`), CAS `atomicAddF32` P2G/G2P scatter | ⬜ Planned |
 
 ---
 
@@ -188,7 +194,62 @@
 - **Live:** [`docs/nca-fft/`](https://0x000000000000000000001.github.io/purwgsl/nca-fft/) (`demo/nca-fft/`).
 - **New `purwgsl` capabilities:**
   - **WGSL `enable f16;` extension (`--enable-f16` + `Purwgsl.Half`)**: first-class `Half` (`f16`) and `Vec4h` (`vec4<f16>`) math ops (`dot4h`, `add4h`, `scale4h`, `clamp4h`, `maxH`) with **automatic `f32` / `vec4<f32>` fallback** when compiled without `--enable-f16`, plus `REQUIRES_F16` metadata in `*.layout.js`.
-  - **Static kernel fusion**: fused single-pass NCA (`stepNca`) computing 3x3 Sobel X + Sobel Y + identity perception (`36` ch) -> `32`-neuron hidden ReLU layer -> `12`-channel residual update in hardware `vec4<f16>` registers with zero intermediate buffers.
+  - **Static kernel fusion**: fused single-pass NCA (`stepNca`) computing 3x3 Sobel X + Sobel Y + identity perception (`36` ch) -> `64`-neuron fused-loop hidden ReLU layer -> `12`-channel residual update in hardware `vec4<f16>` registers with zero intermediate buffers.
   - **Bit-level FFT intrinsics (`Purwgsl.UInt`)**: exact W3C WGSL §17.6 `reverseBits`, `countTrailingZeros`, `firstLeadingBit`, and `countOneBits` with bit-exact CPU JS parity.
   - **Reusable parallel `var<workgroup>` reductions (`Purwgsl.Workgroup`)**: `reduceStepSum` and `reduceStepMax` tree reductions + typed async GPU -> CPU `mapAsync` readback.
 - **Demo highlights:** trained 12-channel self-regenerating neural organism that grows and heals the glowing `purwgsl` lightning bolt emblem from a single center seed cell even after slicing chunks out with your mouse or finger, paired with a live 256-point GPU Cooley-Tukey Radix-2 Audio & Synth FFT spectrum analyzer with live workgroup peak/RMS readback and CPU ≡ GPU parity verification.
+
+---
+
+### Tier 5: GPU-Driven Engines, Modern WGSL & Real-World AI / Physics
+
+#### [ ] #18 · BVH 3D Triangle-Mesh Ray Tracer
+- **Target:** `demo/bvh-raytracer/` -> `docs/bvh-raytracer/`.
+- **Why:** breaks past analytical SDF primitives to ray-trace arbitrary 3D triangle meshes in real time on GPU, unlocking stack-based iterative algorithms in PureScript WGSL.
+- **New `purwgsl` capabilities:**
+  - **Mutable stack-allocated local arrays (`var arr: array<T, N>` + `ptr<function, ...>`)**: `Purwgsl.MutFixedArray` (or linearity-checked in-place `FixedArray` mutation) compiled to stack `var` arrays with indexed writes (`stack[sp] = node;`), paired with exact CPU JS semantics.
+  - **Iterative BVH / tree traversal**: AABB slab tests + Moller-Trumbore triangle intersections stored in flat `Array BvhNode` / `Array Tri` storage buffers.
+- **Demo highlights:** real-time ray-traced 3D triangle mesh (e.g. sculpted statue / Stanford Bunny in glass, brushed gold, and marble) with reflections, refractions, soft shadows, interactive camera orbit, BVH heatmap debug view, and live CPU ≡ GPU parity verification.
+
+#### [ ] #19 · 1M-Blade Wind Meadow (GPU-Driven Rendering)
+- **Target:** `demo/wind-meadow/` -> `docs/wind-meadow/`.
+- **Why:** brings true GPU-driven rendering to `purwgsl`, where `@compute` decides what gets drawn and how many instances/workgroups launch with zero CPU readback.
+- **New `purwgsl` capabilities:**
+  - **Indirect draw & compute dispatch (`drawIndirect` / `drawIndexedIndirect` / `dispatchWorkgroupsIndirect`)**: typed indirect command records written atomically from `@compute` (`atomicAdd` on `instanceCount` + stream compaction of visible instance indices).
+  - **`@builtin(vertex_index)` in `@vertex` shaders**: generate curved grass blades, ribbons, and LOD meshes 100% procedurally from `vertex_index` with zero vertex buffer allocation.
+  - **Multiple bind groups (`@group(0)`, `@group(1)`, ...)**: cleanly separate per-frame scene uniforms from per-pass / per-material bindings in generated WGSL and `*.layout.js`.
+- **Demo highlights:** up to 1,000,000 interactive wind-swept grass blades (or dense asteroid field) with GPU frustum culling, distance LOD selection, live culled vs visible instance counter, and CPU ≡ GPU culling parity verification.
+
+#### [ ] #20 · Deferred PBR Cyberpunk City (128+ Dynamic Lights + SSAO)
+- **Target:** `demo/deferred-pbr/` -> `docs/deferred-pbr/`.
+- **Why:** completes the modern 3D rasterization feature set in `@fragment` shaders for multi-pass G-Buffer and post-processing pipelines.
+- **New `purwgsl` capabilities:**
+  - **Multiple Render Targets (MRT)**: `@fragment` entrypoints returning a record of `Vec4` outputs (`{ albedo :: Vec4, normal :: Vec4, material :: Vec4 }`) automatically emit `struct FragOut { @location(0) ..., @location(1) ..., @location(2) ... }` + MRT metadata in `*.layout.js`.
+  - **Fragment screen-space derivatives (`dpdx`, `dpdy`, `fwidth`)**: analytical anti-aliasing and tangent-free normal-map TBN reconstruction directly in PureScript.
+  - **Fragment control builtins**: `discard` (alpha-cutout foliage/grates), `@builtin(front_facing)` (two-sided materials), and `@builtin(frag_depth)`.
+- **Demo highlights:** neon-lit procedural city rendered into a 3-target G-Buffer, lit by 128+ moving point lights with real-time SSAO, wet street reflections, G-Buffer channel inspector (`Albedo | Normal | Depth | SSAO | Final`), and CPU ≡ GPU shading parity.
+
+#### [ ] #21 · Real-Time 3D Gaussian Splatting Viewer (Subgroups & GPU Radix Sort)
+- **Target:** `demo/gaussian-splatting/` -> `docs/gaussian-splatting/`.
+- **Why:** unlocks modern warp/wave-level WGSL programming (`enable subgroups;`) and high-throughput GPU Radix Sort for sorting 100k+ 3D primitives every frame.
+- **New `purwgsl` capabilities:**
+  - **WGSL `enable subgroups;` extension (`--enable-subgroups` + `Purwgsl.Subgroup`)**: warp-level intrinsics (`subgroupAdd`, `subgroupMax`, `subgroupExclusiveAdd`, `subgroupBroadcast`, `subgroupShuffle`, `subgroupBallot`, `subgroup_invocation_id`, `subgroup_size`) with automatic `var<workgroup>` fallback when unsupported.
+  - **Half-float packing (`pack2x16float` / `unpack2x16float`)** + float-to-sortable-`u32` `bitcast` helpers for multi-pass GPU Radix Sort.
+- **Demo highlights:** interactive 3D Gaussian Splatting scene (50k to 100k+ splats) projected, frustum-culled, radix-sorted back-to-front every frame on GPU, and alpha-rasterized in pure PureScript with live Subgroup vs Workgroup fallback toggle and CPU ≡ GPU sort parity.
+
+#### [ ] #22 · Nano-Transformer / Mini-GPT 100% PureScript on WebGPU
+- **Target:** `demo/nano-gpt/` -> `docs/nano-gpt/`.
+- **Why:** proves `purwgsl` can compile a complete, end-to-end modern LLM inference engine (not just an MNIST MLP) running natively on WebGPU.
+- **New `purwgsl` capabilities:**
+  - **Packed 4x8-bit integer dot products (`dot4I8Packed` / `dot4U8Packed`)** and **`unpack2x16float`** quantized matrix weights usable across all WebGPU devices (even without `shader-f16`).
+  - **Reusable fused Transformer primitives in `Purwgsl.Workgroup`**: parallel `RMSNorm`, `RoPE` (Rotary Position Embeddings), `SwiGLU`, and numerically stable causal `Softmax` over a persistent multi-layer **KV-cache**.
+- **Demo highlights:** real quantized micro-GPT (~1M to 3M params) generating tokens live in the browser from a user prompt, featuring a live multi-head attention heatmap, token probability bar chart, tokens/sec GPU vs CPU benchmark, and bit-verified CPU ≡ GPU logit parity.
+
+#### [ ] #23 · 3D MLS-MPM Fluid, Jelly & Snow Sandbox + IBL PBR
+- **Target:** `demo/mls-mpm-3d/` -> `docs/mls-mpm-3d/`.
+- **Why:** completes the texture handle family (`StorageTexture3D`, `TextureCube`, `Texture2DArray`, `TextureDepth2D` + `sampler_comparison`) and floating-point atomic scatter for 3D continuum physics.
+- **New `purwgsl` capabilities:**
+  - **3D storage textures (`StorageTexture3D` -> `texture_storage_3d<..., write>`)**: write directly into 3D volumes from `@compute` without `copyBufferToTexture` staging buffers.
+  - **Cubemaps, texture arrays, and hardware shadow samplers**: `TextureCube` (`texture_cube<f32>` for HDR IBL reflections), `Texture2DArray` (`texture_2d_array<f32>`), and `TextureDepth2D` + `ComparisonSampler` (`textureSampleCompare` for single-instruction hardware PCF shadows).
+  - **Floating-point atomic accumulation (`atomicAddF32`)**: reusable CAS-loop helper in `Purwgsl.Atomic` for P2G/G2P continuum physics scatter.
+- **Demo highlights:** interactive 3D Material Point Method sandbox switching live between water, elastic jelly, and snow (`Material` ADT), illuminated by a prefiltered `TextureCube` IBL sky and hardware-PCF shadows, with CPU ≡ GPU P2G/G2P parity verification.

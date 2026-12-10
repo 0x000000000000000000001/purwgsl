@@ -48,8 +48,10 @@ fn renderNca(params: NcaRenderParams, uv: vec2<f32>) -> vec4<f32> {
   let fy: f32 = (v * f32(params.height)) - 0.5;
   let x0: i32 = i32(floor(fx));
   let y0: i32 = i32(floor(fy));
-  let tx: f32 = clamp(fx - f32(x0), 0.0, 1.0);
-  let ty: f32 = clamp(fy - f32(y0), 0.0, 1.0);
+  let sx: f32 = clamp(((clamp(fx - f32(x0), 0.0, 1.0) - 0.5) * 2.2) + 0.5, 0.0, 1.0);
+  let sy: f32 = clamp(((clamp(fy - f32(y0), 0.0, 1.0) - 0.5) * 2.2) + 0.5, 0.0, 1.0);
+  let tx: f32 = (sx * sx) * (3.0 - (2.0 * sx));
+  let ty: f32 = (sy * sy) * (3.0 - (2.0 * sy));
   let c00: Rec_s0_s1_s2 = readCell(params.width, params.height, x0, y0);
   let c10: Rec_s0_s1_s2 = readCell(params.width, params.height, x0 + 1i, y0);
   let c01: Rec_s0_s1_s2 = readCell(params.width, params.height, x0, y0 + 1i);

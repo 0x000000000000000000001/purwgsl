@@ -43,17 +43,17 @@ fn maxNeighborAlpha(w: i32, h: i32, x: i32, y: i32) -> f32 {
 fn weightScalar(flatIdx: i32) -> f32 {
   let v: vec4<f32> = buf_in_1[u32(flatIdx / 4i)];
   let lane: i32 = flatIdx - ((flatIdx / 4i) * 4i);
-  var _val0: f32;
+  var _val1: f32;
   if (lane == 0i) {
-    _val0 = v.x;
+    _val1 = v.x;
   } else if (lane == 1i) {
-    _val0 = v.y;
+    _val1 = v.y;
   } else if (lane == 2i) {
-    _val0 = v.z;
+    _val1 = v.z;
   } else {
-    _val0 = v.w;
+    _val1 = v.w;
   }
-  return _val0;
+  return _val1;
 }
 
 fn stepNca_2(params: NcaParams, _arg0: vec2<i32>, _arg1: vec2<i32>) -> NcaCell {
@@ -122,105 +122,33 @@ fn stepNca_2(params: NcaParams, _arg0: vec2<i32>, _arg1: vec2<i32>) -> NcaCell {
     let e0_5: vec4<f32> = bc.s2;
     let f0_5: vec4<f32> = br.s2;
     let p8: vec4<f32> = (((d0_5 + (e0_5 * twoH)) + f0_5) - ((a0_5 + (b0_5 * twoH)) + c0_5)) * s8;
-    let j: i32 = 0i;
-    let row: i32 = j * 9i;
-    let j_1: i32 = 1i;
-    let row_1: i32 = j_1 * 9i;
-    let j_2: i32 = 2i;
-    let row_2: i32 = j_2 * 9i;
-    let j_3: i32 = 3i;
-    let row_3: i32 = j_3 * 9i;
-    let h0: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j) + (((dot(p0, buf_in_1[u32(row + 0i)]) + dot(p1, buf_in_1[u32(row + 1i)])) + (dot(p2, buf_in_1[u32(row + 2i)]) + dot(p3, buf_in_1[u32(row + 3i)]))) + (((dot(p4, buf_in_1[u32(row + 4i)]) + dot(p5, buf_in_1[u32(row + 5i)])) + (dot(p6, buf_in_1[u32(row + 6i)]) + dot(p7, buf_in_1[u32(row + 7i)]))) + dot(p8, buf_in_1[u32(row + 8i)])))), max(zeroH, weightScalar(1152i + j_1) + (((dot(p0, buf_in_1[u32(row_1 + 0i)]) + dot(p1, buf_in_1[u32(row_1 + 1i)])) + (dot(p2, buf_in_1[u32(row_1 + 2i)]) + dot(p3, buf_in_1[u32(row_1 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_1 + 4i)]) + dot(p5, buf_in_1[u32(row_1 + 5i)])) + (dot(p6, buf_in_1[u32(row_1 + 6i)]) + dot(p7, buf_in_1[u32(row_1 + 7i)]))) + dot(p8, buf_in_1[u32(row_1 + 8i)])))), max(zeroH, weightScalar(1152i + j_2) + (((dot(p0, buf_in_1[u32(row_2 + 0i)]) + dot(p1, buf_in_1[u32(row_2 + 1i)])) + (dot(p2, buf_in_1[u32(row_2 + 2i)]) + dot(p3, buf_in_1[u32(row_2 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_2 + 4i)]) + dot(p5, buf_in_1[u32(row_2 + 5i)])) + (dot(p6, buf_in_1[u32(row_2 + 6i)]) + dot(p7, buf_in_1[u32(row_2 + 7i)]))) + dot(p8, buf_in_1[u32(row_2 + 8i)])))), max(zeroH, weightScalar(1152i + j_3) + (((dot(p0, buf_in_1[u32(row_3 + 0i)]) + dot(p1, buf_in_1[u32(row_3 + 1i)])) + (dot(p2, buf_in_1[u32(row_3 + 2i)]) + dot(p3, buf_in_1[u32(row_3 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_3 + 4i)]) + dot(p5, buf_in_1[u32(row_3 + 5i)])) + (dot(p6, buf_in_1[u32(row_3 + 6i)]) + dot(p7, buf_in_1[u32(row_3 + 7i)]))) + dot(p8, buf_in_1[u32(row_3 + 8i)])))));
-    let j_4: i32 = 4i;
-    let row_4: i32 = j_4 * 9i;
-    let j_5: i32 = 5i;
-    let row_5: i32 = j_5 * 9i;
-    let j_6: i32 = 6i;
-    let row_6: i32 = j_6 * 9i;
-    let j_7: i32 = 7i;
-    let row_7: i32 = j_7 * 9i;
-    let h1: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_4) + (((dot(p0, buf_in_1[u32(row_4 + 0i)]) + dot(p1, buf_in_1[u32(row_4 + 1i)])) + (dot(p2, buf_in_1[u32(row_4 + 2i)]) + dot(p3, buf_in_1[u32(row_4 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_4 + 4i)]) + dot(p5, buf_in_1[u32(row_4 + 5i)])) + (dot(p6, buf_in_1[u32(row_4 + 6i)]) + dot(p7, buf_in_1[u32(row_4 + 7i)]))) + dot(p8, buf_in_1[u32(row_4 + 8i)])))), max(zeroH, weightScalar(1152i + j_5) + (((dot(p0, buf_in_1[u32(row_5 + 0i)]) + dot(p1, buf_in_1[u32(row_5 + 1i)])) + (dot(p2, buf_in_1[u32(row_5 + 2i)]) + dot(p3, buf_in_1[u32(row_5 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_5 + 4i)]) + dot(p5, buf_in_1[u32(row_5 + 5i)])) + (dot(p6, buf_in_1[u32(row_5 + 6i)]) + dot(p7, buf_in_1[u32(row_5 + 7i)]))) + dot(p8, buf_in_1[u32(row_5 + 8i)])))), max(zeroH, weightScalar(1152i + j_6) + (((dot(p0, buf_in_1[u32(row_6 + 0i)]) + dot(p1, buf_in_1[u32(row_6 + 1i)])) + (dot(p2, buf_in_1[u32(row_6 + 2i)]) + dot(p3, buf_in_1[u32(row_6 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_6 + 4i)]) + dot(p5, buf_in_1[u32(row_6 + 5i)])) + (dot(p6, buf_in_1[u32(row_6 + 6i)]) + dot(p7, buf_in_1[u32(row_6 + 7i)]))) + dot(p8, buf_in_1[u32(row_6 + 8i)])))), max(zeroH, weightScalar(1152i + j_7) + (((dot(p0, buf_in_1[u32(row_7 + 0i)]) + dot(p1, buf_in_1[u32(row_7 + 1i)])) + (dot(p2, buf_in_1[u32(row_7 + 2i)]) + dot(p3, buf_in_1[u32(row_7 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_7 + 4i)]) + dot(p5, buf_in_1[u32(row_7 + 5i)])) + (dot(p6, buf_in_1[u32(row_7 + 6i)]) + dot(p7, buf_in_1[u32(row_7 + 7i)]))) + dot(p8, buf_in_1[u32(row_7 + 8i)])))));
-    let j_8: i32 = 8i;
-    let row_8: i32 = j_8 * 9i;
-    let j_9: i32 = 9i;
-    let row_9: i32 = j_9 * 9i;
-    let j_10: i32 = 10i;
-    let row_10: i32 = j_10 * 9i;
-    let j_11: i32 = 11i;
-    let row_11: i32 = j_11 * 9i;
-    let h2: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_8) + (((dot(p0, buf_in_1[u32(row_8 + 0i)]) + dot(p1, buf_in_1[u32(row_8 + 1i)])) + (dot(p2, buf_in_1[u32(row_8 + 2i)]) + dot(p3, buf_in_1[u32(row_8 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_8 + 4i)]) + dot(p5, buf_in_1[u32(row_8 + 5i)])) + (dot(p6, buf_in_1[u32(row_8 + 6i)]) + dot(p7, buf_in_1[u32(row_8 + 7i)]))) + dot(p8, buf_in_1[u32(row_8 + 8i)])))), max(zeroH, weightScalar(1152i + j_9) + (((dot(p0, buf_in_1[u32(row_9 + 0i)]) + dot(p1, buf_in_1[u32(row_9 + 1i)])) + (dot(p2, buf_in_1[u32(row_9 + 2i)]) + dot(p3, buf_in_1[u32(row_9 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_9 + 4i)]) + dot(p5, buf_in_1[u32(row_9 + 5i)])) + (dot(p6, buf_in_1[u32(row_9 + 6i)]) + dot(p7, buf_in_1[u32(row_9 + 7i)]))) + dot(p8, buf_in_1[u32(row_9 + 8i)])))), max(zeroH, weightScalar(1152i + j_10) + (((dot(p0, buf_in_1[u32(row_10 + 0i)]) + dot(p1, buf_in_1[u32(row_10 + 1i)])) + (dot(p2, buf_in_1[u32(row_10 + 2i)]) + dot(p3, buf_in_1[u32(row_10 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_10 + 4i)]) + dot(p5, buf_in_1[u32(row_10 + 5i)])) + (dot(p6, buf_in_1[u32(row_10 + 6i)]) + dot(p7, buf_in_1[u32(row_10 + 7i)]))) + dot(p8, buf_in_1[u32(row_10 + 8i)])))), max(zeroH, weightScalar(1152i + j_11) + (((dot(p0, buf_in_1[u32(row_11 + 0i)]) + dot(p1, buf_in_1[u32(row_11 + 1i)])) + (dot(p2, buf_in_1[u32(row_11 + 2i)]) + dot(p3, buf_in_1[u32(row_11 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_11 + 4i)]) + dot(p5, buf_in_1[u32(row_11 + 5i)])) + (dot(p6, buf_in_1[u32(row_11 + 6i)]) + dot(p7, buf_in_1[u32(row_11 + 7i)]))) + dot(p8, buf_in_1[u32(row_11 + 8i)])))));
-    let j_12: i32 = 12i;
-    let row_12: i32 = j_12 * 9i;
-    let j_13: i32 = 13i;
-    let row_13: i32 = j_13 * 9i;
-    let j_14: i32 = 14i;
-    let row_14: i32 = j_14 * 9i;
-    let j_15: i32 = 15i;
-    let row_15: i32 = j_15 * 9i;
-    let h3: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_12) + (((dot(p0, buf_in_1[u32(row_12 + 0i)]) + dot(p1, buf_in_1[u32(row_12 + 1i)])) + (dot(p2, buf_in_1[u32(row_12 + 2i)]) + dot(p3, buf_in_1[u32(row_12 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_12 + 4i)]) + dot(p5, buf_in_1[u32(row_12 + 5i)])) + (dot(p6, buf_in_1[u32(row_12 + 6i)]) + dot(p7, buf_in_1[u32(row_12 + 7i)]))) + dot(p8, buf_in_1[u32(row_12 + 8i)])))), max(zeroH, weightScalar(1152i + j_13) + (((dot(p0, buf_in_1[u32(row_13 + 0i)]) + dot(p1, buf_in_1[u32(row_13 + 1i)])) + (dot(p2, buf_in_1[u32(row_13 + 2i)]) + dot(p3, buf_in_1[u32(row_13 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_13 + 4i)]) + dot(p5, buf_in_1[u32(row_13 + 5i)])) + (dot(p6, buf_in_1[u32(row_13 + 6i)]) + dot(p7, buf_in_1[u32(row_13 + 7i)]))) + dot(p8, buf_in_1[u32(row_13 + 8i)])))), max(zeroH, weightScalar(1152i + j_14) + (((dot(p0, buf_in_1[u32(row_14 + 0i)]) + dot(p1, buf_in_1[u32(row_14 + 1i)])) + (dot(p2, buf_in_1[u32(row_14 + 2i)]) + dot(p3, buf_in_1[u32(row_14 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_14 + 4i)]) + dot(p5, buf_in_1[u32(row_14 + 5i)])) + (dot(p6, buf_in_1[u32(row_14 + 6i)]) + dot(p7, buf_in_1[u32(row_14 + 7i)]))) + dot(p8, buf_in_1[u32(row_14 + 8i)])))), max(zeroH, weightScalar(1152i + j_15) + (((dot(p0, buf_in_1[u32(row_15 + 0i)]) + dot(p1, buf_in_1[u32(row_15 + 1i)])) + (dot(p2, buf_in_1[u32(row_15 + 2i)]) + dot(p3, buf_in_1[u32(row_15 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_15 + 4i)]) + dot(p5, buf_in_1[u32(row_15 + 5i)])) + (dot(p6, buf_in_1[u32(row_15 + 6i)]) + dot(p7, buf_in_1[u32(row_15 + 7i)]))) + dot(p8, buf_in_1[u32(row_15 + 8i)])))));
-    let j_16: i32 = 16i;
-    let row_16: i32 = j_16 * 9i;
-    let j_17: i32 = 17i;
-    let row_17: i32 = j_17 * 9i;
-    let j_18: i32 = 18i;
-    let row_18: i32 = j_18 * 9i;
-    let j_19: i32 = 19i;
-    let row_19: i32 = j_19 * 9i;
-    let h4: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_16) + (((dot(p0, buf_in_1[u32(row_16 + 0i)]) + dot(p1, buf_in_1[u32(row_16 + 1i)])) + (dot(p2, buf_in_1[u32(row_16 + 2i)]) + dot(p3, buf_in_1[u32(row_16 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_16 + 4i)]) + dot(p5, buf_in_1[u32(row_16 + 5i)])) + (dot(p6, buf_in_1[u32(row_16 + 6i)]) + dot(p7, buf_in_1[u32(row_16 + 7i)]))) + dot(p8, buf_in_1[u32(row_16 + 8i)])))), max(zeroH, weightScalar(1152i + j_17) + (((dot(p0, buf_in_1[u32(row_17 + 0i)]) + dot(p1, buf_in_1[u32(row_17 + 1i)])) + (dot(p2, buf_in_1[u32(row_17 + 2i)]) + dot(p3, buf_in_1[u32(row_17 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_17 + 4i)]) + dot(p5, buf_in_1[u32(row_17 + 5i)])) + (dot(p6, buf_in_1[u32(row_17 + 6i)]) + dot(p7, buf_in_1[u32(row_17 + 7i)]))) + dot(p8, buf_in_1[u32(row_17 + 8i)])))), max(zeroH, weightScalar(1152i + j_18) + (((dot(p0, buf_in_1[u32(row_18 + 0i)]) + dot(p1, buf_in_1[u32(row_18 + 1i)])) + (dot(p2, buf_in_1[u32(row_18 + 2i)]) + dot(p3, buf_in_1[u32(row_18 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_18 + 4i)]) + dot(p5, buf_in_1[u32(row_18 + 5i)])) + (dot(p6, buf_in_1[u32(row_18 + 6i)]) + dot(p7, buf_in_1[u32(row_18 + 7i)]))) + dot(p8, buf_in_1[u32(row_18 + 8i)])))), max(zeroH, weightScalar(1152i + j_19) + (((dot(p0, buf_in_1[u32(row_19 + 0i)]) + dot(p1, buf_in_1[u32(row_19 + 1i)])) + (dot(p2, buf_in_1[u32(row_19 + 2i)]) + dot(p3, buf_in_1[u32(row_19 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_19 + 4i)]) + dot(p5, buf_in_1[u32(row_19 + 5i)])) + (dot(p6, buf_in_1[u32(row_19 + 6i)]) + dot(p7, buf_in_1[u32(row_19 + 7i)]))) + dot(p8, buf_in_1[u32(row_19 + 8i)])))));
-    let j_20: i32 = 20i;
-    let row_20: i32 = j_20 * 9i;
-    let j_21: i32 = 21i;
-    let row_21: i32 = j_21 * 9i;
-    let j_22: i32 = 22i;
-    let row_22: i32 = j_22 * 9i;
-    let j_23: i32 = 23i;
-    let row_23: i32 = j_23 * 9i;
-    let h5: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_20) + (((dot(p0, buf_in_1[u32(row_20 + 0i)]) + dot(p1, buf_in_1[u32(row_20 + 1i)])) + (dot(p2, buf_in_1[u32(row_20 + 2i)]) + dot(p3, buf_in_1[u32(row_20 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_20 + 4i)]) + dot(p5, buf_in_1[u32(row_20 + 5i)])) + (dot(p6, buf_in_1[u32(row_20 + 6i)]) + dot(p7, buf_in_1[u32(row_20 + 7i)]))) + dot(p8, buf_in_1[u32(row_20 + 8i)])))), max(zeroH, weightScalar(1152i + j_21) + (((dot(p0, buf_in_1[u32(row_21 + 0i)]) + dot(p1, buf_in_1[u32(row_21 + 1i)])) + (dot(p2, buf_in_1[u32(row_21 + 2i)]) + dot(p3, buf_in_1[u32(row_21 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_21 + 4i)]) + dot(p5, buf_in_1[u32(row_21 + 5i)])) + (dot(p6, buf_in_1[u32(row_21 + 6i)]) + dot(p7, buf_in_1[u32(row_21 + 7i)]))) + dot(p8, buf_in_1[u32(row_21 + 8i)])))), max(zeroH, weightScalar(1152i + j_22) + (((dot(p0, buf_in_1[u32(row_22 + 0i)]) + dot(p1, buf_in_1[u32(row_22 + 1i)])) + (dot(p2, buf_in_1[u32(row_22 + 2i)]) + dot(p3, buf_in_1[u32(row_22 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_22 + 4i)]) + dot(p5, buf_in_1[u32(row_22 + 5i)])) + (dot(p6, buf_in_1[u32(row_22 + 6i)]) + dot(p7, buf_in_1[u32(row_22 + 7i)]))) + dot(p8, buf_in_1[u32(row_22 + 8i)])))), max(zeroH, weightScalar(1152i + j_23) + (((dot(p0, buf_in_1[u32(row_23 + 0i)]) + dot(p1, buf_in_1[u32(row_23 + 1i)])) + (dot(p2, buf_in_1[u32(row_23 + 2i)]) + dot(p3, buf_in_1[u32(row_23 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_23 + 4i)]) + dot(p5, buf_in_1[u32(row_23 + 5i)])) + (dot(p6, buf_in_1[u32(row_23 + 6i)]) + dot(p7, buf_in_1[u32(row_23 + 7i)]))) + dot(p8, buf_in_1[u32(row_23 + 8i)])))));
-    let j_24: i32 = 24i;
-    let row_24: i32 = j_24 * 9i;
-    let j_25: i32 = 25i;
-    let row_25: i32 = j_25 * 9i;
-    let j_26: i32 = 26i;
-    let row_26: i32 = j_26 * 9i;
-    let j_27: i32 = 27i;
-    let row_27: i32 = j_27 * 9i;
-    let h6: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_24) + (((dot(p0, buf_in_1[u32(row_24 + 0i)]) + dot(p1, buf_in_1[u32(row_24 + 1i)])) + (dot(p2, buf_in_1[u32(row_24 + 2i)]) + dot(p3, buf_in_1[u32(row_24 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_24 + 4i)]) + dot(p5, buf_in_1[u32(row_24 + 5i)])) + (dot(p6, buf_in_1[u32(row_24 + 6i)]) + dot(p7, buf_in_1[u32(row_24 + 7i)]))) + dot(p8, buf_in_1[u32(row_24 + 8i)])))), max(zeroH, weightScalar(1152i + j_25) + (((dot(p0, buf_in_1[u32(row_25 + 0i)]) + dot(p1, buf_in_1[u32(row_25 + 1i)])) + (dot(p2, buf_in_1[u32(row_25 + 2i)]) + dot(p3, buf_in_1[u32(row_25 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_25 + 4i)]) + dot(p5, buf_in_1[u32(row_25 + 5i)])) + (dot(p6, buf_in_1[u32(row_25 + 6i)]) + dot(p7, buf_in_1[u32(row_25 + 7i)]))) + dot(p8, buf_in_1[u32(row_25 + 8i)])))), max(zeroH, weightScalar(1152i + j_26) + (((dot(p0, buf_in_1[u32(row_26 + 0i)]) + dot(p1, buf_in_1[u32(row_26 + 1i)])) + (dot(p2, buf_in_1[u32(row_26 + 2i)]) + dot(p3, buf_in_1[u32(row_26 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_26 + 4i)]) + dot(p5, buf_in_1[u32(row_26 + 5i)])) + (dot(p6, buf_in_1[u32(row_26 + 6i)]) + dot(p7, buf_in_1[u32(row_26 + 7i)]))) + dot(p8, buf_in_1[u32(row_26 + 8i)])))), max(zeroH, weightScalar(1152i + j_27) + (((dot(p0, buf_in_1[u32(row_27 + 0i)]) + dot(p1, buf_in_1[u32(row_27 + 1i)])) + (dot(p2, buf_in_1[u32(row_27 + 2i)]) + dot(p3, buf_in_1[u32(row_27 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_27 + 4i)]) + dot(p5, buf_in_1[u32(row_27 + 5i)])) + (dot(p6, buf_in_1[u32(row_27 + 6i)]) + dot(p7, buf_in_1[u32(row_27 + 7i)]))) + dot(p8, buf_in_1[u32(row_27 + 8i)])))));
-    let j_28: i32 = 28i;
-    let row_28: i32 = j_28 * 9i;
-    let j_29: i32 = 29i;
-    let row_29: i32 = j_29 * 9i;
-    let j_30: i32 = 30i;
-    let row_30: i32 = j_30 * 9i;
-    let j_31: i32 = 31i;
-    let row_31: i32 = j_31 * 9i;
-    let h7: vec4<f32> = vec4<f32>(max(zeroH, weightScalar(1152i + j_28) + (((dot(p0, buf_in_1[u32(row_28 + 0i)]) + dot(p1, buf_in_1[u32(row_28 + 1i)])) + (dot(p2, buf_in_1[u32(row_28 + 2i)]) + dot(p3, buf_in_1[u32(row_28 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_28 + 4i)]) + dot(p5, buf_in_1[u32(row_28 + 5i)])) + (dot(p6, buf_in_1[u32(row_28 + 6i)]) + dot(p7, buf_in_1[u32(row_28 + 7i)]))) + dot(p8, buf_in_1[u32(row_28 + 8i)])))), max(zeroH, weightScalar(1152i + j_29) + (((dot(p0, buf_in_1[u32(row_29 + 0i)]) + dot(p1, buf_in_1[u32(row_29 + 1i)])) + (dot(p2, buf_in_1[u32(row_29 + 2i)]) + dot(p3, buf_in_1[u32(row_29 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_29 + 4i)]) + dot(p5, buf_in_1[u32(row_29 + 5i)])) + (dot(p6, buf_in_1[u32(row_29 + 6i)]) + dot(p7, buf_in_1[u32(row_29 + 7i)]))) + dot(p8, buf_in_1[u32(row_29 + 8i)])))), max(zeroH, weightScalar(1152i + j_30) + (((dot(p0, buf_in_1[u32(row_30 + 0i)]) + dot(p1, buf_in_1[u32(row_30 + 1i)])) + (dot(p2, buf_in_1[u32(row_30 + 2i)]) + dot(p3, buf_in_1[u32(row_30 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_30 + 4i)]) + dot(p5, buf_in_1[u32(row_30 + 5i)])) + (dot(p6, buf_in_1[u32(row_30 + 6i)]) + dot(p7, buf_in_1[u32(row_30 + 7i)]))) + dot(p8, buf_in_1[u32(row_30 + 8i)])))), max(zeroH, weightScalar(1152i + j_31) + (((dot(p0, buf_in_1[u32(row_31 + 0i)]) + dot(p1, buf_in_1[u32(row_31 + 1i)])) + (dot(p2, buf_in_1[u32(row_31 + 2i)]) + dot(p3, buf_in_1[u32(row_31 + 3i)]))) + (((dot(p4, buf_in_1[u32(row_31 + 4i)]) + dot(p5, buf_in_1[u32(row_31 + 5i)])) + (dot(p6, buf_in_1[u32(row_31 + 6i)]) + dot(p7, buf_in_1[u32(row_31 + 7i)]))) + dot(p8, buf_in_1[u32(row_31 + 8i)])))));
     let lo4: vec4<f32> = vec4<f32>(-2.0, -2.0, -2.0, -2.0);
     let hi4: vec4<f32> = vec4<f32>(2.0, 2.0, 2.0, 2.0);
-    let o: i32 = 0i;
-    let row_32: i32 = 296i + (o * 8i);
-    let o_1: i32 = 1i;
-    let row_33: i32 = 296i + (o_1 * 8i);
-    let o_2: i32 = 2i;
-    let row_34: i32 = 296i + (o_2 * 8i);
-    let o_3: i32 = 3i;
-    let row_35: i32 = 296i + (o_3 * 8i);
-    let o_4: i32 = 4i;
-    let row_36: i32 = 296i + (o_4 * 8i);
-    let o_5: i32 = 5i;
-    let row_37: i32 = 296i + (o_5 * 8i);
-    let o_6: i32 = 6i;
-    let row_38: i32 = 296i + (o_6 * 8i);
-    let o_7: i32 = 7i;
-    let row_39: i32 = 296i + (o_7 * 8i);
-    let o_8: i32 = 8i;
-    let row_40: i32 = 296i + (o_8 * 8i);
-    let o_9: i32 = 9i;
-    let row_41: i32 = 296i + (o_9 * 8i);
-    let o_10: i32 = 10i;
-    let row_42: i32 = 296i + (o_10 * 8i);
-    let o_11: i32 = 11i;
-    let row_43: i32 = 296i + (o_11 * 8i);
-    return NcaCell(clamp(p0 + vec4<f32>(weightScalar(1568i + o) + (((dot(h0, buf_in_1[u32(row_32 + 0i)]) + dot(h1, buf_in_1[u32(row_32 + 1i)])) + (dot(h2, buf_in_1[u32(row_32 + 2i)]) + dot(h3, buf_in_1[u32(row_32 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_32 + 4i)]) + dot(h5, buf_in_1[u32(row_32 + 5i)])) + (dot(h6, buf_in_1[u32(row_32 + 6i)]) + dot(h7, buf_in_1[u32(row_32 + 7i)])))), weightScalar(1568i + o_1) + (((dot(h0, buf_in_1[u32(row_33 + 0i)]) + dot(h1, buf_in_1[u32(row_33 + 1i)])) + (dot(h2, buf_in_1[u32(row_33 + 2i)]) + dot(h3, buf_in_1[u32(row_33 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_33 + 4i)]) + dot(h5, buf_in_1[u32(row_33 + 5i)])) + (dot(h6, buf_in_1[u32(row_33 + 6i)]) + dot(h7, buf_in_1[u32(row_33 + 7i)])))), weightScalar(1568i + o_2) + (((dot(h0, buf_in_1[u32(row_34 + 0i)]) + dot(h1, buf_in_1[u32(row_34 + 1i)])) + (dot(h2, buf_in_1[u32(row_34 + 2i)]) + dot(h3, buf_in_1[u32(row_34 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_34 + 4i)]) + dot(h5, buf_in_1[u32(row_34 + 5i)])) + (dot(h6, buf_in_1[u32(row_34 + 6i)]) + dot(h7, buf_in_1[u32(row_34 + 7i)])))), weightScalar(1568i + o_3) + (((dot(h0, buf_in_1[u32(row_35 + 0i)]) + dot(h1, buf_in_1[u32(row_35 + 1i)])) + (dot(h2, buf_in_1[u32(row_35 + 2i)]) + dot(h3, buf_in_1[u32(row_35 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_35 + 4i)]) + dot(h5, buf_in_1[u32(row_35 + 5i)])) + (dot(h6, buf_in_1[u32(row_35 + 6i)]) + dot(h7, buf_in_1[u32(row_35 + 7i)]))))), lo4, hi4), clamp(p1 + vec4<f32>(weightScalar(1568i + o_4) + (((dot(h0, buf_in_1[u32(row_36 + 0i)]) + dot(h1, buf_in_1[u32(row_36 + 1i)])) + (dot(h2, buf_in_1[u32(row_36 + 2i)]) + dot(h3, buf_in_1[u32(row_36 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_36 + 4i)]) + dot(h5, buf_in_1[u32(row_36 + 5i)])) + (dot(h6, buf_in_1[u32(row_36 + 6i)]) + dot(h7, buf_in_1[u32(row_36 + 7i)])))), weightScalar(1568i + o_5) + (((dot(h0, buf_in_1[u32(row_37 + 0i)]) + dot(h1, buf_in_1[u32(row_37 + 1i)])) + (dot(h2, buf_in_1[u32(row_37 + 2i)]) + dot(h3, buf_in_1[u32(row_37 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_37 + 4i)]) + dot(h5, buf_in_1[u32(row_37 + 5i)])) + (dot(h6, buf_in_1[u32(row_37 + 6i)]) + dot(h7, buf_in_1[u32(row_37 + 7i)])))), weightScalar(1568i + o_6) + (((dot(h0, buf_in_1[u32(row_38 + 0i)]) + dot(h1, buf_in_1[u32(row_38 + 1i)])) + (dot(h2, buf_in_1[u32(row_38 + 2i)]) + dot(h3, buf_in_1[u32(row_38 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_38 + 4i)]) + dot(h5, buf_in_1[u32(row_38 + 5i)])) + (dot(h6, buf_in_1[u32(row_38 + 6i)]) + dot(h7, buf_in_1[u32(row_38 + 7i)])))), weightScalar(1568i + o_7) + (((dot(h0, buf_in_1[u32(row_39 + 0i)]) + dot(h1, buf_in_1[u32(row_39 + 1i)])) + (dot(h2, buf_in_1[u32(row_39 + 2i)]) + dot(h3, buf_in_1[u32(row_39 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_39 + 4i)]) + dot(h5, buf_in_1[u32(row_39 + 5i)])) + (dot(h6, buf_in_1[u32(row_39 + 6i)]) + dot(h7, buf_in_1[u32(row_39 + 7i)]))))), lo4, hi4), clamp(p2 + vec4<f32>(weightScalar(1568i + o_8) + (((dot(h0, buf_in_1[u32(row_40 + 0i)]) + dot(h1, buf_in_1[u32(row_40 + 1i)])) + (dot(h2, buf_in_1[u32(row_40 + 2i)]) + dot(h3, buf_in_1[u32(row_40 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_40 + 4i)]) + dot(h5, buf_in_1[u32(row_40 + 5i)])) + (dot(h6, buf_in_1[u32(row_40 + 6i)]) + dot(h7, buf_in_1[u32(row_40 + 7i)])))), weightScalar(1568i + o_9) + (((dot(h0, buf_in_1[u32(row_41 + 0i)]) + dot(h1, buf_in_1[u32(row_41 + 1i)])) + (dot(h2, buf_in_1[u32(row_41 + 2i)]) + dot(h3, buf_in_1[u32(row_41 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_41 + 4i)]) + dot(h5, buf_in_1[u32(row_41 + 5i)])) + (dot(h6, buf_in_1[u32(row_41 + 6i)]) + dot(h7, buf_in_1[u32(row_41 + 7i)])))), weightScalar(1568i + o_10) + (((dot(h0, buf_in_1[u32(row_42 + 0i)]) + dot(h1, buf_in_1[u32(row_42 + 1i)])) + (dot(h2, buf_in_1[u32(row_42 + 2i)]) + dot(h3, buf_in_1[u32(row_42 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_42 + 4i)]) + dot(h5, buf_in_1[u32(row_42 + 5i)])) + (dot(h6, buf_in_1[u32(row_42 + 6i)]) + dot(h7, buf_in_1[u32(row_42 + 7i)])))), weightScalar(1568i + o_11) + (((dot(h0, buf_in_1[u32(row_43 + 0i)]) + dot(h1, buf_in_1[u32(row_43 + 1i)])) + (dot(h2, buf_in_1[u32(row_43 + 2i)]) + dot(h3, buf_in_1[u32(row_43 + 3i)]))) + ((dot(h4, buf_in_1[u32(row_43 + 4i)]) + dot(h5, buf_in_1[u32(row_43 + 5i)])) + (dot(h6, buf_in_1[u32(row_43 + 6i)]) + dot(h7, buf_in_1[u32(row_43 + 7i)]))))), lo4, hi4));
+    var j: i32 = 0i;
+    var a0_6: vec4<f32> = buf_in_1[u32(784i)];
+    var a1: vec4<f32> = buf_in_1[u32(785i)];
+    var a2: vec4<f32> = buf_in_1[u32(786i)];
+    var _res0: NcaCell;
+    loop {
+      if (j >= 64i) {
+        _res0 = NcaCell(clamp(p0 + a0_6, lo4, hi4), clamp(p1 + a1, lo4, hi4), clamp(p2 + a2, lo4, hi4));
+        break;
+      } else {
+        let row1: i32 = j * 9i;
+        let hid: f32 = max(zeroH, weightScalar(2304i + j) + (((dot(p0, buf_in_1[u32(row1 + 0i)]) + dot(p1, buf_in_1[u32(row1 + 1i)])) + (dot(p2, buf_in_1[u32(row1 + 2i)]) + dot(p3, buf_in_1[u32(row1 + 3i)]))) + (((dot(p4, buf_in_1[u32(row1 + 4i)]) + dot(p5, buf_in_1[u32(row1 + 5i)])) + (dot(p6, buf_in_1[u32(row1 + 6i)]) + dot(p7, buf_in_1[u32(row1 + 7i)]))) + dot(p8, buf_in_1[u32(row1 + 8i)]))));
+        let row2: i32 = 592i + (j * 3i);
+        let _next2: i32 = j + 1i;
+        let _next3: vec4<f32> = a0_6 + (buf_in_1[u32(row2 + 0i)] * hid);
+        let _next4: vec4<f32> = a1 + (buf_in_1[u32(row2 + 1i)] * hid);
+        let _next5: vec4<f32> = a2 + (buf_in_1[u32(row2 + 2i)] * hid);
+        j = _next2;
+        a0_6 = _next3;
+        a1 = _next4;
+        a2 = _next5;
+        continue;
+      }
+    }
+    return _res0;
   }
 }
 

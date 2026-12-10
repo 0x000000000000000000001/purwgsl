@@ -191,7 +191,7 @@
         <div class="stats">
           <div class="stat"><div class="k">NCA Precision</div><div class="v" id="stPrec">f16</div></div>
           <div class="stat"><div class="k">NCA Step</div><div class="v" id="stStep">0</div></div>
-          <div class="stat"><div class="k">Weights</div><div class="v">6.3 KB</div></div>
+          <div class="stat"><div class="k">Weights</div><div class="v">12.6 KB</div></div>
           <div class="stat"><div class="k">Frame Rate</div><div class="v" id="stFps">0 fps</div></div>
         </div>
       </div>
@@ -244,15 +244,21 @@
     <main class="stage">
       <section class="lab-box">
         <div class="lab-head">
-          <strong>Self-Regenerating Neural Cellular Automaton</strong>
-          <span class="lab-pill" id="ncaPill">enable f16; · Fused 36->32->12</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <canvas id="targetPreview" width="32" height="32" title="Target emblem learned by the NCA" style="width:34px;height:34px;border-radius:7px;border:1px solid rgba(56,189,248,0.4);background:#050814;image-rendering:pixelated;"></canvas>
+            <div>
+              <strong>Self-Regenerating Neural Cellular Automaton</strong>
+              <div style="font-size:11px;color:var(--muted);">Grows the <code>purwgsl</code> ⚡ emblem from 1 seed cell</div>
+            </div>
+          </div>
+          <span class="lab-pill" id="ncaPill">enable f16; · Fused 36->64->12</span>
         </div>
         <div class="nca-wrap">
           <canvas id="ncaGpu" width="512" height="512"></canvas>
           <canvas id="ncaCpu" width="128" height="128" style="display:none;"></canvas>
         </div>
         <div class="sub" style="text-align:center;">
-          Starts from <strong>1 center seed cell</strong> · Drag mouse/finger across the bolt to slice &amp; watch it heal.
+          Every cell runs the same tiny <code>f16</code> neural network using only its 3x3 neighbors · <strong>Drag to slice &amp; watch it heal</strong>.
         </div>
       </section>
 
@@ -375,6 +381,40 @@
     const ncaCpuImg = ncaCpuCtx.createImageData(128, 128);
     const fftCanvas = document.getElementById("fftCanvas");
     const fftCtx = fftCanvas.getContext("2d");
+
+    // Paint the 32x32 target emblem thumbnail so visitors can compare live growth & healing against the learned target
+    (function drawTargetThumb() {
+      const tc = document.getElementById("targetPreview");
+      if (!tc) return;
+      const tctx = tc.getContext("2d");
+      const img = tctx.createImageData(GW, GH);
+      const sdSeg = (px, py, ax, ay, bx, by) => {
+        const pax = px - ax, pay = py - ay, bax = bx - ax, bay = by - ay;
+        const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / (bax * bax + bay * bay)));
+        return Math.hypot(pax - bax * h, pay - bay * h);
+      };
+      for (let y = 0; y < GH; y++) {
+        for (let x = 0; x < GW; x++) {
+          const u = ((x + 0.5) / GW) * 2 - 1, v = ((y + 0.5) / GH) * 2 - 1;
+          const rc = Math.hypot(u, v);
+          const ba = Math.max(0, Math.min(1, (0.78 - rc) * 20));
+          const d1 = sdSeg(u, v, 0.16, -0.52, -0.24, 0.03) - 0.125;
+          const d2 = sdSeg(u, v, -0.24, 0.03, 0.22, -0.02) - 0.105;
+          const d3 = sdSeg(u, v, 0.22, -0.02, -0.16, 0.52) - 0.125;
+          const bm = Math.max(0, Math.min(1, -Math.min(d1, d2, d3) * 22));
+          const rm = Math.max(0, Math.min(1, (0.08 - Math.abs(rc - 0.69)) * 22));
+          const o = (y * GW + x) * 4;
+          const r = (0.06 * (1 - rm) + 0.18 * rm) * (1 - bm) + 1.0 * bm;
+          const g = (0.13 * (1 - rm) + 0.84 * rm) * (1 - bm) + 0.90 * bm;
+          const b = (0.34 * (1 - rm) + 1.00 * rm) * (1 - bm) + 0.18 * bm;
+          img.data[o + 0] = Math.round((r * ba + 0.03 * (1 - ba)) * 255);
+          img.data[o + 1] = Math.round((g * ba + 0.05 * (1 - ba)) * 255);
+          img.data[o + 2] = Math.round((b * ba + 0.09 * (1 - ba)) * 255);
+          img.data[o + 3] = 255;
+        }
+      }
+      tctx.putImageData(img, 0, 0);
+    })();
 
     function makeSeedBytes() {
       const buf = new ArrayBuffer(GCELLS * CELL_STRIDE);
@@ -639,10 +679,10 @@
         state.mode === "f16" ? "f16 (HW)" : state.mode === "f32" ? "f32 (GPU)" : "CPU JS";
       document.getElementById("ncaPill").textContent =
         state.mode === "f16"
-          ? "enable f16; · Fused 36->32->12"
+          ? "enable f16; · Fused 36->64->12"
           : state.mode === "f32"
-          ? "f32 Fallback · Fused 36->32->12"
-          : "PureScript JS CPU · Fused 36->32->12";
+          ? "f32 Fallback · Fused 36->64->12"
+          : "PureScript JS CPU · Fused 36->64->12";
     }
     if (!gpu) {
       state.mode = "cpu";

@@ -283,12 +283,6 @@ var fround = Math.fround;
 var toHalf = (x) => fround(x);
 var addH = (a) => (b) => fround(a + b);
 var maxH = (a) => (b) => a > b ? a : b;
-var vec4h = (x) => (y) => (z) => (w) => ({
-  value0: fround(x),
-  value1: fround(y),
-  value2: fround(z),
-  value3: fround(w)
-});
 var toVec4h = (v) => ({
   value0: fround(v.value0),
   value1: fround(v.value1),
@@ -739,7 +733,9 @@ var renderNca = function(params) {
       var fy = v * toNumber(params.height) - 0.5;
       var y0 = floor2(fy);
       var gy = fy - toNumber(y0);
-      var ty = clampF(fy - toNumber(y0))(0)(1);
+      var ty0 = clampF(fy - toNumber(y0))(0)(1);
+      var sy = clampF((ty0 - 0.5) * 2.2 + 0.5)(0)(1);
+      var ty = sy * sy * (3 - 2 * sy);
       var fx = u * toNumber(params.width) - 0.5;
       var x0 = floor2(fx);
       var gx = fx - toNumber(x0);
@@ -751,7 +747,9 @@ var renderNca = function(params) {
         ;
         return 0;
       })();
-      var tx = clampF(fx - toNumber(x0))(0)(1);
+      var tx0 = clampF(fx - toNumber(x0))(0)(1);
+      var sx = clampF((tx0 - 0.5) * 2.2 + 0.5)(0)(1);
+      var tx = sx * sx * (3 - 2 * sx);
       var cdy = v * toNumber(params.height) - params.cutY;
       var cdx = u * toNumber(params.width) - params.cutX;
       var cDist = sqrt2(cdx * cdx + cdy * cdy);
@@ -788,7 +786,7 @@ var renderNca = function(params) {
           return mix3(bgGrid)(scale3(pulse)(vec3(0.18)(0.92)(0.68)))(a);
         }
         ;
-        throw new Error("Failed pattern match at NcaFft (line 254, column 11 - line 280, column 61): " + [params.viewMode.constructor.name]);
+        throw new Error("Failed pattern match at NcaFft (line 249, column 11 - line 275, column 61): " + [params.viewMode.constructor.name]);
       })();
       var finalCol = (function() {
         if (onCutRing) {
@@ -890,45 +888,58 @@ var stepNca = function(params) {
           var p6 = sobelY(tl.s0)(tc.s0)(tr.s0)(bl.s0)(bc.s0)(br.s0);
           var p7 = sobelY(tl.s1)(tc.s1)(tr.s1)(bl.s1)(bc.s1)(br.s1);
           var p8 = sobelY(tl.s2)(tc.s2)(tr.s2)(bl.s2)(bc.s2)(br.s2);
-          var evalHidden = function(j) {
-            var row = j * 9 | 0;
-            var d4 = dot4h(p8)(toVec4h(index(weights)(row + 8 | 0)));
-            var d3 = addH(dot4h(p6)(toVec4h(index(weights)(row + 6 | 0))))(dot4h(p7)(toVec4h(index(weights)(row + 7 | 0))));
-            var d2 = addH(dot4h(p4)(toVec4h(index(weights)(row + 4 | 0))))(dot4h(p5)(toVec4h(index(weights)(row + 5 | 0))));
-            var d1 = addH(dot4h(p2)(toVec4h(index(weights)(row + 2 | 0))))(dot4h(p3)(toVec4h(index(weights)(row + 3 | 0))));
-            var d0 = addH(dot4h(p0)(toVec4h(index(weights)(row + 0 | 0))))(dot4h(p1)(toVec4h(index(weights)(row + 1 | 0))));
-            var acc0 = weightScalar(weights)((288 * 4 | 0) + j | 0);
-            var pre = addH(acc0)(addH(addH(d0)(d1))(addH(addH(d2)(d3))(d4)));
-            return maxH(zeroH)(pre);
+          var go = function($copy_j) {
+            return function($copy_a0) {
+              return function($copy_a1) {
+                return function($copy_a2) {
+                  var $tco_var_j = $copy_j;
+                  var $tco_var_a0 = $copy_a0;
+                  var $tco_var_a1 = $copy_a1;
+                  var $tco_done = false;
+                  var $tco_result;
+                  function $tco_loop(j, a0, a1, a2) {
+                    var $40 = j >= 64;
+                    if ($40) {
+                      $tco_done = true;
+                      return {
+                        s0: fromVec4h(clamp4h(add4h(p0)(a0))(lo4)(hi4)),
+                        s1: fromVec4h(clamp4h(add4h(p1)(a1))(lo4)(hi4)),
+                        s2: fromVec4h(clamp4h(add4h(p2)(a2))(lo4)(hi4))
+                      };
+                    }
+                    ;
+                    var row2 = 592 + (j * 3 | 0) | 0;
+                    var row1 = j * 9 | 0;
+                    var d4 = dot4h(p8)(toVec4h(index(weights)(row1 + 8 | 0)));
+                    var d3 = addH(dot4h(p6)(toVec4h(index(weights)(row1 + 6 | 0))))(dot4h(p7)(toVec4h(index(weights)(row1 + 7 | 0))));
+                    var d2 = addH(dot4h(p4)(toVec4h(index(weights)(row1 + 4 | 0))))(dot4h(p5)(toVec4h(index(weights)(row1 + 5 | 0))));
+                    var d1 = addH(dot4h(p2)(toVec4h(index(weights)(row1 + 2 | 0))))(dot4h(p3)(toVec4h(index(weights)(row1 + 3 | 0))));
+                    var d0 = addH(dot4h(p0)(toVec4h(index(weights)(row1 + 0 | 0))))(dot4h(p1)(toVec4h(index(weights)(row1 + 1 | 0))));
+                    var b1Val = weightScalar(weights)(2304 + j | 0);
+                    var hid = maxH(zeroH)(addH(b1Val)(addH(addH(d0)(d1))(addH(addH(d2)(d3))(d4))));
+                    var na0 = add4h(a0)(scale4h(hid)(toVec4h(index(weights)(row2 + 0 | 0))));
+                    var na1 = add4h(a1)(scale4h(hid)(toVec4h(index(weights)(row2 + 1 | 0))));
+                    var na2 = add4h(a2)(scale4h(hid)(toVec4h(index(weights)(row2 + 2 | 0))));
+                    $tco_var_j = j + 1 | 0;
+                    $tco_var_a0 = na0;
+                    $tco_var_a1 = na1;
+                    $copy_a2 = na2;
+                    return;
+                  }
+                  ;
+                  while (!$tco_done) {
+                    $tco_result = $tco_loop($tco_var_j, $tco_var_a0, $tco_var_a1, $copy_a2);
+                  }
+                  ;
+                  return $tco_result;
+                };
+              };
+            };
           };
-          var h0 = vec4h(evalHidden(0))(evalHidden(1))(evalHidden(2))(evalHidden(3));
-          var h1 = vec4h(evalHidden(4))(evalHidden(5))(evalHidden(6))(evalHidden(7));
-          var h2 = vec4h(evalHidden(8))(evalHidden(9))(evalHidden(10))(evalHidden(11));
-          var h3 = vec4h(evalHidden(12))(evalHidden(13))(evalHidden(14))(evalHidden(15));
-          var h4 = vec4h(evalHidden(16))(evalHidden(17))(evalHidden(18))(evalHidden(19));
-          var h5 = vec4h(evalHidden(20))(evalHidden(21))(evalHidden(22))(evalHidden(23));
-          var h6 = vec4h(evalHidden(24))(evalHidden(25))(evalHidden(26))(evalHidden(27));
-          var h7 = vec4h(evalHidden(28))(evalHidden(29))(evalHidden(30))(evalHidden(31));
-          var evalOut = function(o) {
-            var row = 296 + (o * 8 | 0) | 0;
-            var bVal = weightScalar(weights)((392 * 4 | 0) + o | 0);
-            var a3 = addH(dot4h(h6)(toVec4h(index(weights)(row + 6 | 0))))(dot4h(h7)(toVec4h(index(weights)(row + 7 | 0))));
-            var a2 = addH(dot4h(h4)(toVec4h(index(weights)(row + 4 | 0))))(dot4h(h5)(toVec4h(index(weights)(row + 5 | 0))));
-            var a1 = addH(dot4h(h2)(toVec4h(index(weights)(row + 2 | 0))))(dot4h(h3)(toVec4h(index(weights)(row + 3 | 0))));
-            var a0 = addH(dot4h(h0)(toVec4h(index(weights)(row + 0 | 0))))(dot4h(h1)(toVec4h(index(weights)(row + 1 | 0))));
-            return addH(bVal)(addH(addH(a0)(a1))(addH(a2)(a3)));
-          };
-          var dS0 = vec4h(evalOut(0))(evalOut(1))(evalOut(2))(evalOut(3));
-          var nS0 = fromVec4h(clamp4h(add4h(p0)(dS0))(lo4)(hi4));
-          var dS1 = vec4h(evalOut(4))(evalOut(5))(evalOut(6))(evalOut(7));
-          var nS1 = fromVec4h(clamp4h(add4h(p1)(dS1))(lo4)(hi4));
-          var dS2 = vec4h(evalOut(8))(evalOut(9))(evalOut(10))(evalOut(11));
-          var nS2 = fromVec4h(clamp4h(add4h(p2)(dS2))(lo4)(hi4));
-          return {
-            s0: nS0,
-            s1: nS1,
-            s2: nS2
-          };
+          var b2_2 = toVec4h(index(weights)(786));
+          var b2_1 = toVec4h(index(weights)(785));
+          var b2_0 = toVec4h(index(weights)(784));
+          return go(0)(b2_0)(b2_1)(b2_2);
         };
       };
     };
@@ -939,8 +950,8 @@ var maskAlive = function(_params) {
     return function(_weights) {
       return function(v) {
         return function(v1) {
-          var $49 = maxNeighborAlpha(grid)(v1.value0)(v1.value1)(v.value0)(v.value1) > 0.1;
-          if ($49) {
+          var $50 = maxNeighborAlpha(grid)(v1.value0)(v1.value1)(v.value0)(v.value1) > 0.1;
+          if ($50) {
             return readCell(grid)(v1.value0)(v1.value1)(v.value0)(v.value1);
           }
           ;
@@ -1009,8 +1020,8 @@ var fftLoad = function(params) {
       var nU = fromInt(256);
       var onesCheck = toInt(countOneBits(nU));
       var scale = (function() {
-        var $56 = onesCheck === 1;
-        if ($56) {
+        var $57 = onesCheck === 1;
+        if ($57) {
           return params.gain;
         }
         ;
@@ -1019,8 +1030,8 @@ var fftLoad = function(params) {
       var tz = countTrailingZeros(nU);
       var logN = firstLeadingBit(nU);
       var shiftAmt = subU(fromInt(32))((function() {
-        var $57 = toInt(tz) === toInt(logN);
-        if ($57) {
+        var $58 = toInt(tz) === toInt(logN);
+        if ($58) {
           return logN;
         }
         ;

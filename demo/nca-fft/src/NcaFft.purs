@@ -26,7 +26,7 @@ import Prelude
 import Data.Int as Int
 import Data.Int.Bits as Bits
 import Purwgsl.Buffer (index)
-import Purwgsl.Half (Half, add4h, addH, clamp4h, dot4h, fromVec4h, maxH, scale4h, sub4h, toHalf, toVec4h, vec4h)
+import Purwgsl.Half (Half, Vec4h, add4h, addH, clamp4h, dot4h, fromVec4h, maxH, scale4h, sub4h, toHalf, toVec4h)
 import Purwgsl.Math (clampF, cos, log, maxF, pi, sin, sqrt)
 import Purwgsl.UInt (andU, countOneBits, countTrailingZeros, firstLeadingBit, fromInt, reverseBits, shrU, subU, toInt)
 import Purwgsl.Vec (Vec2, Vec2i(..), Vec3, Vec4, add3, mix3, mix4, scale3, vec2X, vec2Y, vec3, vec3X, vec3Y, vec3Z, vec4, vec4W, vec4X, vec4Y, vec4Z)
@@ -165,54 +165,44 @@ stepNca params grid weights (Vec2i x y) (Vec2i w h) =
         p7 = sobelY tl.s1 tc.s1 tr.s1 bl.s1 bc.s1 br.s1
         p8 = sobelY tl.s2 tc.s2 tr.s2 bl.s2 bc.s2 br.s2
 
-        -- Hidden neuron j (0..31) evaluated directly via 9 hardware vec4<f16> dot products + ReLU
-        evalHidden j =
-          let
-            row = j * 9
-            acc0 = weightScalar weights (288 * 4 + j)
-            d0 = addH (dot4h p0 (toVec4h (index weights (row + 0)))) (dot4h p1 (toVec4h (index weights (row + 1))))
-            d1 = addH (dot4h p2 (toVec4h (index weights (row + 2)))) (dot4h p3 (toVec4h (index weights (row + 3))))
-            d2 = addH (dot4h p4 (toVec4h (index weights (row + 4)))) (dot4h p5 (toVec4h (index weights (row + 5))))
-            d3 = addH (dot4h p6 (toVec4h (index weights (row + 6)))) (dot4h p7 (toVec4h (index weights (row + 7))))
-            d4 = dot4h p8 (toVec4h (index weights (row + 8)))
-            pre = addH acc0 (addH (addH d0 d1) (addH (addH d2 d3) d4))
-          in
-            maxH zeroH pre
-
-        -- 32 hidden activations packed into 8 x Vec4h registers (zero intermediate memory!)
-        h0 = vec4h (evalHidden 0) (evalHidden 1) (evalHidden 2) (evalHidden 3)
-        h1 = vec4h (evalHidden 4) (evalHidden 5) (evalHidden 6) (evalHidden 7)
-        h2 = vec4h (evalHidden 8) (evalHidden 9) (evalHidden 10) (evalHidden 11)
-        h3 = vec4h (evalHidden 12) (evalHidden 13) (evalHidden 14) (evalHidden 15)
-        h4 = vec4h (evalHidden 16) (evalHidden 17) (evalHidden 18) (evalHidden 19)
-        h5 = vec4h (evalHidden 20) (evalHidden 21) (evalHidden 22) (evalHidden 23)
-        h6 = vec4h (evalHidden 24) (evalHidden 25) (evalHidden 26) (evalHidden 27)
-        h7 = vec4h (evalHidden 28) (evalHidden 29) (evalHidden 30) (evalHidden 31)
-
-        -- Layer 2: 32 -> 12 residual delta in hardware vec4<f16>
-        -- Weights layout: W1 = 0..287, b1 = 288..295, W2 = 296..391 (12 x 8 Vec4s), b2 = 392..394
-        evalOut o =
-          let
-            row = 296 + o * 8
-            bVal = weightScalar weights (392 * 4 + o)
-            a0 = addH (dot4h h0 (toVec4h (index weights (row + 0)))) (dot4h h1 (toVec4h (index weights (row + 1))))
-            a1 = addH (dot4h h2 (toVec4h (index weights (row + 2)))) (dot4h h3 (toVec4h (index weights (row + 3))))
-            a2 = addH (dot4h h4 (toVec4h (index weights (row + 4)))) (dot4h h5 (toVec4h (index weights (row + 5))))
-            a3 = addH (dot4h h6 (toVec4h (index weights (row + 6)))) (dot4h h7 (toVec4h (index weights (row + 7))))
-          in
-            addH bVal (addH (addH a0 a1) (addH a2 a3))
-
-        dS0 = vec4h (evalOut 0) (evalOut 1) (evalOut 2) (evalOut 3)
-        dS1 = vec4h (evalOut 4) (evalOut 5) (evalOut 6) (evalOut 7)
-        dS2 = vec4h (evalOut 8) (evalOut 9) (evalOut 10) (evalOut 11)
-
+        -- Fused Layer 1 (36 -> 64 ReLU) + Layer 2 (64 -> 12 residual) in ONE hardware `vec4<f16>` loop!
+        -- Zero intermediate hidden memory: only 3 x vec4<f16> accumulators live in GPU registers.
+        -- Weights layout (787 Vec4s = 3,148 floats = 12.6 KB):
+        --   W1: 0..575   (64 x 9 Vec4s, perception-to-hidden)
+        --   b1: 576..591 (64 floats = 16 Vec4s, flat offset 2304)
+        --   W2: 592..783 (64 x 3 Vec4s, j-major hidden-to-output)
+        --   b2: 784..786 (3 Vec4s)
         lo4 = toVec4h (vec4 (-2.0) (-2.0) (-2.0) (-2.0))
         hi4 = toVec4h (vec4 2.0 2.0 2.0 2.0)
-        nS0 = fromVec4h (clamp4h (add4h p0 dS0) lo4 hi4)
-        nS1 = fromVec4h (clamp4h (add4h p1 dS1) lo4 hi4)
-        nS2 = fromVec4h (clamp4h (add4h p2 dS2) lo4 hi4)
+        b2_0 = toVec4h (index weights 784)
+        b2_1 = toVec4h (index weights 785)
+        b2_2 = toVec4h (index weights 786)
+
+        go :: Int -> Vec4h -> Vec4h -> Vec4h -> NcaCell
+        go j a0 a1 a2 =
+          if j >= 64 then
+            { s0: fromVec4h (clamp4h (add4h p0 a0) lo4 hi4)
+            , s1: fromVec4h (clamp4h (add4h p1 a1) lo4 hi4)
+            , s2: fromVec4h (clamp4h (add4h p2 a2) lo4 hi4)
+            }
+          else
+            let
+              row1 = j * 9
+              b1Val = weightScalar weights (2304 + j)
+              d0 = addH (dot4h p0 (toVec4h (index weights (row1 + 0)))) (dot4h p1 (toVec4h (index weights (row1 + 1))))
+              d1 = addH (dot4h p2 (toVec4h (index weights (row1 + 2)))) (dot4h p3 (toVec4h (index weights (row1 + 3))))
+              d2 = addH (dot4h p4 (toVec4h (index weights (row1 + 4)))) (dot4h p5 (toVec4h (index weights (row1 + 5))))
+              d3 = addH (dot4h p6 (toVec4h (index weights (row1 + 6)))) (dot4h p7 (toVec4h (index weights (row1 + 7))))
+              d4 = dot4h p8 (toVec4h (index weights (row1 + 8)))
+              hid = maxH zeroH (addH b1Val (addH (addH d0 d1) (addH (addH d2 d3) d4)))
+              row2 = 592 + j * 3
+              na0 = add4h a0 (scale4h hid (toVec4h (index weights (row2 + 0))))
+              na1 = add4h a1 (scale4h hid (toVec4h (index weights (row2 + 1))))
+              na2 = add4h a2 (scale4h hid (toVec4h (index weights (row2 + 2))))
+            in
+              go (j + 1) na0 na1 na2
       in
-        { s0: nS0, s1: nS1, s2: nS2 }
+        go 0 b2_0 b2_1 b2_2
 
 -- | Post-update alive-mask kernel (compiled into the SAME module via `--kernels stepNca,maskAlive`).
 maskAlive :: NcaParams -> Array NcaCell -> Array Vec4 -> Vec2i -> Vec2i -> NcaCell
@@ -232,8 +222,13 @@ renderNca params grid uv =
     fy = v * Int.toNumber params.height - 0.5
     x0 = Int.floor fx
     y0 = Int.floor fy
-    tx = clampF (fx - Int.toNumber x0) 0.0 1.0
-    ty = clampF (fy - Int.toNumber y0) 0.0 1.0
+    tx0 = clampF (fx - Int.toNumber x0) 0.0 1.0
+    ty0 = clampF (fy - Int.toNumber y0) 0.0 1.0
+    -- Crisp anti-aliased Hermite cell upscaling (keeps 32x32 living cells razor-sharp!)
+    sx = clampF ((tx0 - 0.5) * 2.2 + 0.5) 0.0 1.0
+    sy = clampF ((ty0 - 0.5) * 2.2 + 0.5) 0.0 1.0
+    tx = sx * sx * (3.0 - 2.0 * sx)
+    ty = sy * sy * (3.0 - 2.0 * sy)
 
     c00 = readCell grid params.width params.height x0 y0
     c10 = readCell grid params.width params.height (x0 + 1) y0

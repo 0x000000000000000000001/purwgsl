@@ -26,9 +26,9 @@ fn validate_wgsl(path: &str) -> Result<String, String> {
     )
     .map_err(|e| format!("Override specialization error for {path}: {e:?}"))?;
 
-    // Also verify Metal Shading Language lowering (Apple Silicon Metal 2.1+)
+    // Also verify Metal Shading Language lowering (Apple Silicon Metal 2.3+ for f16 support)
     let mut msl_options = naga::back::msl::Options::default();
-    msl_options.lang_version = (2, 1);
+    msl_options.lang_version = (2, 3);
     let msl_pipeline = naga::back::msl::PipelineOptions::default();
     let _ = naga::back::msl::write_string(&msl_module, &msl_info, &msl_options, &msl_pipeline)
         .map_err(|e| format!("MSL lowering error for {path}: {e:?}"))?;
@@ -3010,7 +3010,11 @@ fn run_multi(
     params_path: &str,
     specs: &[String],
 ) -> Result<(), String> {
-    let source = validate_wgsl(wgsl_path)?;
+    let (actual_wgsl_path, entry_point) = match wgsl_path.split_once('#') {
+        Some((p, ep)) if !ep.is_empty() => (p, ep),
+        _ => (wgsl_path, "main"),
+    };
+    let source = validate_wgsl(actual_wgsl_path)?;
     let wg_parts: Vec<u32> = workgroups_spec
         .split(',')
         .map(|s| s.trim().parse::<u32>().unwrap_or(1).max(1))
@@ -3045,20 +3049,31 @@ fn run_multi(
             .await
             .ok_or_else(|| "No WebGPU adapter found".to_string())?;
         let adapter_info = adapter.get_info();
+        let mut req_features = wgpu::Features::empty();
+        if adapter.features().contains(wgpu::Features::SHADER_F16) {
+            req_features |= wgpu::Features::SHADER_F16;
+        }
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    label: None,
+                    required_features: req_features,
+                    ..Default::default()
+                },
+                None,
+            )
             .await
             .map_err(|e| format!("request_device failed: {e}"))?;
 
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(wgsl_path),
+            label: Some(actual_wgsl_path),
             source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
         });
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("multi-compute"),
             layout: None,
             module: &module,
-            entry_point: Some("main"),
+            entry_point: Some(entry_point),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &const_map,
                 ..Default::default()

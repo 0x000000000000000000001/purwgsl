@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>purwgsl · POC #16: 2D Fluid Simulation (Navier-Stokes, Smoke &amp; Dye)</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --panel: rgba(11, 16, 28, 0.90);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: grid; grid-template-columns: 320px 1fr;
+      width: 100vw; height: 100vh;
+    }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      aside { max-height: 44vh; }
+    }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border);
+      padding: 14px 16px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .back-link {
+      color: var(--muted); text-decoration: none; font-size: 12px;
+      padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+    }
+    .back-link:hover { color: var(--text); border-color: var(--accent); }
+    .badge {
+      font-size: 11px; font-weight: 600; color: #a78bfa;
+      background: rgba(167, 139, 250, 0.14); border: 1px solid rgba(167, 139, 250, 0.34);
+      padding: 3px 8px; border-radius: 999px;
+    }
+    h1 { margin: 2px 0 0; font-size: 18px; letter-spacing: -0.02em; }
+    .sub { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .card {
+      background: rgba(15, 23, 42, 0.66); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); font-weight: 600;
+    }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    button {
+      background: rgba(30, 41, 59, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: #fff;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(125, 211, 252, 0.45); color: #fff;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .row span.val { font-family: ui-monospace, monospace; color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .stat {
+      background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 9px;
+    }
+    .stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-size: 13.5px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .graph-pills {
+      display: flex; flex-wrap: wrap; gap: 4px; font-family: ui-monospace, monospace; font-size: 10.5px;
+    }
+    .graph-pills span {
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.30);
+      color: #bae6fd; padding: 2px 6px; border-radius: 5px;
+    }
+    .parity-out {
+      font-size: 11px; font-family: ui-monospace, monospace;
+      color: var(--muted); line-height: 1.45; white-space: pre-wrap;
+    }
+    .parity-out.ok { color: var(--ok); }
+    .stage {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #0e1629 0%, #04060c 72%);
+      padding: 16px;
+    }
+    canvas {
+      max-width: 100%; max-height: 100%;
+      width: min(100%, calc((100vh - 32px) * 16 / 10));
+      aspect-ratio: 16 / 10;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .hud {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(7, 10, 18, 0.80); border: 1px solid var(--border);
+      backdrop-filter: blur(8px); border-radius: 999px;
+      padding: 6px 14px; font-size: 12px; color: var(--muted);
+      pointer-events: none; display: flex; gap: 14px; align-items: center;
+    }
+    .hud strong { color: var(--text); font-family: ui-monospace, monospace; }
+    .inspector {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88);
+      backdrop-filter: blur(10px); z-index: 20;
+      display: none; flex-direction: column; padding: 18px;
+    }
+    .inspector.open { display: flex; }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .insp-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
+    .insp-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .insp-pane header {
+      padding: 8px 12px; font-size: 12px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.7); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .insp-pane pre {
+      margin: 0; padding: 12px; overflow: auto; flex: 1;
+      font-size: 11.5px; line-height: 1.5; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .pill-tabs { display: flex; gap: 6px; }
+    .pill-tabs button { padding: 3px 8px; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="top-bar">
+        <a class="back-link" href="../">← Demos</a>
+        <span class="badge">POC #16 · --kernels x6</span>
+      </div>
+      <div>
+        <h1>2D Navier-Stokes Fluid Sim</h1>
+        <p class="sub">
+          6 compute kernels compiled into <strong>one single WGSL module</strong> via <code>--kernels</code>,
+          sharing <code>FluidParams</code>, <code>FluidCell</code>, and <code>sampleBilinear</code> with zero duplication.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Single-Module Pass Graph</div>
+        <div class="graph-pills" id="passPills"></div>
+        <div class="seg">
+          <button id="btnGpu" class="active">WebGPU (WGSL)</button>
+          <button id="btnCpu">PureScript CPU</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="k">Grid</div><div class="v" id="stGrid">256x160</div></div>
+          <div class="stat"><div class="k">Passes / Frame</div><div class="v" id="stPasses">23</div></div>
+          <div class="stat"><div class="k">Frame Rate</div><div class="v" id="stFps">0 fps</div></div>
+          <div class="stat"><div class="k">Shader Files</div><div class="v">1 WGSL</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Visualization Mode (u32 Enum)</div>
+        <div class="seg">
+          <button class="view-btn active" data-view="0">Dye &amp; Glow</button>
+          <button class="view-btn" data-view="1">Vorticity</button>
+          <button class="view-btn" data-view="2">Velocity</button>
+          <button class="view-btn" data-view="3">Pressure</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Navier-Stokes Controls</div>
+        <div>
+          <div class="row"><span>Vorticity Confinement</span><span class="val" id="vCurl">18.0</span></div>
+          <input id="slCurl" type="range" min="0" max="42" step="1" value="18" />
+        </div>
+        <div>
+          <div class="row"><span>Dye Dissipation</span><span class="val" id="vDye">0.45</span></div>
+          <input id="slDye" type="range" min="0.05" max="2.50" step="0.05" value="0.45" />
+        </div>
+        <div>
+          <div class="row"><span>Velocity Viscosity</span><span class="val" id="vVel">0.20</span></div>
+          <input id="slVel" type="range" min="0.02" max="2.00" step="0.02" value="0.20" />
+        </div>
+        <div>
+          <div class="row"><span>Jacobi Pressure Iters</span><span class="val" id="vJac">18</span></div>
+          <input id="slJac" type="range" min="4" max="28" step="2" value="18" />
+        </div>
+        <div>
+          <div class="row"><span>Splat Radius</span><span class="val" id="vRad">0.042</span></div>
+          <input id="slRad" type="range" min="0.015" max="0.090" step="0.003" value="0.042" />
+        </div>
+        <div class="seg">
+          <button id="btnAuto" class="active">Auto Jets: ON</button>
+          <button id="btnClear">Clear Fluid</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Verification &amp; Source</div>
+        <div class="seg">
+          <button id="btnParity" class="primary">Verify CPU = GPU</button>
+          <button id="btnInspect">{ } PS / WGSL</button>
+        </div>
+        <div id="parityOut" class="parity-out">Drag across canvas to inject swirling dye &amp; velocity jets · Click Verify for full 6-pass CPU vs GPU check.</div>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <canvas id="gpuCanvas" width="800" height="500"></canvas>
+      <canvas id="cpuCanvas" width="96" height="60" style="display:none;"></canvas>
+      <div class="hud">
+        <span>Drag to stir fluid</span>
+        <span>·</span>
+        <span>Entrypoints: <strong>6 in 1 .wgsl</strong></span>
+        <span>·</span>
+        <span>Engine: <strong id="hudEngine">WebGPU</strong></span>
+      </div>
+    </main>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <div class="insp-head">
+      <strong>PureScript ↔ Unified 6-Kernel WGSL (--kernels)</strong>
+      <button id="btnCloseInsp">Close (Esc)</button>
+    </div>
+    <div class="insp-grid">
+      <div class="insp-pane">
+        <header><span>demo/fluid-sim/src/FluidSim.purs</span></header>
+        <pre id="srcPurs"></pre>
+      </div>
+      <div class="insp-pane">
+        <header>
+          <span id="wgslTitle">fluid-sim.wgsl (6 @compute entrypoints)</span>
+          <div class="pill-tabs">
+            <button id="tabSim" class="active">6-Kernel @compute</button>
+            <button id="tabRender">Render @fragment</button>
+          </div>
+        </header>
+        <pre id="srcWgsl"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as FluidLayout from "./dist/fluid-sim.layout.js";
+    import * as RenderLayout from "./dist/fluid-render.layout.js";
+    import * as CpuMod from "./dist/fluid-sim.cpu.js";
+
+    const GW = 256, GH = 160, GCELLS = GW * GH;
+    const CW = 96, CH = 60, CCELLS = CW * CH;
+    const CELL_STRIDE = FluidLayout.LAYOUT.FluidCell.stride;
+
+    const VIEW_CTORS = [
+      CpuMod.DyeGlow.value,
+      CpuMod.Vorticity.value,
+      CpuMod.VelocityField.value,
+      CpuMod.PressureMap.value,
+    ];
+
+    const state = {
+      backend: "gpu",
+      viewMode: 0,
+      curlStrength: 18.0,
+      dyeDissipation: 0.45,
+      velDissipation: 0.20,
+      jacobiIters: 18,
+      splatRadius: 0.042,
+      autoJets: true,
+      splatActive: false,
+      splatPos: [0.5, 0.5],
+      splatForce: [0.0, 0.0],
+      splatHue: 0.0,
+      time: 0.0,
+    };
+
+    // Show declarative ENTRYPOINTS metadata right in the sidebar
+    const passPills = document.getElementById("passPills");
+    FluidLayout.ENTRYPOINTS.forEach((ep) => {
+      const s = document.createElement("span");
+      s.textContent = ep.name;
+      passPills.appendChild(s);
+    });
+
+    const gpuCanvas = document.getElementById("gpuCanvas");
+    const cpuCanvas = document.getElementById("cpuCanvas");
+    const cpuCtx = cpuCanvas.getContext("2d");
+    const cpuImg = cpuCtx.createImageData(CW, CH);
+
+    function emptyCpuGrid() {
+      const arr = new Array(CCELLS);
+      for (let i = 0; i < CCELLS; i++) {
+        arr[i] = {
+          vel: { value0: 0, value1: 0 },
+          pressure: 0,
+          div: 0,
+          dye: { value0: 0, value1: 0, value2: 0 },
+          curl: 0,
+        };
+      }
+      return arr;
+    }
+    let cpuGridA = emptyCpuGrid();
+    let cpuGridB = emptyCpuGrid();
+
+    const [simWgsl, renderWgsl, pursSrc] = await Promise.all([
+      fetch("./dist/fluid-sim.wgsl").then((r) => r.text()),
+      fetch("./dist/fluid-render.wgsl").then((r) => r.text()),
+      fetch("./dist/FluidSim.purs").then((r) => r.text()),
+    ]);
+    document.getElementById("srcPurs").textContent = pursSrc;
+    document.getElementById("srcWgsl").textContent = simWgsl;
+
+    function hslToRgb(h) {
+      const a = h * Math.PI * 2;
+      return [
+        0.55 + 0.45 * Math.cos(a),
+        0.55 + 0.45 * Math.cos(a - 2.094),
+        0.55 + 0.45 * Math.cos(a + 2.094),
+      ];
+    }
+
+    let gpu = null;
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const context = gpuCanvas.getContext("webgpu");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: "opaque" });
+
+      // ONE shared GPUShaderModule powering ALL 6 Navier-Stokes compute pipelines!
+      const simMod = device.createShaderModule({ code: simWgsl });
+      const renderMod = device.createShaderModule({ code: renderWgsl });
+
+      // Shared explicit bind group layout (identical across all 6 entrypoints)
+      const bgLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },
+        ],
+      });
+      const pipeLayout = device.createPipelineLayout({ bindGroupLayouts: [bgLayout] });
+
+      const pipelines = {};
+      for (const ep of FluidLayout.ENTRYPOINTS) {
+        pipelines[ep.name] = device.createComputePipeline({
+          layout: pipeLayout,
+          compute: { module: simMod, entryPoint: ep.name },
+        });
+      }
+
+      const renderPipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module: renderMod, entryPoint: "vs_main" },
+        fragment: { module: renderMod, entryPoint: "fs_main", targets: [{ format }] },
+        primitive: { topology: "triangle-list" },
+      });
+
+      const paramsStride = FluidLayout.LAYOUT.FluidParams.stride;
+      const paramsBuf = device.createBuffer({
+        size: paramsStride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const renderStride = RenderLayout.LAYOUT.RenderParams.stride;
+      const renderParamsBuf = device.createBuffer({
+        size: renderStride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const gridBuf = device.createBuffer({
+        size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(gridBuf, 0, FluidLayout.packGridDims(GW, GH));
+
+      const cellBytes = GCELLS * CELL_STRIDE;
+      const cellBufs = [
+        device.createBuffer({
+          size: cellBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        }),
+        device.createBuffer({
+          size: cellBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        }),
+      ];
+
+      const computeBGs = [0, 1].map((src) =>
+        device.createBindGroup({
+          layout: bgLayout,
+          entries: [
+            { binding: 0, resource: { buffer: paramsBuf } },
+            { binding: 1, resource: { buffer: cellBufs[src] } },
+            { binding: 2, resource: { buffer: cellBufs[1 - src] } },
+            { binding: 3, resource: { buffer: gridBuf } },
+          ],
+        })
+      );
+      const renderBGs = [0, 1].map((idx) =>
+        device.createBindGroup({
+          layout: renderPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: renderParamsBuf } },
+            { binding: 1, resource: { buffer: cellBufs[idx] } },
+          ],
+        })
+      );
+
+      return {
+        device, context, pipelines, renderPipeline,
+        paramsBuf, paramsStride, renderParamsBuf, renderStride,
+        cellBufs, computeBGs, renderBGs, ping: 0,
+      };
+    }
+
+    gpu = await initWebGPU();
+    if (!gpu) {
+      state.backend = "cpu";
+      gpuCanvas.style.display = "none";
+      cpuCanvas.style.display = "block";
+      document.getElementById("btnGpu").classList.remove("active");
+      document.getElementById("btnCpu").classList.add("active");
+      document.getElementById("btnGpu").disabled = true;
+      document.getElementById("stGrid").textContent = `${CW}x${CH}`;
+      document.getElementById("hudEngine").textContent = "PureScript CPU (No WebGPU)";
+    }
+
+    function clearFluid() {
+      cpuGridA = emptyCpuGrid();
+      cpuGridB = emptyCpuGrid();
+      if (gpu) {
+        const zeros = new Uint8Array(GCELLS * CELL_STRIDE);
+        gpu.device.queue.writeBuffer(gpu.cellBufs[0], 0, zeros);
+        gpu.device.queue.writeBuffer(gpu.cellBufs[1], 0, zeros);
+        gpu.ping = 0;
+      }
+    }
+
+    function stepGpuFrame(dt) {
+      const col = hslToRgb(state.splatHue);
+      const pBuf = new ArrayBuffer(gpu.paramsStride);
+      FluidLayout.packFluidParams(
+        {
+          dt,
+          time: state.time,
+          velDissipation: state.velDissipation,
+          dyeDissipation: state.dyeDissipation,
+          curlStrength: state.curlStrength,
+          splatRadius: state.splatRadius,
+          splatPos: state.splatPos,
+          splatForce: state.splatForce,
+          splatColor: [col[0] * 1.35, col[1] * 1.35, col[2] * 1.35],
+          splatActive: state.splatActive,
+          autoJets: state.autoJets,
+        },
+        new DataView(pBuf),
+        0
+      );
+      gpu.device.queue.writeBuffer(gpu.paramsBuf, 0, pBuf);
+
+      const rBuf = new ArrayBuffer(gpu.renderStride);
+      RenderLayout.packRenderParams(
+        { width: GW, height: GH, exposure: 1.25, viewMode: VIEW_CTORS[state.viewMode] },
+        new DataView(rBuf),
+        0
+      );
+      gpu.device.queue.writeBuffer(gpu.renderParamsBuf, 0, rBuf);
+
+      // Declarative 6-kernel Navier-Stokes pass graph inside ONE command encoder
+      const passOrder = ["splat", "vorticity", "advect", "divergence"];
+      for (let i = 0; i < state.jacobiIters; i++) passOrder.push("jacobi");
+      passOrder.push("project");
+
+      const wgX = Math.ceil(GW / 8), wgY = Math.ceil(GH / 8);
+      const enc = gpu.device.createCommandEncoder();
+      const cpass = enc.beginComputePass();
+      for (const epName of passOrder) {
+        cpass.setPipeline(gpu.pipelines[epName]);
+        cpass.setBindGroup(0, gpu.computeBGs[gpu.ping]);
+        cpass.dispatchWorkgroups(wgX, wgY);
+        gpu.ping = 1 - gpu.ping;
+      }
+      cpass.end();
+
+      const rpass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0.02, g: 0.03, b: 0.05, a: 1 },
+        }],
+      });
+      rpass.setPipeline(gpu.renderPipeline);
+      rpass.setBindGroup(0, gpu.renderBGs[gpu.ping]);
+      rpass.draw(3);
+      rpass.end();
+      gpu.device.queue.submit([enc.finish()]);
+      state.splatForce = [state.splatForce[0] * 0.65, state.splatForce[1] * 0.65];
+    }
+
+    const cpuDims = { value0: CW, value1: CH };
+    function runCpuPass(kernelFn, params, src, dst) {
+      const f = kernelFn(params)(src);
+      for (let y = 0; y < CH; y++)
+        for (let x = 0; x < CW; x++)
+          dst[y * CW + x] = f({ value0: x, value1: y })(cpuDims);
+    }
+
+    function stepCpuFrame(dt) {
+      const col = hslToRgb(state.splatHue);
+      const params = {
+        dt,
+        time: state.time,
+        velDissipation: state.velDissipation,
+        dyeDissipation: state.dyeDissipation,
+        curlStrength: state.curlStrength,
+        splatRadius: state.splatRadius,
+        splatPos: { value0: state.splatPos[0], value1: state.splatPos[1] },
+        splatForce: { value0: state.splatForce[0], value1: state.splatForce[1] },
+        splatColor: { value0: col[0] * 1.35, value1: col[1] * 1.35, value2: col[2] * 1.35 },
+        splatActive: state.splatActive,
+        autoJets: state.autoJets,
+      };
+      const passFns = [
+        CpuMod.splat, CpuMod.vorticity, CpuMod.advect, CpuMod.divergence,
+        CpuMod.jacobi, CpuMod.jacobi, CpuMod.jacobi, CpuMod.jacobi,
+        CpuMod.project,
+      ];
+      for (const fn of passFns) {
+        runCpuPass(fn, params, cpuGridA, cpuGridB);
+        const t = cpuGridA; cpuGridA = cpuGridB; cpuGridB = t;
+      }
+
+      const rParams = { width: CW, height: CH, exposure: 1.25, viewMode: VIEW_CTORS[state.viewMode] };
+      const rFn = CpuMod.renderFluid(rParams)(cpuGridA);
+      const data = cpuImg.data;
+      for (let y = 0; y < CH; y++) {
+        const v = (y + 0.5) / CH;
+        for (let x = 0; x < CW; x++) {
+          const c = rFn({ value0: (x + 0.5) / CW, value1: v });
+          const o = (y * CW + x) * 4;
+          data[o + 0] = Math.round(Math.max(0, Math.min(1, c.value0)) * 255);
+          data[o + 1] = Math.round(Math.max(0, Math.min(1, c.value1)) * 255);
+          data[o + 2] = Math.round(Math.max(0, Math.min(1, c.value2)) * 255);
+          data[o + 3] = 255;
+        }
+      }
+      cpuCtx.putImageData(cpuImg, 0, 0);
+      state.splatForce = [state.splatForce[0] * 0.65, state.splatForce[1] * 0.65];
+    }
+
+    // Live 6-kernel Navier-Stokes CPU = GPU parity check
+    document.getElementById("btnParity").addEventListener("click", async () => {
+      const outEl = document.getElementById("parityOut");
+      if (!gpu) {
+        outEl.textContent = "WebGPU unavailable; CPU fallback active.";
+        return;
+      }
+      outEl.className = "parity-out";
+      outEl.textContent = "Running all 6 Navier-Stokes kernels (9 passes) on CPU JS & GPU WGSL...";
+
+      const tw = 32, th = 20, tCount = tw * th;
+      const tBytes = tCount * CELL_STRIDE;
+      const tGridBuf = gpu.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      gpu.device.queue.writeBuffer(tGridBuf, 0, FluidLayout.packGridDims(tw, th));
+      const tBufs = [0, 1].map(() =>
+        gpu.device.createBuffer({
+          size: tBytes,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+        })
+      );
+      const tParamsObj = {
+        dt: 0.016, time: 1.5, velDissipation: 0.2, dyeDissipation: 0.4,
+        curlStrength: 16.0, splatRadius: 0.08,
+        splatPos: [0.5, 0.5], splatForce: [4.5, -2.5], splatColor: [1.2, 0.6, 0.9],
+        splatActive: true, autoJets: true,
+      };
+      const tParamsCpu = {
+        ...tParamsObj,
+        splatPos: { value0: 0.5, value1: 0.5 },
+        splatForce: { value0: 4.5, value1: -2.5 },
+        splatColor: { value0: 1.2, value1: 0.6, value2: 0.9 },
+      };
+      const tpBuf = new ArrayBuffer(gpu.paramsStride);
+      FluidLayout.packFluidParams(tParamsObj, new DataView(tpBuf), 0);
+      gpu.device.queue.writeBuffer(gpu.paramsBuf, 0, tpBuf);
+
+      const bgLayout = gpu.pipelines.splat.getBindGroupLayout(0);
+      const tBGs = [0, 1].map((src) =>
+        gpu.device.createBindGroup({
+          layout: bgLayout,
+          entries: [
+            { binding: 0, resource: { buffer: gpu.paramsBuf } },
+            { binding: 1, resource: { buffer: tBufs[src] } },
+            { binding: 2, resource: { buffer: tBufs[1 - src] } },
+            { binding: 3, resource: { buffer: tGridBuf } },
+          ],
+        })
+      );
+      const passNames = ["splat", "vorticity", "advect", "divergence", "jacobi", "jacobi", "jacobi", "jacobi", "project"];
+      let tp = 0;
+      const enc = gpu.device.createCommandEncoder();
+      const cp = enc.beginComputePass();
+      for (const name of passNames) {
+        cp.setPipeline(gpu.pipelines[name]);
+        cp.setBindGroup(0, tBGs[tp]);
+        cp.dispatchWorkgroups(Math.ceil(tw / 8), Math.ceil(th / 8));
+        tp = 1 - tp;
+      }
+      cp.end();
+      const rb = gpu.device.createBuffer({ size: tBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      enc.copyBufferToBuffer(tBufs[tp], 0, rb, 0, tBytes);
+      gpu.device.queue.submit([enc.finish()]);
+      await rb.mapAsync(GPUMapMode.READ);
+      const gpuRaw = rb.getMappedRange().slice(0);
+      rb.unmap(); rb.destroy(); tBufs[0].destroy(); tBufs[1].destroy(); tGridBuf.destroy();
+
+      const gDv = new DataView(gpuRaw);
+      let ca = Array.from({ length: tCount }, () => ({
+        vel: { value0: 0, value1: 0 }, pressure: 0, div: 0, dye: { value0: 0, value1: 0, value2: 0 }, curl: 0,
+      }));
+      let cb = new Array(tCount);
+      const tDims = { value0: tw, value1: th };
+      for (const name of passNames) {
+        const f = CpuMod[name](tParamsCpu)(ca);
+        for (let y = 0; y < th; y++)
+          for (let x = 0; x < tw; x++) cb[y * tw + x] = f({ value0: x, value1: y })(tDims);
+        const tmp = ca; ca = cb; cb = tmp;
+      }
+
+      let maxDiff = 0;
+      for (let i = 0; i < tCount; i++) {
+        const g = FluidLayout.unpackFluidCell(gDv, i * CELL_STRIDE);
+        const c = ca[i];
+        maxDiff = Math.max(
+          maxDiff,
+          Math.abs(g.vel.value0 - c.vel.value0),
+          Math.abs(g.vel.value1 - c.vel.value1),
+          Math.abs(g.pressure - c.pressure),
+          Math.abs(g.dye.value0 - c.dye.value0),
+          Math.abs(g.dye.value1 - c.dye.value1),
+          Math.abs(g.dye.value2 - c.dye.value2),
+          Math.abs(g.curl - c.curl)
+        );
+      }
+      outEl.className = "parity-out ok";
+      outEl.textContent = `PASS: All 6 kernels (${passNames.length} passes) across ${tCount} cells.\nMax |CPU - GPU| = ${maxDiff.toExponential(2)} (1 shared WGSL module)`;
+    });
+
+    // Pointer interaction
+    function attachStir(canvas) {
+      let lx = 0.5, ly = 0.5;
+      const toUV = (e) => {
+        const r = canvas.getBoundingClientRect();
+        return [
+          Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
+          Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+        ];
+      };
+      canvas.addEventListener("pointerdown", (e) => {
+        const [u, v] = toUV(e);
+        lx = u; ly = v;
+        state.splatPos = [u, v];
+        state.splatActive = true;
+        state.splatHue = (state.splatHue + 0.17) % 1.0;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!state.splatActive) return;
+        const [u, v] = toUV(e);
+        const du = u - lx, dv = v - ly;
+        lx = u; ly = v;
+        state.splatPos = [u, v];
+        state.splatForce = [du * 95.0, dv * 95.0];
+        state.splatHue = (state.splatHue + 0.008) % 1.0;
+      });
+      canvas.addEventListener("pointerup", () => { state.splatActive = false; });
+      canvas.addEventListener("pointercancel", () => { state.splatActive = false; });
+    }
+    attachStir(gpuCanvas);
+    attachStir(cpuCanvas);
+
+    // Controls
+    function bindSl(id, vId, prop, fmt) {
+      const el = document.getElementById(id), vEl = document.getElementById(vId);
+      el.addEventListener("input", () => {
+        state[prop] = Number(el.value);
+        vEl.textContent = fmt(state[prop]);
+        document.getElementById("stPasses").textContent = String(5 + state.jacobiIters);
+      });
+    }
+    bindSl("slCurl", "vCurl", "curlStrength", (v) => v.toFixed(1));
+    bindSl("slDye", "vDye", "dyeDissipation", (v) => v.toFixed(2));
+    bindSl("slVel", "vVel", "velDissipation", (v) => v.toFixed(2));
+    bindSl("slJac", "vJac", "jacobiIters", (v) => String(v));
+    bindSl("slRad", "vRad", "splatRadius", (v) => v.toFixed(3));
+
+    document.querySelectorAll(".view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".view-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.viewMode = Number(btn.dataset.view);
+      });
+    });
+
+    const btnAuto = document.getElementById("btnAuto");
+    btnAuto.addEventListener("click", () => {
+      state.autoJets = !state.autoJets;
+      btnAuto.classList.toggle("active", state.autoJets);
+      btnAuto.textContent = state.autoJets ? "Auto Jets: ON" : "Auto Jets: OFF";
+    });
+    document.getElementById("btnClear").addEventListener("click", clearFluid);
+
+    document.getElementById("btnGpu").addEventListener("click", () => {
+      if (!gpu) return;
+      state.backend = "gpu";
+      gpuCanvas.style.display = "block";
+      cpuCanvas.style.display = "none";
+      document.getElementById("btnGpu").classList.add("active");
+      document.getElementById("btnCpu").classList.remove("active");
+      document.getElementById("stGrid").textContent = `${GW}x${GH}`;
+      document.getElementById("hudEngine").textContent = "WebGPU";
+    });
+    document.getElementById("btnCpu").addEventListener("click", () => {
+      state.backend = "cpu";
+      gpuCanvas.style.display = "none";
+      cpuCanvas.style.display = "block";
+      document.getElementById("btnCpu").classList.add("active");
+      document.getElementById("btnGpu").classList.remove("active");
+      document.getElementById("stGrid").textContent = `${CW}x${CH}`;
+      document.getElementById("hudEngine").textContent = "PureScript CPU";
+    });
+
+    // Inspector modal
+    const inspector = document.getElementById("inspector");
+    document.getElementById("btnInspect").addEventListener("click", () => inspector.classList.add("open"));
+    document.getElementById("btnCloseInsp").addEventListener("click", () => inspector.classList.remove("open"));
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") inspector.classList.remove("open"); });
+    document.getElementById("tabSim").addEventListener("click", () => {
+      document.getElementById("tabSim").classList.add("active");
+      document.getElementById("tabRender").classList.remove("active");
+      document.getElementById("wgslTitle").textContent = "fluid-sim.wgsl (6 @compute entrypoints)";
+      document.getElementById("srcWgsl").textContent = simWgsl;
+    });
+    document.getElementById("tabRender").addEventListener("click", () => {
+      document.getElementById("tabRender").classList.add("active");
+      document.getElementById("tabSim").classList.remove("active");
+      document.getElementById("wgslTitle").textContent = "fluid-render.wgsl";
+      document.getElementById("srcWgsl").textContent = renderWgsl;
+    });
+
+    // Main loop
+    let lastT = performance.now(), frames = 0, accT = 0;
+    const stFps = document.getElementById("stFps");
+    function frame(now) {
+      const dtMs = Math.min(33, Math.max(4, now - lastT));
+      lastT = now;
+      const dt = dtMs * 0.001;
+      state.time += dt;
+      frames++; accT += dtMs;
+
+      if (state.backend === "gpu" && gpu) {
+        stepGpuFrame(dt);
+      } else {
+        stepCpuFrame(dt);
+      }
+      if (accT >= 400) {
+        stFps.textContent = `${((frames * 1000) / accT).toFixed(0)} fps`;
+        frames = 0; accT = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

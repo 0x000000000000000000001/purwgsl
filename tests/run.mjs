@@ -2671,4 +2671,124 @@ if (hasWgpuVerify) {
   console.log(`  PASS FallingSand (${sw}x${sh} x 4 Margolus phases, 0/${sCount} bit diffs, ${movedCells} active transitions, render ok) on ${fsAdapter} (${totalFsMs.toFixed(2)} ms)`);
 }
 
+// ============================================================================
+// [19/19] FluidSim (POC #16: Multi-Kernel Single-Module --kernels Navier-Stokes)
+// ============================================================================
+{
+console.log('\n[19/19] Testing FluidSim (--kernels 6-Entry Single WGSL + Navier-Stokes Metal Parity)...');
+const flDir = path.join(repoRoot, 'demo/fluid-sim');
+const flDist = path.join(flDir, 'dist');
+const flSimWgsl = path.join(flDist, 'fluid-sim.wgsl');
+const flRenderWgsl = path.join(flDist, 'fluid-render.wgsl');
+if (!fs.existsSync(flSimWgsl) || !fs.existsSync(flRenderWgsl)) {
+  runChecked(process.execPath, [path.join(flDir, 'build.mjs')]);
+}
+const flSimSrc = fs.readFileSync(flSimWgsl, 'utf8');
+const flRenderSrc = fs.readFileSync(flRenderWgsl, 'utf8');
+const expectedEps = ['splat', 'vorticity', 'advect', 'divergence', 'jacobi', 'project'];
+for (const ep of expectedEps) {
+  assert.ok(flSimSrc.includes(`fn ${ep}(@builtin(global_invocation_id)`), `Expected named @compute entrypoint fn ${ep} in fluid-sim.wgsl`);
+}
+assert.equal((flSimSrc.match(/struct FluidCell \{/g) || []).length, 1, 'Expected FluidCell struct emitted exactly once across all 6 kernels');
+assert.equal((flSimSrc.match(/struct FluidParams \{/g) || []).length, 1, 'Expected FluidParams struct emitted exactly once across all 6 kernels');
+assert.equal((flSimSrc.match(/fn sampleBilinear\(/g) || []).length, 1, 'Expected sampleBilinear helper emitted once (zero duplication)');
+assert.ok(!flRenderSrc.includes('struct ViewMode') && flRenderSrc.includes('switch (params.viewMode)'), 'Expected compacted bare u32 ViewMode switch in fluid-render.wgsl');
+
+const FlLayout = await import(pathToFileURL(path.join(flDist, 'fluid-sim.layout.js')).href);
+const FlRenderLayout = await import(pathToFileURL(path.join(flDist, 'fluid-render.layout.js')).href);
+const FlPS = await import(pathToFileURL(path.join(flDist, 'fluid-sim.cpu.js')).href);
+assert.equal(FlLayout.SHADER.mode, 'multi-kernel');
+assert.deepEqual(FlLayout.SHADER.entryPoints, expectedEps);
+assert.equal(FlLayout.ENTRYPOINTS.length, 6);
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', flSimWgsl]).trim());
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', flRenderWgsl]).trim());
+
+  const fw = 32, fh = 20, fCount = fw * fh;
+  const fStride = FlLayout.LAYOUT.FluidCell.stride;
+  const fFlParams = path.join(tmpDir, 'fl_params.bin');
+  const fFlGrid = path.join(tmpDir, 'fl_grid.bin');
+  const fFlA = path.join(tmpDir, 'fl_a.bin');
+  const fFlB = path.join(tmpDir, 'fl_b.bin');
+  const fFlRP = path.join(tmpDir, 'fl_rp.bin');
+  const fFlRgba = path.join(tmpDir, 'fl_out.rgba');
+
+  const flPObj = {
+    dt: 0.016, time: 1.5, velDissipation: 0.2, dyeDissipation: 0.4,
+    curlStrength: 16.0, splatRadius: 0.08,
+    splatPos: [0.5, 0.5], splatForce: [4.5, -2.5], splatColor: [1.2, 0.6, 0.9],
+    splatActive: true, autoJets: true,
+  };
+  const flPCpu = {
+    ...flPObj,
+    splatPos: { value0: 0.5, value1: 0.5 },
+    splatForce: { value0: 4.5, value1: -2.5 },
+    splatColor: { value0: 1.2, value1: 0.6, value2: 0.9 },
+  };
+  const fpBuf = new ArrayBuffer(FlLayout.LAYOUT.FluidParams.stride);
+  FlLayout.packFluidParams(flPObj, new DataView(fpBuf), 0);
+  fs.writeFileSync(fFlParams, Buffer.from(fpBuf));
+  fs.writeFileSync(fFlGrid, Buffer.from(FlLayout.packGridDims(fw, fh).buffer));
+  fs.writeFileSync(fFlA, Buffer.alloc(fCount * fStride));
+
+  const passGraph = ['splat', 'vorticity', 'advect', 'divergence', 'jacobi', 'jacobi', 'jacobi', 'jacobi', 'project'];
+  let curIn = fFlA, curOut = fFlB;
+  let ca = Array.from({ length: fCount }, () => ({
+    vel: { value0: 0, value1: 0 }, pressure: 0, div: 0, dye: { value0: 0, value1: 0, value2: 0 }, curl: 0,
+  }));
+  let cb = new Array(fCount);
+  const fDims = { value0: fw, value1: fh };
+  let flTotalMs = 0, flAdapter = '';
+
+  for (const ep of passGraph) {
+    const mFl = JSON.parse(runChecked(wgpuVerifyBin, [
+      'run-multi', `${flSimWgsl}#${ep}`, `${Math.ceil(fw / 8)},${Math.ceil(fh / 8)}`, fFlParams,
+      `ro:${curIn}`, `rw:${curIn}:${curOut}`, `u:${fFlGrid}`,
+    ]).trim());
+    flTotalMs += mFl.gpuMs;
+    flAdapter = mFl.adapter;
+    const tf = curIn; curIn = curOut; curOut = tf;
+
+    const fn = FlPS[ep](flPCpu)(ca);
+    for (let y = 0; y < fh; y++)
+      for (let x = 0; x < fw; x++) cb[y * fw + x] = fn({ value0: x, value1: y })(fDims);
+    const tc = ca; ca = cb; cb = tc;
+  }
+
+  const rawFl = fs.readFileSync(curIn);
+  const gFlDv = new DataView(rawFl.buffer, rawFl.byteOffset, rawFl.byteLength);
+  let maxFlDiff = 0;
+  let activeFluidCells = 0;
+  for (let i = 0; i < fCount; i++) {
+    const g = FlLayout.unpackFluidCell(gFlDv, i * fStride);
+    const c = ca[i];
+    const d = Math.max(
+      Math.abs(g.vel.value0 - c.vel.value0),
+      Math.abs(g.vel.value1 - c.vel.value1),
+      Math.abs(g.pressure - c.pressure),
+      Math.abs(g.dye.value0 - c.dye.value0),
+      Math.abs(g.dye.value1 - c.dye.value1),
+      Math.abs(g.dye.value2 - c.dye.value2),
+      Math.abs(g.curl - c.curl),
+    );
+    if (d > maxFlDiff) maxFlDiff = d;
+    if (Math.hypot(g.vel.value0, g.vel.value1) > 0.05 && g.dye.value0 + g.dye.value1 + g.dye.value2 > 0.05) {
+      activeFluidCells++;
+    }
+  }
+  assert.ok(activeFluidCells > 40, `Expected active swirling fluid dye/velocity, got ${activeFluidCells}`);
+  assert.ok(maxFlDiff < 1e-4, `FluidSim 6-kernel Navier-Stokes CPU vs GPU mismatch: maxDiff=${maxFlDiff}`);
+
+  // Render via fullscreen @fragment
+  const rBuf = new ArrayBuffer(FlRenderLayout.LAYOUT.RenderParams.stride);
+  FlRenderLayout.packRenderParams({ width: fw, height: fh, exposure: 1.25, viewMode: FlPS.DyeGlow.value }, new DataView(rBuf), 0);
+  fs.writeFileSync(fFlRP, Buffer.from(rBuf));
+  runChecked(wgpuVerifyBin, ['render-storage', flRenderWgsl, String(fw), String(fh), fFlRP, fFlRgba, curIn]);
+  const flRgba = fs.readFileSync(fFlRgba);
+  assert.equal(flRgba.length, fCount * 4);
+  console.log(`  PASS FluidSim (6 kernels in 1 WGSL, ${passGraph.length} passes, max |CPU-GPU| = ${maxFlDiff.toExponential(2)}, render ok) on ${flAdapter} (${flTotalMs.toFixed(2)} ms)`);
+}
+}
+
 console.log('\nALL PURWGSL TESTS PASSED!');

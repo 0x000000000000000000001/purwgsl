@@ -29,7 +29,7 @@ import PureScript.Backend.Optimizer.Substitute (substituteExprType)
 import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
-import Purwgsl.Layout (LayoutBundle, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
+import Purwgsl.Layout (LayoutBundle, MultiKernelEntryMeta, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupKernelSpec, WorkgroupSize)
 import Purwgsl.Printer (printModule, printType)
 import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupCompactEnumCtor, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, stripTypeWrappers)
@@ -38,6 +38,7 @@ import Purwgsl.WgslAst (WgslAddrSpace(..), WgslBinding, WgslExpr(..), WgslFn, Wg
 type CompileConfig =
   { mainModule :: ModuleName
   , kernel :: Maybe String
+  , kernels :: Array String
   , workgroupKernel :: Maybe WorkgroupKernelSpec
   , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
@@ -247,7 +248,7 @@ compileToWgsl cfg rawTypes newtypes modules = do
       , fnSigs: Map.empty
       , emittedFns: []
       , visiting: Set.empty
-      , usedFnNames: Set.fromFoldable [ "main", "vs_main", "fs_main" ]
+      , usedFnNames: Set.fromFoldable ([ "main", "vs_main", "fs_main" ] <> map sanitizeIdent cfg.kernels)
       , fnUsedNames: Set.empty
       , nextTemp: 0
       , needSafeNorm2: false
@@ -336,66 +337,188 @@ type ProgramResult =
   , shaderMeta :: Maybe ShaderMeta
   }
 
+compileSingleKernel :: CompileConfig -> String -> CG ProgramResult
+compileSingleKernel cfg kernelName = do
+  let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
+  st0 <- get
+  Tuple initStorageBindings isVoidReturn <- case Map.lookup qKernel st0.globalTypes of
+    Just rawSig -> do
+      let
+        sig = extractFuncSignature rawSig
+        voidRet = isUnitExprType sig.ret
+      binds <- case sig.args of
+        [ paramsTy, arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.itemName inItemTy
+          pure [ Tuple 1 "buf_in" ]
+        [ paramsTy, texTy, _coordTy, _dimsTy ] | isTextureExprType texTy -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          pure [ Tuple 1 "tex_0" ]
+        [ texTy, _coordTy, _dimsTy ] | isTextureExprType texTy ->
+          pure [ Tuple 0 "tex_0" ]
+        [ arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.itemName inItemTy
+          pure [ Tuple 0 "buf_in" ]
+        [ paramsTy, arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.itemName inItemTy
+          pure [ Tuple 1 "buf_in" ]
+        [ arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.itemName inItemTy
+          pure [ Tuple 0 "buf_in" ]
+        [ paramsTy, coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.itemName sig.ret
+          pure []
+        [ coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
+          _ <- registerNamedRecordCG cfg.itemName sig.ret
+          pure []
+        [ paramsTy, itemTy ] -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.itemName itemTy
+          pure []
+        [ paramsTy, _idxTy, itemTy ] -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.itemName itemTy
+          pure []
+        [ itemTy ] -> do
+          _ <- registerNamedRecordCG cfg.itemName itemTy
+          pure []
+        args ->
+          detectMultiStorageComputeArgs cfg args sig.ret
+      pure (Tuple binds voidRet)
+    Nothing -> pure (Tuple [] false)
+
+  fnSig <- ensureFunctionSpec qKernel initStorageBindings
+  buildComputeEntrypoint cfg fnSig isVoidReturn
+
+-- | Compile multiple `@compute` kernels from a single PureScript module into
+-- | ONE shared WGSL shader module: structs, helpers, overrides, and compatible
+-- | `@group(0) @binding(k)` buffers are emitted once and shared across all entrypoints.
+compileMultiKernelProgram :: CompileConfig -> Array String -> CG ProgramResult
+compileMultiKernelProgram cfg kernelNames = do
+  acc <- foldl
+    (\accM kName -> do
+      st <- accM
+      res <- compileSingleKernel cfg kName
+      let
+        epName = sanitizeIdent kName
+        -- Unify this kernel's bindings with the module's shared binding table.
+        -- Identical (name, addrSpace, ty) bindings reuse the exact same @binding(k);
+        -- colliding names with a different type get a fresh slot and are renamed in the entrypoint.
+        unified = foldl
+          (\u b ->
+            case Array.find (\ex -> ex.name == b.name && ex.addrSpace == b.addrSpace && ex.ty == b.ty && ex.group == b.group) u.bindings of
+              Just ex ->
+                u { usedSlots = Array.snoc u.usedSlots ex.binding }
+              Nothing ->
+                let
+                  slotCollision = Array.any (\ex -> ex.group == b.group && ex.binding == b.binding) u.bindings
+                  nameCollision = Array.any (\ex -> ex.name == b.name) u.bindings
+                in
+                  if not slotCollision && not nameCollision then
+                    u
+                      { bindings = Array.snoc u.bindings b
+                      , usedSlots = Array.snoc u.usedSlots b.binding
+                      , nextSlot = max u.nextSlot (b.binding + 1)
+                      }
+                  else
+                    let
+                      slot = u.nextSlot
+                      freshName = if nameCollision then b.name <> "_" <> show slot else b.name
+                      nb = b { binding = slot, name = freshName }
+                    in
+                      u
+                        { bindings = Array.snoc u.bindings nb
+                        , usedSlots = Array.snoc u.usedSlots slot
+                        , nextSlot = slot + 1
+                        , renames = if freshName /= b.name then Map.insert b.name freshName u.renames else u.renames
+                        }
+          )
+          { bindings: st.bindings, usedSlots: [], nextSlot: st.nextSlot, renames: Map.empty }
+          res.bindings
+        renamedEntries = map (\fn -> renameVarsInFn unified.renames (fn { name = epName })) res.entrypoints
+        entryMeta :: MultiKernelEntryMeta
+        entryMeta = case res.shaderMeta of
+          Just (ComputeShaderMeta m) ->
+            { name: epName
+            , mode: m.mode
+            , workgroup: m.workgroup
+            , dimensions: m.dimensions
+            , paramsStruct: m.paramsStruct
+            , itemStruct: m.itemStruct
+            , bindings: unified.usedSlots
+            }
+          _ ->
+            { name: epName
+            , mode: "compute"
+            , workgroup: cfg.workgroupSize
+            , dimensions: if cfg.workgroupSize.z > 1 then 3 else if cfg.workgroupSize.y > 1 then 2 else 1
+            , paramsStruct: Nothing
+            , itemStruct: Nothing
+            , bindings: unified.usedSlots
+            }
+      pure
+        { extraStructs: st.extraStructs <> res.extraStructs
+        , bindings: unified.bindings
+        , entrypoints: st.entrypoints <> renamedEntries
+        , uniformStructs: Set.union st.uniformStructs res.uniformStructs
+        , entryMetas: Array.snoc st.entryMetas entryMeta
+        , maxDims: max st.maxDims entryMeta.dimensions
+        , nextSlot: unified.nextSlot
+        }
+    )
+    (pure { extraStructs: [], bindings: [], entrypoints: [], uniformStructs: Set.empty, entryMetas: [], maxDims: 1, nextSlot: 0 })
+    kernelNames
+  pure
+    { extraStructs: acc.extraStructs
+    , bindings: acc.bindings
+    , entrypoints: acc.entrypoints
+    , uniformStructs: acc.uniformStructs
+    , shaderMeta: Just (MultiComputeShaderMeta { entries: acc.entryMetas, maxDimensions: acc.maxDims })
+    }
+
+renameVarsInFn :: Map String String -> WgslFn -> WgslFn
+renameVarsInFn renames fn =
+  if Map.isEmpty renames then fn
+  else fn { body = map (renameStmt renames) fn.body }
+  where
+  renameStmt m = case _ of
+    SLet n t e -> SLet n t (renameExpr m e)
+    SVar n t mbE -> SVar n t (map (renameExpr m) mbE)
+    SAssign lhs rhs -> SAssign (renameExpr m lhs) (renameExpr m rhs)
+    SIf c t e -> SIf (renameExpr m c) (map (renameStmt m) t) (map (renameStmt m) e)
+    SSwitch s arms def -> SSwitch (renameExpr m s) (map (\(Tuple ts bs) -> Tuple ts (map (renameStmt m) bs)) arms) (map (renameStmt m) def)
+    SLoop bs -> SLoop (map (renameStmt m) bs)
+    SBreak -> SBreak
+    SContinue -> SContinue
+    SReturn mbE -> SReturn (map (renameExpr m) mbE)
+    SExpr e -> SExpr (renameExpr m e)
+    SComment s -> SComment s
+  renameExpr m = case _ of
+    EVar n -> EVar (fromMaybe n (Map.lookup n m))
+    EUnary op a -> EUnary op (renameExpr m a)
+    EBinOp op a b -> EBinOp op (renameExpr m a) (renameExpr m b)
+    ECall fnN args -> ECall fnN (map (renameExpr m) args)
+    EField a f -> EField (renameExpr m a) f
+    EIndex a i -> EIndex (renameExpr m a) (renameExpr m i)
+    ERef a -> ERef (renameExpr m a)
+    other -> other
+
 compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
-compileProgram cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, cfg.fragment of
+compileProgram cfg modules =
+  if not (Array.null cfg.kernels) then
+    compileMultiKernelProgram cfg cfg.kernels
+  else
+    compileProgramSingle cfg modules
+
+compileProgramSingle :: CompileConfig -> Array BackendModule -> CG ProgramResult
+compileProgramSingle cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, cfg.fragment of
   Just wgSpec, _, _, _ ->
     compileWorkgroupProgram cfg wgSpec
 
-  Nothing, Just kernelName, _, _ -> do
-    let qKernel = Qualified (Just cfg.mainModule) (Ident kernelName)
-    -- Pre-register nice struct names for kernel Params & Item records from TAST,
-    -- and detect read-only storage arrays, atomic buffers, or texture handles.
-    st0 <- get
-    Tuple initStorageBindings isVoidReturn <- case Map.lookup qKernel st0.globalTypes of
-      Just rawSig -> do
-        let
-          sig = extractFuncSignature rawSig
-          voidRet = isUnitExprType sig.ret
-        binds <- case sig.args of
-          [ paramsTy, arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.itemName inItemTy
-            pure [ Tuple 1 "buf_in" ]
-          [ paramsTy, texTy, _coordTy, _dimsTy ] | isTextureExprType texTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            pure [ Tuple 1 "tex_0" ]
-          [ texTy, _coordTy, _dimsTy ] | isTextureExprType texTy ->
-            pure [ Tuple 0 "tex_0" ]
-          [ arrTy, _coordTy, _dimsTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.itemName inItemTy
-            pure [ Tuple 0 "buf_in" ]
-          [ paramsTy, arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.itemName inItemTy
-            pure [ Tuple 1 "buf_in" ]
-          [ arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.itemName inItemTy
-            pure [ Tuple 0 "buf_in" ]
-          [ paramsTy, coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.itemName sig.ret
-            pure []
-          [ coordTy, _dimsTy ] | isGridCoordExprType coordTy -> do
-            _ <- registerNamedRecordCG cfg.itemName sig.ret
-            pure []
-          [ paramsTy, itemTy ] -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure []
-          [ paramsTy, _idxTy, itemTy ] -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure []
-          [ itemTy ] -> do
-            _ <- registerNamedRecordCG cfg.itemName itemTy
-            pure []
-          args ->
-            detectMultiStorageComputeArgs cfg args sig.ret
-        pure (Tuple binds voidRet)
-      Nothing -> pure (Tuple [] false)
-
-    fnSig <- ensureFunctionSpec qKernel initStorageBindings
-    buildComputeEntrypoint cfg fnSig isVoidReturn
+  Nothing, Just kernelName, _, _ ->
+    compileSingleKernel cfg kernelName
 
   Nothing, Nothing, Just vsName, Just fsName -> do
     let

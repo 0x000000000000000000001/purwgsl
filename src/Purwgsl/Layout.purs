@@ -3,6 +3,7 @@ module Purwgsl.Layout
   , StructLayout
   , LayoutBundle
   , VertexAttrMeta
+  , MultiKernelEntryMeta
   , ShaderMeta(..)
   , computeLayouts
   , emitLayoutJs
@@ -60,6 +61,16 @@ type VertexAttrMeta =
   , ty :: WgslType
   }
 
+type MultiKernelEntryMeta =
+  { name :: String
+  , mode :: String
+  , workgroup :: { x :: Int, y :: Int, z :: Int }
+  , dimensions :: Int
+  , paramsStruct :: Maybe String
+  , itemStruct :: Maybe String
+  , bindings :: Array Int
+  }
+
 data ShaderMeta
   = ComputeShaderMeta
       { paramsStruct :: Maybe String
@@ -73,6 +84,10 @@ data ShaderMeta
       , storageTextureFormat :: Maybe String
       , pingPong :: Boolean
       , mode :: String
+      }
+  | MultiComputeShaderMeta
+      { entries :: Array MultiKernelEntryMeta
+      , maxDimensions :: Int
       }
   | FragmentShaderMeta
       { paramsStruct :: Maybe String
@@ -352,6 +367,40 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
               Nothing -> "null") <> ","
           , "  storageTextureFormat: " <> maybeJsonStr k.storageTextureFormat <> ","
           , "  pingPong: " <> (if k.pingPong then "true" else "false")
+          , "};"
+          , ""
+          ] <> gridHelper
+      Just (MultiComputeShaderMeta mc) ->
+        let
+          emitEntry e =
+            let
+              wgObj = "{ x: " <> show e.workgroup.x <> ", y: " <> show e.workgroup.y <> ", z: " <> show e.workgroup.z <> " }"
+              bArr = "[" <> String.joinWith ", " (map show e.bindings) <> "]"
+            in
+              "  { name: \"" <> e.name <> "\", mode: \"" <> e.mode <> "\", workgroup: " <> wgObj
+                <> ", dimensions: " <> show e.dimensions
+                <> ", paramsStruct: " <> maybeJsonStr e.paramsStruct
+                <> ", itemStruct: " <> maybeJsonStr e.itemStruct
+                <> ", bindings: " <> bArr <> " }"
+          gridHelper =
+            if mc.maxDimensions >= 2 then
+              [ "export function packGridDims(width, height, depth = 1) {"
+              , "  return new Uint32Array([width >>> 0, height >>> 0, depth >>> 0, 0]);"
+              , "}"
+              , ""
+              ]
+            else []
+          epNames = "[" <> String.joinWith ", " (map (\e -> "\"" <> e.name <> "\"") mc.entries) <> "]"
+        in
+          [ "export const ENTRYPOINTS = ["
+          , String.joinWith ",\n" (map emitEntry mc.entries)
+          , "];"
+          , ""
+          , "export const SHADER = {"
+          , "  stage: \"compute\","
+          , "  mode: \"multi-kernel\","
+          , "  entryPoints: " <> epNames <> ","
+          , "  dimensions: " <> show mc.maxDimensions
           , "};"
           , ""
           ] <> gridHelper

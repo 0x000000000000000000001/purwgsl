@@ -36,7 +36,7 @@
 | **13** | **Digit Recognizer (Mini-MLP)** | AI / ML | 2D `16x16` `var<workgroup>` Tiled MatMul, `override` specialization constants, `Purwgsl.UInt` (`u32`), `pack4x8snorm`/`unpack4x8unorm`, 98.0% MNIST 50 KB int8 MLP | ✅ Done |
 | **14** | **3D Monte Carlo Path Tracer** | PBR Rendering | Static HOF defunctionalization/specialization (`Purwgsl.Hof`), floated `LetRec` loops, progressive multi-frame `vec4<f32>` HDR accumulation | ✅ Done |
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | ADT compaction (payload-free enums lowered to bare `u32`), bit-packed 4-byte cell states, race-free 2x2 Margolus neighborhoods | ✅ Done |
-| **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel module compilation (`--kernels`), shared structs/helpers, pass graph | ⬜ Planned |
+| **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel single-module compilation (`--kernels`), unified bindings & shared structs/helpers, `ENTRYPOINTS` pass graph | ✅ Done |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (with `f32` fallback), workgroup reductions, bit-level FFT intrinsics & async readback | ⬜ Planned |
 
 ---
@@ -177,11 +177,12 @@
 
 ### Tier 4: Multi-Kernel Solvers, Audio & AI
 
-#### [ ] #16 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
+#### [x] #16 · 2D Fluid Simulation (Navier-Stokes, Smoke & Dye)
+- **Live:** [`docs/fluid-sim/`](https://0x000000000000000000001.github.io/purwgsl/fluid-sim/) (`demo/fluid-sim/`).
 - **New `purwgsl` capabilities:**
-  - **Multi-kernel compilation from a single PureScript module** (e.g. `--kernels splat,advect,divergence,jacobi,project`) sharing structs, uniforms, and helpers in one `.wgsl` without duplication.
-  - Bilinear grid advection + declarative multi-pass graph orchestration from `*.layout.js`.
-- **Demo highlights:** interactive colorful viscous smoke & dye simulation written 100% in PureScript.
+  - **Multi-kernel single-module compilation (`--kernels splat,vorticity,advect,divergence,jacobi,project`)**: compiles an arbitrary list of PureScript `@compute` kernels into ONE shared `.wgsl` shader module with deduplicated structs, shared helpers (`sampleBilinear`, `readCell`, `clampCoord`), unified `@group(0) @binding(k)` slots, and named `@compute fn <name>` entrypoints.
+  - **Declarative multi-pass host metadata**: exports `ENTRYPOINTS` and `SHADER.mode = "multi-kernel"` in `*.layout.js` for clean single-`GPUShaderModule` pipeline orchestration.
+- **Demo highlights:** interactive 256x160 incompressible Navier-Stokes smoke & dye simulation running 23 compute passes/frame from ONE `.wgsl` file (splat, vorticity confinement, semi-Lagrangian bilinear advection, divergence, 18x Jacobi Poisson pressure solver, Helmholtz-Hodge projection), 4 live visualization modes (`DyeGlow | Vorticity | VelocityField | PressureMap`), PureScript CPU fallback, and full 6-kernel CPU ≡ GPU parity verification.
 
 #### [ ] #17 · Neural Cellular Automata & GPU Audio FFT
 - **New `purwgsl` capabilities:**

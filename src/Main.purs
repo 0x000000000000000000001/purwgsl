@@ -131,6 +131,7 @@ runCompile opts = do
     cfg =
       { mainModule: targetMod
       , kernel: opts.kernel
+      , kernels: opts.kernels
       , workgroupKernel: opts.workgroupKernel
       , workgroupRounds: opts.workgroupRounds
       , vertex: opts.vertex
@@ -159,7 +160,9 @@ runCompile opts = do
 
   liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
-      <> (case opts.workgroupKernel, opts.kernel, opts.vertex, opts.fragment of
+      <> (if not (Array.null opts.kernels) then
+            ".{" <> String.joinWith "," opts.kernels <> "} (@compute x" <> show (Array.length opts.kernels) <> ")"
+          else case opts.workgroupKernel, opts.kernel, opts.vertex, opts.fragment of
             Just wg, _, _, _ -> "." <> wg.loadFn <> "+" <> wg.stepFn <> "+" <> wg.storeFn <> " (@compute var<workgroup>)"
             Nothing, Just k, _, _ -> "." <> k <> " (@compute)"
             Nothing, _, Just v, Just f -> "." <> v <> "+" <> f <> " (@vertex + @fragment)"

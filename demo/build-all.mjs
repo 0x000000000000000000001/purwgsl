@@ -130,6 +130,14 @@ const demos = [
       'falling-sand.cpu.js', 'FallingSand.purs',
     ],
   },
+  {
+    slug: 'fluid-sim',
+    files: [
+      'fluid-sim.wgsl', 'fluid-sim.layout.js',
+      'fluid-render.wgsl', 'fluid-render.layout.js',
+      'fluid-sim.cpu.js', 'FluidSim.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

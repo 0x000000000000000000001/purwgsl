@@ -43,6 +43,7 @@ type CliOptions =
   , censorCodes :: Array String
   , mainModule :: String
   , kernel :: Maybe String
+  , kernels :: Array String
   , workgroupKernel :: Maybe WorkgroupKernelSpec
   , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
@@ -79,6 +80,7 @@ defaultOptions =
   , censorCodes: []
   , mainModule: ""
   , kernel: Nothing
+  , kernels: []
   , workgroupKernel: Nothing
   , workgroupRounds: Nothing
   , vertex: Nothing
@@ -108,6 +110,7 @@ Usage:
 Options:
   --main <Module>         Target PureScript module name (required)
   --kernel <name>         Exported pure step function to wrap as @compute entrypoint
+  --kernels <k1,k2,...>   Compile multiple @compute kernels into one shared WGSL module
   --workgroup-kernel <load,step,store>  Cooperative var<workgroup> + workgroupBarrier() kernel
   --workgroup-rounds <N>  Fixed round count for workgroup barrier loop (default: u_params.rounds)
   --vertex <name>         Exported pure vertex function (paired with --fragment)
@@ -166,6 +169,12 @@ parseOptions args =
           go rest' (opts { censorCodes = opts.censorCodes <> codes })
       "--main" -> needArg "--main" rest \val rest' -> go rest' (opts { mainModule = val })
       "--kernel" -> needArg "--kernel" rest \val rest' -> go rest' (opts { kernel = Just val })
+      "--kernels" -> needArg "--kernels" rest \val rest' ->
+        let
+          ks = Array.filter (_ /= "") (map String.trim (String.split (Pattern ",") val))
+        in
+          if Array.null ks then Left ("Invalid --kernels value '" <> val <> "'. Expected comma-separated kernel names.")
+          else go rest' (opts { kernels = opts.kernels <> ks })
       "--workgroup-kernel" -> needArg "--workgroup-kernel" rest \val rest' ->
         case map String.trim (String.split (Pattern ",") val) of
           [ loadFn, stepFn, storeFn ] | loadFn /= "" && stepFn /= "" && storeFn /= "" ->
@@ -221,6 +230,12 @@ parseOptions args =
   validate opts
     | opts.showHelp = Right opts
     | opts.mainModule == "" = Left ("Missing required option --main <Module>\n\n" <> usageText)
+    | Just _ <- opts.kernel, not (Array.null opts.kernels) =
+        Left "Cannot combine --kernel and --kernels in the same invocation."
+    | not (Array.null opts.kernels), Just _ <- opts.fragment =
+        Left "Cannot combine --kernels and --fragment in the same invocation."
+    | not (Array.null opts.kernels), Just _ <- opts.vertex =
+        Left "Cannot combine --kernels and --vertex in the same invocation."
     | Just _ <- opts.kernel, Just _ <- opts.fragment =
         Left "Cannot combine --kernel and --fragment in the same invocation."
     | Just _ <- opts.kernel, Just _ <- opts.vertex =

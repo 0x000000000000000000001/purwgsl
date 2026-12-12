@@ -2472,6 +2472,7 @@ isIntegerWgslType = case _ of
 
 showWgslTypeErr :: WgslType -> String
 showWgslTypeErr = case _ of
+  TMat2 -> "mat2x2<f32>"
   TMat3 -> "mat3x3<f32>"
   TMat4 -> "mat4x4<f32>"
   TStruct n -> n
@@ -2657,17 +2658,31 @@ freshLocalName base used =
     in if not (Set.member cand used) then cand else go (n + 1)
 
 peelLambdas :: NeutralExpr -> { params :: Array (Tuple (Maybe Ident) Level), body :: NeutralExpr, outerType :: Maybe ExprType }
-peelLambdas = go [] Nothing
+peelLambdas = go [] [] Nothing
   where
-  go acc firstTy (NeutralExpr syn) = case syn of
+  -- Re-wrap any floated `Let` bindings that PBO placed between curried lambda layers
+  -- (e.g. `\a b -> let x = f a b in \c -> body` -> params `[a, b, c]`, body `let x = f a b in body`).
+  rewrapLets lets inner =
+    Array.foldr (\l acc -> NeutralExpr (Let l.mbIdent l.lvl l.val acc)) inner lets
+
+  hasLeadingLambda (NeutralExpr syn) = case syn of
+    Typed _ inner -> hasLeadingLambda inner
+    Abs _ _ -> true
+    UncurriedAbs _ _ -> true
+    Let _ _ _ inner -> hasLeadingLambda inner
+    _ -> false
+
+  go acc lets firstTy (NeutralExpr syn) = case syn of
     Typed ty inner ->
       let nextTy = case firstTy of
             Nothing -> Just ty
             Just _ -> firstTy
-      in go acc nextTy inner
-    Abs ps inner -> go (acc <> NEA.toArray ps) firstTy inner
-    UncurriedAbs ps inner -> go (acc <> ps) firstTy inner
-    _ -> { params: acc, body: NeutralExpr syn, outerType: firstTy }
+      in go acc lets nextTy inner
+    Abs ps inner -> go (acc <> NEA.toArray ps) lets firstTy inner
+    UncurriedAbs ps inner -> go (acc <> ps) lets firstTy inner
+    Let mbIdent lvl val inner | hasLeadingLambda inner ->
+      go acc (Array.snoc lets { mbIdent, lvl, val }) firstTy inner
+    _ -> { params: acc, body: rewrapLets lets (NeutralExpr syn), outerType: firstTy }
 
 -- | Lower an expression in tail (return) position.
 pickExpected :: Maybe WgslType -> Maybe WgslType -> Maybe WgslType
@@ -3337,6 +3352,7 @@ wgslToApproxExprType = case _ of
   TVec2u -> ADT "Purwgsl.Vec.Vec2u" [ "Purwgsl", "Vec", "Vec2u" ] []
   TVec3i -> ADT "Purwgsl.Vec.Vec3i" [ "Purwgsl", "Vec", "Vec3i" ] []
   TVec3u -> ADT "Purwgsl.Vec.Vec3u" [ "Purwgsl", "Vec", "Vec3u" ] []
+  TMat2 -> ADT "Purwgsl.Mat.Mat2" [ "Purwgsl", "Mat", "Mat2" ] []
   TMat3 -> ADT "Purwgsl.Mat.Mat3" [ "Purwgsl", "Mat", "Mat3" ] []
   TMat4 -> ADT "Purwgsl.Mat.Mat4" [ "Purwgsl", "Mat", "Mat4" ] []
   _ -> Number
@@ -3585,6 +3601,7 @@ isFunctionalExpr scope expr = do
     _ -> case stripTypeExpr expr of
       NeutralExpr (Abs _ _) -> pure true
       NeutralExpr (UncurriedAbs _ _) -> pure true
+      NeutralExpr (Let _ _ _ body) | isLetWrappedHof body -> pure true
       NeutralExpr (Local _ lvl) -> pure (Map.member lvl scope.hofLocals)
       NeutralExpr (Var qIdent) ->
         if qualToFqn qIdent == "Data.Unit.unit" || isJust (lookupBuiltinConst qIdent) then
@@ -3673,6 +3690,15 @@ lowerHofArg scope rawBase argExpr =
           Tuple stmts info <- bindArgToLocal rawBase lowered
           pure (Tuple stmts (HofArgVal info))
 
+isLetWrappedHof :: NeutralExpr -> Boolean
+isLetWrappedHof (NeutralExpr syn) = case syn of
+  Typed _ inner -> isLetWrappedHof inner
+  Syn.TypeApp inner _ -> isLetWrappedHof inner
+  Abs _ _ -> true
+  UncurriedAbs _ _ -> true
+  Let _ _ _ inner -> isLetWrappedHof inner
+  _ -> false
+
 tryLowerHofValue :: Scope -> NeutralExpr -> CG (Maybe (Tuple (Array WgslStmt) HofValue))
 tryLowerHofValue scope expr = do
   let { headExpr, argExprs, typeArgs } = collectAppSpineWithTypes expr
@@ -3696,6 +3722,10 @@ tryLowerHofValue scope expr = do
             , capturedHofs: scope.hofLocals
             , capturedTypeSubst: scope.typeSubst
             })))
+      NeutralExpr (Let mbIdent lvl val body) | isLetWrappedHof body -> do
+        Tuple stmts1 scope' <- bindLetLocal scope mbIdent lvl val
+        mbBody <- tryLowerHofValue scope' body
+        pure ((\(Tuple stmts2 hv) -> Tuple (stmts1 <> stmts2) hv) <$> mbBody)
       NeutralExpr (Local _ lvl) ->
         pure (Tuple [] <$> Map.lookup lvl scope.hofLocals)
       NeutralExpr (Var qIdent) ->
@@ -4093,8 +4123,10 @@ lowerBuiltinCallFromLowered scope lowering argExprs lowered = do
           "vec4<f32>" -> TVec4
           "vec2<i32>" -> TVec2i
           "vec2<u32>" -> TVec2u
+          "mat2x2<f32>" -> TMat2
           "mat3x3<f32>" -> TMat3
           "mat4x4<f32>" -> TMat4
+          "determinant" -> TF32
           "dot" -> TF32
           "length" -> TF32
           "cross" -> TVec3
@@ -4372,6 +4404,7 @@ lowerCtorSaturated scope expectedTy qIdent ctorType ctorName fieldPairs = do
     "Purwgsl.Vec.Vec3u" -> case argExprs of
       [ a, b, c ] -> pure { stmts: preStmts, expr: ECall "vec3<u32>" [ ECall "u32" [ a ], ECall "u32" [ b ], ECall "u32" [ c ] ], ty: TVec3u }
       _ -> failCG "Purwgsl.Vec.Vec3u expected 3 arguments."
+    "Purwgsl.Mat.Mat2" -> pure { stmts: preStmts, expr: ECall "mat2x2<f32>" argExprs, ty: TMat2 }
     "Purwgsl.Mat.Mat3" -> pure { stmts: preStmts, expr: ECall "mat3x3<f32>" argExprs, ty: TMat3 }
     "Purwgsl.Mat.Mat4" -> pure { stmts: preStmts, expr: ECall "mat4x4<f32>" argExprs, ty: TMat4 }
     "Purwgsl.FixedArray.FixedArray" -> case lowered of
@@ -4583,6 +4616,7 @@ lowerPrimOp scope _ = case _ of
         TVec2u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec3i -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TVec3u -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
+        TMat2 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TMat3 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         TMat4 -> pure { stmts: a.stmts, expr: ELitBool true, ty: TBool }
         _ -> failCG ("OpIsTag '" <> ctorName <> "' applied to non-ADT value.")

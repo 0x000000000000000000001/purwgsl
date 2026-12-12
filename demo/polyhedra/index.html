@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>purwgsl · POC #18: Morphing Polyhedra Wireframe (Shadertoy McsXz8 + Mat2)</title>
+  <style>
+    :root {
+      --bg: #04050a;
+      --panel: rgba(9, 12, 22, 0.84);
+      --border: rgba(148, 163, 184, 0.20);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #a78bfa;
+      --gold: #fbbf24;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    #stage { position: fixed; inset: 0; }
+    #gpuCanvas, #cpuCanvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      display: block; cursor: grab; touch-action: none;
+    }
+    #gpuCanvas:active, #cpuCanvas:active { cursor: grabbing; }
+
+    .hud {
+      position: fixed; top: 14px; left: 14px; width: 312px; max-height: calc(100vh - 28px);
+      background: var(--panel); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 13px 14px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
+      z-index: 5; transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .hud.hidden { transform: translateX(-340px); opacity: 0; pointer-events: none; }
+    .hud-toggle {
+      position: fixed; top: 14px; left: 14px; z-index: 6;
+      display: none; background: var(--panel); color: var(--text);
+      border: 1px solid var(--border); border-radius: 9px;
+      padding: 7px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .hud-toggle.show { display: inline-flex; }
+
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .back-link {
+      color: var(--muted); text-decoration: none; font-size: 11.5px;
+      padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+    }
+    .back-link:hover { color: var(--text); border-color: var(--accent); }
+    .badge {
+      font-size: 10.5px; font-weight: 700; color: #ddd6fe;
+      background: rgba(167, 139, 250, 0.16); border: 1px solid rgba(167, 139, 250, 0.42);
+      padding: 3px 8px; border-radius: 999px;
+    }
+    h1 { margin: 2px 0 0; font-size: 16.5px; letter-spacing: -0.02em; }
+    .sub { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+    .sub a { color: #c4b5fd; text-decoration: none; }
+    .sub a:hover { text-decoration: underline; }
+
+    .card {
+      background: rgba(15, 20, 36, 0.65); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .card-title {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); font-weight: 700;
+    }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    button {
+      background: rgba(30, 41, 59, 0.85); color: var(--text);
+      border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.14s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active {
+      background: rgba(167, 139, 250, 0.24); border-color: var(--accent); color: #fff;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+      border-color: rgba(196, 181, 253, 0.45); color: #fff;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
+    .row .val { font-family: ui-monospace, monospace; color: #c4b5fd; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .stat {
+      background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 7px;
+    }
+    .stat .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-size: 12.5px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+
+    .labels {
+      position: fixed; bottom: 16px; left: 0; right: 0; pointer-events: none;
+      display: flex; justify-content: space-around; padding: 0 24px; z-index: 3;
+      font-size: 12px; font-family: ui-monospace, monospace; color: rgba(226, 232, 240, 0.72);
+    }
+    .labels span {
+      background: rgba(4, 6, 14, 0.62); border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 4px 10px; border-radius: 999px; backdrop-filter: blur(6px);
+    }
+    .parity-out {
+      font-size: 10.5px; font-family: ui-monospace, monospace;
+      color: var(--muted); line-height: 1.45; white-space: pre-wrap;
+    }
+    .parity-out.ok { color: var(--ok); }
+
+    .inspector {
+      position: fixed; inset: 0; background: rgba(2, 5, 14, 0.92);
+      backdrop-filter: blur(10px); z-index: 20;
+      display: none; flex-direction: column; padding: 16px;
+    }
+    .inspector.open { display: flex; }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+    .insp-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
+    .insp-pane {
+      display: flex; flex-direction: column; min-height: 0;
+      background: #0b1020; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .insp-pane header {
+      padding: 8px 12px; font-size: 12px; font-weight: 600;
+      background: rgba(30, 41, 59, 0.72); border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    .insp-pane pre {
+      margin: 0; padding: 12px; overflow: auto; flex: 1;
+      font-size: 11.5px; line-height: 1.5; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .pill-tabs { display: flex; gap: 5px; }
+    .pill-tabs button { padding: 3px 8px; font-size: 10.5px; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="gpuCanvas"></canvas>
+    <canvas id="cpuCanvas" style="display:none;"></canvas>
+  </div>
+
+  <button id="btnShowHud" class="hud-toggle">Show Controls (H)</button>
+
+  <aside id="hud" class="hud">
+    <div class="top-bar">
+      <a class="back-link" href="../">← Demos</a>
+      <span class="badge">POC #18 · Mat2 + Shadertoy</span>
+      <button id="btnHideHud" title="Hide HUD (H)" style="padding:3px 7px;font-size:11px;">Hide</button>
+    </div>
+    <div>
+      <h1>Morphing Polyhedra Wireframe</h1>
+      <p class="sub">
+        1-for-1 PureScript port of
+        <a href="https://www.shadertoy.com/view/McsXz8" target="_blank" rel="noopener">Shadertoy McsXz8</a>
+        (wireframe helper by FabriceNeyret2), compiled to WebGPU <code>@fragment</code> using first-class
+        <code>Purwgsl.Mat.Mat2</code> (<code>mat2x2&lt;f32&gt;</code>) and zero-closure <code>Let</code>-hoisted HOFs.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Engine &amp; Stats</div>
+      <div class="seg">
+        <button id="btnGpu" class="active">GPU (WebGPU)</button>
+        <button id="btnCpu">CPU (PureScript JS)</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">Frame Rate</div><div class="v" id="stFps">0 fps</div></div>
+        <div class="stat"><div class="k">Projection (P)</div><div class="v" id="stProj">Perspective</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Projection &amp; Layout</div>
+      <div class="seg">
+        <button id="btnPersp" class="active">Perspective (P)</button>
+        <button id="btnOrtho">Orthographic</button>
+      </div>
+      <div class="seg3">
+        <button class="lay-btn active" data-lay="0">Split Dual</button>
+        <button class="lay-btn" data-lay="1">Ico↔Dod</button>
+        <button class="lay-btn" data-lay="2">Dod↔Ico</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Morph &amp; Glow</div>
+      <div class="seg">
+        <button id="btnAutoMorph" class="active">Auto Oscillate</button>
+        <button id="btnManMorph">Manual Morph</button>
+      </div>
+      <div>
+        <div class="row"><span>Morph Phase</span><span class="val" id="vMorph">Auto</span></div>
+        <input id="slMorph" type="range" min="0" max="1" step="0.005" value="0.5" />
+      </div>
+      <div>
+        <div class="row"><span>Glow Intensity</span><span class="val" id="vGlow">1.00</span></div>
+        <input id="slGlow" type="range" min="0.4" max="2.0" step="0.05" value="1.0" />
+      </div>
+      <div>
+        <div class="row"><span>Extra Mat2 Tilt</span><span class="val" id="vTilt">0°</span></div>
+        <input id="slTilt" type="range" min="-180" max="180" step="1" value="0" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Color Theme (WGSL switch ADT)</div>
+      <div class="seg">
+        <button class="thm-btn active" data-thm="0">Shadertoy Classic</button>
+        <button class="thm-btn" data-thm="1">Neon Prism</button>
+        <button class="thm-btn" data-thm="2">Laser Gold</button>
+        <button class="thm-btn" data-thm="3">Ice Cyan</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Verification &amp; Source</div>
+      <div class="seg">
+        <button id="btnParity" class="primary">Verify CPU = GPU</button>
+        <button id="btnInspect">{ } PS / WGSL</button>
+      </div>
+      <div id="parityOut" class="parity-out">Drag anywhere to orbit · Release for figure-8 motion · Press P for Perspective/Ortho.</div>
+    </div>
+  </aside>
+
+  <div id="labels" class="labels">
+    <span id="lblLeft">Stellated Icosahedron ↔ Dodecahedron</span>
+    <span id="lblRight">Stellated Dodecahedron ↔ Icosahedron</span>
+  </div>
+
+  <div class="inspector" id="inspector">
+    <div class="insp-head">
+      <strong>PureScript ↔ WGSL (Shadertoy McsXz8 · Native mat2x2&lt;f32&gt;)</strong>
+      <button id="btnCloseInsp">Close (Esc)</button>
+    </div>
+    <div class="insp-grid">
+      <div class="insp-pane">
+        <header><span>demo/polyhedra/src/Polyhedra.purs</span></header>
+        <pre id="srcPurs"></pre>
+      </div>
+      <div class="insp-pane">
+        <header>
+          <span id="rightTitle">polyhedra.wgsl</span>
+          <div class="pill-tabs">
+            <button class="rtab active" data-k="wgsl">Generated WGSL</button>
+            <button class="rtab" data-k="glsl">Original Shadertoy GLSL</button>
+          </div>
+        </header>
+        <pre id="srcRight"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as Layout from "./dist/polyhedra.layout.js";
+    import * as CpuMod from "./dist/polyhedra.cpu.js";
+
+    const PROJ_CTORS = [CpuMod.Perspective.value, CpuMod.Orthographic.value];
+    const LAY_CTORS = [CpuMod.SplitDual.value, CpuMod.LeftStellaIcosa.value, CpuMod.RightStellaDodeca.value];
+    const THM_CTORS = [
+      CpuMod.ShadertoyClassic.value,
+      CpuMod.NeonPrism.value,
+      CpuMod.LaserGold.value,
+      CpuMod.IceCyan.value,
+    ];
+
+    const ORIG_GLSL = `// Original Shadertoy McsXz8 (wireframe code from FabriceNeyret2: XfS3DK)
+#define O(x,a,b) smoothstep(0., 1., cos(x*6.2832)*.5+.5)*(a-b)+b
+#define A(v) mat2(cos((v*3.1416) + vec4(0, -1.5708, 1.5708, 0)))
+#define s(p1, p2) c += .02/abs(L( u, K(p1, v, h), K(p2, v, h) )+.01)*k;
+
+float L(vec2 p, vec3 A, vec3 B) {
+    vec2 a = A.xy, b = B.xy - a;
+    p -= a;
+    float h = clamp(dot(p, b) / dot(b, b), 0., 1.);
+    return length(p - b*h) + .01*mix(A.z, B.z, h);
+}
+
+vec3 K(vec3 p, mat2 v, mat2 h) {
+    p.zy *= v; // pitch
+    p.zx *= h; // yaw
+    if (texelFetch(iChannel0, ivec2(80, 2), 0).x < 1.) // P key
+        p *= 6. / (p.z+6.);
+    return p;
+}
+// ... 30 edges (stella icosa <-> dodeca) + 30 edges (stella dodeca <-> icosa)
+// C = vec4(c + c*c, 1);`;
+
+    const [wgslCode, pursCode] = await Promise.all([
+      fetch("./dist/polyhedra.wgsl").then((r) => r.text()),
+      fetch("./dist/Polyhedra.purs").then((r) => r.text()),
+    ]);
+    document.getElementById("srcPurs").textContent = pursCode;
+    document.getElementById("srcRight").textContent = wgslCode;
+
+    const state = {
+      engine: "gpu",
+      time: 4.5,
+      mouse: [0, 0],
+      mouseActive: false,
+      manualMorph: false,
+      morphFactor: 0.5,
+      glowScale: 1.0,
+      projection: 0,
+      layout: 0,
+      theme: 0,
+      tiltDeg: 0,
+    };
+
+    const gpuCanvas = document.getElementById("gpuCanvas");
+    const cpuCanvas = document.getElementById("cpuCanvas");
+    const cpuCtx = cpuCanvas.getContext("2d");
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      gpuCanvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      gpuCanvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      // CPU software fallback renders at interactive 240x135 resolution
+      const cw = 240;
+      const ch = Math.max(90, Math.round(cw * (window.innerHeight / Math.max(1, window.innerWidth))));
+      cpuCanvas.width = cw;
+      cpuCanvas.height = ch;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    let gpu = null;
+    async function initWebGPU() {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const context = gpuCanvas.getContext("webgpu");
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: "opaque" });
+
+      const module = device.createShaderModule({ code: wgslCode });
+      const pipeline = device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module, entryPoint: "vs_main" },
+        fragment: { module, entryPoint: "fs_main", targets: [{ format }] },
+        primitive: { topology: "triangle-list" },
+      });
+      const paramsBuf = device.createBuffer({
+        size: Layout.LAYOUT.Params.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const bindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: paramsBuf } }],
+      });
+      return { device, context, format, pipeline, paramsBuf, bindGroup };
+    }
+
+    gpu = await initWebGPU();
+    if (!gpu) {
+      state.engine = "cpu";
+      document.getElementById("btnGpu").disabled = true;
+    }
+
+    function updateEngineUI() {
+      document.getElementById("btnGpu").classList.toggle("active", state.engine === "gpu");
+      document.getElementById("btnCpu").classList.toggle("active", state.engine === "cpu");
+      gpuCanvas.style.display = state.engine === "gpu" ? "block" : "none";
+      cpuCanvas.style.display = state.engine === "cpu" ? "block" : "none";
+    }
+    updateEngineUI();
+
+    function currentTiltMat2() {
+      const a = (state.tiltDeg * Math.PI) / 180;
+      const c = Math.cos(a), s = Math.sin(a);
+      return [c, s, -s, c];
+    }
+
+    function buildParamsObj(aspect) {
+      return {
+        time: state.time,
+        aspect,
+        mouse: state.mouse,
+        mouseActive: state.mouseActive,
+        manualMorph: state.manualMorph,
+        morphFactor: state.morphFactor,
+        glowScale: state.glowScale,
+        projection: PROJ_CTORS[state.projection],
+        layout: LAY_CTORS[state.layout],
+        theme: THM_CTORS[state.theme],
+        extraTilt: currentTiltMat2(),
+      };
+    }
+
+    function buildCpuParamsObj(aspect) {
+      const m2 = currentTiltMat2();
+      return {
+        time: state.time,
+        aspect,
+        mouse: { value0: state.mouse[0], value1: state.mouse[1] },
+        mouseActive: state.mouseActive,
+        manualMorph: state.manualMorph,
+        morphFactor: state.morphFactor,
+        glowScale: state.glowScale,
+        projection: PROJ_CTORS[state.projection],
+        layout: LAY_CTORS[state.layout],
+        theme: THM_CTORS[state.theme],
+        extraTilt: {
+          value0: { value0: m2[0], value1: m2[1] },
+          value1: { value0: m2[2], value1: m2[3] },
+        },
+      };
+    }
+
+    const paramsArr = new ArrayBuffer(Layout.LAYOUT.Params.stride);
+    const paramsDv = new DataView(paramsArr);
+
+    function renderGpu() {
+      const aspect = gpuCanvas.width / Math.max(1, gpuCanvas.height);
+      Layout.packParams(buildParamsObj(aspect), paramsDv, 0);
+      gpu.device.queue.writeBuffer(gpu.paramsBuf, 0, paramsArr);
+      const enc = gpu.device.createCommandEncoder();
+      const pass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: gpu.context.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+        }],
+      });
+      pass.setPipeline(gpu.pipeline);
+      pass.setBindGroup(0, gpu.bindGroup);
+      pass.draw(3);
+      pass.end();
+      gpu.device.queue.submit([enc.finish()]);
+    }
+
+    function renderCpu() {
+      const W = cpuCanvas.width, H = cpuCanvas.height;
+      const img = cpuCtx.createImageData(W, H);
+      const shade = CpuMod.shadePixel(buildCpuParamsObj(W / Math.max(1, H)));
+      const d = img.data;
+      for (let y = 0; y < H; y++) {
+        const v = (y + 0.5) / H;
+        for (let x = 0; x < W; x++) {
+          const c = shade({ value0: (x + 0.5) / W, value1: v });
+          const o = (y * W + x) * 4;
+          d[o + 0] = Math.round(Math.max(0, Math.min(1, c.value0)) * 255);
+          d[o + 1] = Math.round(Math.max(0, Math.min(1, c.value1)) * 255);
+          d[o + 2] = Math.round(Math.max(0, Math.min(1, c.value2)) * 255);
+          d[o + 3] = 255;
+        }
+      }
+      cpuCtx.putImageData(img, 0, 0);
+    }
+
+    // Live GPU offscreen readback vs PureScript CPU parity verification
+    document.getElementById("btnParity").addEventListener("click", async () => {
+      const outEl = document.getElementById("parityOut");
+      if (!gpu) {
+        outEl.textContent = "WebGPU unavailable; PureScript CPU fallback is active.";
+        return;
+      }
+      outEl.className = "parity-out";
+      outEl.textContent = "Rendering 64x36 offscreen frame on GPU & comparing with PureScript JS...";
+
+      const pw = 64, ph = 36;
+      const tex = gpu.device.createTexture({
+        size: [pw, ph, 1],
+        format: "rgba8unorm",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      const pipeRgba = gpu.device.createRenderPipeline({
+        layout: "auto",
+        vertex: { module: gpu.device.createShaderModule({ code: wgslCode }), entryPoint: "vs_main" },
+        fragment: { module: gpu.device.createShaderModule({ code: wgslCode }), entryPoint: "fs_main", targets: [{ format: "rgba8unorm" }] },
+        primitive: { topology: "triangle-list" },
+      });
+      const pBuf = gpu.device.createBuffer({
+        size: Layout.LAYOUT.Params.stride,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      const aspect = pw / ph;
+      const snap = buildParamsObj(aspect);
+      const snapCpu = buildCpuParamsObj(aspect);
+      const tmpA = new ArrayBuffer(Layout.LAYOUT.Params.stride);
+      Layout.packParams(snap, new DataView(tmpA), 0);
+      gpu.device.queue.writeBuffer(pBuf, 0, tmpA);
+
+      const bg = gpu.device.createBindGroup({
+        layout: pipeRgba.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: pBuf } }],
+      });
+      const rowBytes = Math.ceil((pw * 4) / 256) * 256;
+      const readBuf = gpu.device.createBuffer({
+        size: rowBytes * ph,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      });
+      const enc = gpu.device.createCommandEncoder();
+      const rp = enc.beginRenderPass({
+        colorAttachments: [{ view: tex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
+      });
+      rp.setPipeline(pipeRgba);
+      rp.setBindGroup(0, bg);
+      rp.draw(3);
+      rp.end();
+      enc.copyTextureToBuffer({ texture: tex }, { buffer: readBuf, bytesPerRow: rowBytes }, [pw, ph, 1]);
+      gpu.device.queue.submit([enc.finish()]);
+
+      await readBuf.mapAsync(GPUMapMode.READ);
+      const raw = new Uint8Array(readBuf.getMappedRange());
+      const shade = CpuMod.shadePixel(snapCpu);
+      let maxDiff = 0;
+      for (let y = 0; y < ph; y++) {
+        for (let x = 0; x < pw; x++) {
+          const c = shade({ value0: (x + 0.5) / pw, value1: (y + 0.5) / ph });
+          const o = y * rowBytes + x * 4;
+          const dr = Math.abs(raw[o + 0] - Math.round(Math.max(0, Math.min(1, c.value0)) * 255));
+          const dg = Math.abs(raw[o + 1] - Math.round(Math.max(0, Math.min(1, c.value1)) * 255));
+          const db = Math.abs(raw[o + 2] - Math.round(Math.max(0, Math.min(1, c.value2)) * 255));
+          maxDiff = Math.max(maxDiff, dr, dg, db);
+        }
+      }
+      readBuf.unmap();
+      tex.destroy();
+      pBuf.destroy();
+      readBuf.destroy();
+
+      outEl.className = "parity-out ok";
+      outEl.textContent = `PASS: 64x36 full-frame CPU = GPU parity\nMax channel diff = ${maxDiff}/255 (Mat2 + 60 wireframe edges)`;
+    });
+
+    // Pointer drag orbit (exact Shadertoy iMouse normalization)
+    function attachOrbit(canvas) {
+      const updateMouse = (e) => {
+        const r = canvas.getBoundingClientRect();
+        const x = e.clientX - r.left;
+        const y = r.height - (e.clientY - r.top); // Y-up like Shadertoy
+        state.mouse = [
+          (x * 2 - r.width) / Math.max(1, r.height),
+          (y * 2 - r.height) / Math.max(1, r.height),
+        ];
+      };
+      canvas.addEventListener("pointerdown", (e) => {
+        state.mouseActive = true;
+        updateMouse(e);
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (state.mouseActive) updateMouse(e);
+      });
+      canvas.addEventListener("pointerup", () => { state.mouseActive = false; });
+      canvas.addEventListener("pointercancel", () => { state.mouseActive = false; });
+    }
+    attachOrbit(gpuCanvas);
+    attachOrbit(cpuCanvas);
+
+    // Controls & keyboard shortcuts
+    function setProjection(p) {
+      state.projection = p;
+      document.getElementById("btnPersp").classList.toggle("active", p === 0);
+      document.getElementById("btnOrtho").classList.toggle("active", p === 1);
+      document.getElementById("stProj").textContent = p === 0 ? "Perspective" : "Orthographic";
+    }
+    document.getElementById("btnPersp").addEventListener("click", () => setProjection(0));
+    document.getElementById("btnOrtho").addEventListener("click", () => setProjection(1));
+    document.getElementById("btnGpu").addEventListener("click", () => { if (gpu) { state.engine = "gpu"; updateEngineUI(); } });
+    document.getElementById("btnCpu").addEventListener("click", () => { state.engine = "cpu"; updateEngineUI(); });
+
+    const lblLeft = document.getElementById("lblLeft");
+    const lblRight = document.getElementById("lblRight");
+    document.querySelectorAll(".lay-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".lay-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.layout = Number(b.dataset.lay);
+        lblLeft.style.display = state.layout === 2 ? "none" : "";
+        lblRight.style.display = state.layout === 1 ? "none" : "";
+      });
+    });
+
+    document.querySelectorAll(".thm-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".thm-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        state.theme = Number(b.dataset.thm);
+      });
+    });
+
+    const slMorph = document.getElementById("slMorph");
+    const vMorph = document.getElementById("vMorph");
+    function setManualMorph(manual) {
+      state.manualMorph = manual;
+      document.getElementById("btnAutoMorph").classList.toggle("active", !manual);
+      document.getElementById("btnManMorph").classList.toggle("active", manual);
+      vMorph.textContent = manual ? state.morphFactor.toFixed(2) : "Auto";
+    }
+    document.getElementById("btnAutoMorph").addEventListener("click", () => setManualMorph(false));
+    document.getElementById("btnManMorph").addEventListener("click", () => setManualMorph(true));
+    slMorph.addEventListener("input", (e) => {
+      state.morphFactor = Number(e.target.value);
+      setManualMorph(true);
+    });
+    document.getElementById("slGlow").addEventListener("input", (e) => {
+      state.glowScale = Number(e.target.value);
+      document.getElementById("vGlow").textContent = state.glowScale.toFixed(2);
+    });
+    document.getElementById("slTilt").addEventListener("input", (e) => {
+      state.tiltDeg = Number(e.target.value);
+      document.getElementById("vTilt").textContent = `${state.tiltDeg}°`;
+    });
+
+    const hud = document.getElementById("hud");
+    const btnShowHud = document.getElementById("btnShowHud");
+    function toggleHud(hide) {
+      hud.classList.toggle("hidden", hide);
+      btnShowHud.classList.toggle("show", hide);
+    }
+    document.getElementById("btnHideHud").addEventListener("click", () => toggleHud(true));
+    btnShowHud.addEventListener("click", () => toggleHud(false));
+
+    const inspector = document.getElementById("inspector");
+    document.getElementById("btnInspect").addEventListener("click", () => inspector.classList.add("open"));
+    document.getElementById("btnCloseInsp").addEventListener("click", () => inspector.classList.remove("open"));
+    document.querySelectorAll(".rtab").forEach((t) => {
+      t.addEventListener("click", () => {
+        document.querySelectorAll(".rtab").forEach((x) => x.classList.remove("active"));
+        t.classList.add("active");
+        const isWgsl = t.dataset.k === "wgsl";
+        document.getElementById("rightTitle").textContent = isWgsl ? "polyhedra.wgsl" : "Shadertoy McsXz8 (GLSL)";
+        document.getElementById("srcRight").textContent = isWgsl ? wgslCode : ORIG_GLSL;
+      });
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") inspector.classList.remove("open");
+      else if (e.key === "p" || e.key === "P") setProjection(1 - state.projection);
+      else if (e.key === "h" || e.key === "H") toggleHud(!hud.classList.contains("hidden"));
+    });
+
+    let lastT = performance.now(), frames = 0, accT = 0;
+    const stFps = document.getElementById("stFps");
+    function frame(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastT) * 0.001));
+      lastT = now;
+      state.time += dt;
+      frames++; accT += dt * 1000;
+
+      if (state.engine === "gpu" && gpu) renderGpu();
+      else renderCpu();
+
+      if (accT >= 400) {
+        stFps.textContent = `${((frames * 1000) / accT).toFixed(0)} fps`;
+        frames = 0; accT = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -40,6 +40,7 @@ data WgslType
   | TVec2u
   | TVec3i
   | TVec3u
+  | TMat2
   | TMat3
   | TMat4
   | TTexture2D
@@ -167,6 +168,7 @@ zeroExprForType = case _ of
   TVec2u -> ECall "vec2<u32>" [ ELitU32 0, ELitU32 0 ]
   TVec3i -> ECall "vec3<i32>" [ ELitI32 0, ELitI32 0, ELitI32 0 ]
   TVec3u -> ECall "vec3<u32>" [ ELitU32 0, ELitU32 0, ELitU32 0 ]
+  TMat2 -> ECall "mat2x2<f32>" []
   TMat3 -> ECall "mat3x3<f32>" []
   TMat4 -> ECall "mat4x4<f32>" []
   TTexture2D -> EVar "tex_0"

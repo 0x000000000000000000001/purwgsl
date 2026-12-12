@@ -2978,4 +2978,85 @@ if (hasWgpuVerify) {
 }
 }
 
+// ============================================================================
+// [21/21] Polyhedra Wireframe (POC #18: Mat2 + Let-hoisted HOFs + Shadertoy McsXz8 Parity)
+// ============================================================================
+{
+console.log('\n[21/21] Testing Polyhedra (Mat2 mat2x2<f32> + Let-hoisted HOFs + Shadertoy McsXz8 Metal Parity)...');
+const polyDist = path.join(repoRoot, 'demo/polyhedra/dist');
+const polyWgsl = path.join(polyDist, 'polyhedra.wgsl');
+assert.ok(fs.existsSync(polyWgsl), `Missing ${polyWgsl}`);
+const polySrc = fs.readFileSync(polyWgsl, 'utf8');
+assert.ok(polySrc.includes('mat2x2<f32>') && polySrc.includes('extraTilt: mat2x2<f32>'), 'Expected native mat2x2<f32> in polyhedra.wgsl');
+
+const PolyLayout = await import(pathToFileURL(path.join(polyDist, 'polyhedra.layout.js')).href);
+const PolyPS = await import(pathToFileURL(path.join(polyDist, 'polyhedra.cpu.js')).href);
+
+// Verify Mat2 pack/unpack round-trip in Params uniform buffer
+const tiltA = 0.42;
+const cT = Math.cos(tiltA), sT = Math.sin(tiltA);
+const testMat2 = [cT, sT, -sT, cT];
+const rtBuf = new ArrayBuffer(PolyLayout.LAYOUT.Params.stride);
+const rtDv = new DataView(rtBuf);
+PolyLayout.packParams({
+  time: 4.5, aspect: 16 / 9, mouse: [0.15, -0.25], mouseActive: false,
+  manualMorph: false, morphFactor: 0.5, glowScale: 1.0,
+  projection: PolyPS.Perspective.value, layout: PolyPS.SplitDual.value,
+  theme: PolyPS.ShadertoyClassic.value, extraTilt: testMat2,
+}, rtDv, 0);
+const rtUnpacked = PolyLayout.unpackParams(rtDv, 0);
+assert.ok(Math.abs(rtUnpacked.extraTilt.value0.value0 - cT) < 1e-6);
+assert.ok(Math.abs(rtUnpacked.extraTilt.value0.value1 - sT) < 1e-6);
+assert.ok(Math.abs(rtUnpacked.extraTilt.value1.value0 - (-sT)) < 1e-6);
+assert.ok(Math.abs(rtUnpacked.extraTilt.value1.value1 - cT) < 1e-6);
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', polyWgsl]).trim());
+  const pw = 128, ph = 72;
+  for (const [label, projCtor, tiltArr] of [
+    ['Perspective', PolyPS.Perspective.value, [1, 0, 0, 1]],
+    ['Orthographic+Mat2Tilt', PolyPS.Orthographic.value, testMat2],
+  ]) {
+    const pObj = {
+      time: 4.5, aspect: pw / ph, mouse: [0.2, -0.15], mouseActive: false,
+      manualMorph: false, morphFactor: 0.5, glowScale: 1.0,
+      projection: projCtor, layout: PolyPS.SplitDual.value,
+      theme: PolyPS.ShadertoyClassic.value, extraTilt: tiltArr,
+    };
+    const fP = path.join(tmpDir, `poly_${label}.bin`);
+    const fOut = path.join(tmpDir, `poly_${label}.rgba`);
+    const pBuf = new ArrayBuffer(PolyLayout.LAYOUT.Params.stride);
+    PolyLayout.packParams(pObj, new DataView(pBuf), 0);
+    fs.writeFileSync(fP, Buffer.from(pBuf));
+    const rJson = JSON.parse(runChecked(wgpuVerifyBin, ['render', polyWgsl, String(pw), String(ph), fP, fOut]).trim());
+    const gPix = fs.readFileSync(fOut);
+    const shade = PolyPS.shadePixel({
+      ...pObj,
+      mouse: { value0: pObj.mouse[0], value1: pObj.mouse[1] },
+      extraTilt: {
+        value0: { value0: tiltArr[0], value1: tiltArr[1] },
+        value1: { value0: tiltArr[2], value1: tiltArr[3] },
+      },
+    });
+    let maxDiff = 0, litPx = 0;
+    for (let y = 0; y < ph; y++) {
+      for (let x = 0; x < pw; x++) {
+        const c = shade({ value0: (x + 0.5) / pw, value1: (y + 0.5) / ph });
+        const o = (y * pw + x) * 4;
+        if (gPix[o] + gPix[o + 1] + gPix[o + 2] > 60) litPx++;
+        maxDiff = Math.max(
+          maxDiff,
+          Math.abs(gPix[o] - Math.round(Math.max(0, Math.min(1, c.value0)) * 255)),
+          Math.abs(gPix[o + 1] - Math.round(Math.max(0, Math.min(1, c.value1)) * 255)),
+          Math.abs(gPix[o + 2] - Math.round(Math.max(0, Math.min(1, c.value2)) * 255)),
+        );
+      }
+    }
+    assert.ok(litPx > 200, `Expected glowing wireframe pixels, got ${litPx}`);
+    assert.ok(maxDiff <= 2, `Polyhedra [${label}] CPU vs GPU mismatch: maxDiff=${maxDiff}/255`);
+    console.log(`  PASS Polyhedra [${label}] (${pw}x${ph}, lit=${litPx}) CPU ≡ GPU ${rJson.adapter} (${rJson.gpuMs.toFixed(2)} ms, max Δ = ${maxDiff}/255)`);
+  }
+}
+}
+
 console.log('\nALL PURWGSL TESTS PASSED!');

@@ -17,7 +17,7 @@
 
 ---
 
-## Overview (17/24 completed)
+## Overview (18/25 completed)
 
 | # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
@@ -38,13 +38,14 @@
 | **15** | **Falling Sand (Noita-style)** | Cellular Automata | ADT compaction (payload-free enums lowered to bare `u32`), bit-packed 4-byte cell states, race-free 2x2 Margolus neighborhoods | ✅ Done |
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel single-module compilation (`--kernels`), unified bindings & shared structs/helpers, `ENTRYPOINTS` pass graph | ✅ Done |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (`Purwgsl.Half` with `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`/`ctz`/`flb`/`popcnt`), workgroup reductions & async readback | ✅ Done |
-| **18** | **Motion Design Studio (Video Compositor)** | Motion Graphics / Video | Mixed-stage single-module compilation (`@compute` + `@vertex` + `@fragment` sharing ADTs), nested Sum ADTs in storage arrays, multi-`Sampler` bindings, `Purwgsl.Curves` (MSDF, Bezier SDFs, easing/springs) | ⬜ Planned |
-| **19** | **BVH 3D Triangle-Mesh Ray Tracer** | PBR Ray Tracing | Mutable stack-allocated local arrays (`var stack: array<T, N>`, `ptr<function, ...>` / `Purwgsl.MutFixedArray`), iterative BVH traversal over real triangle meshes | ⬜ Planned |
-| **20** | **1M-Blade Wind Meadow (GPU-Driven)** | GPU-Driven 3D | Indirect draw & dispatch (`drawIndirect` / `dispatchWorkgroupsIndirect`), atomic frustum culling + LOD compaction, `@builtin(vertex_index)` procedural geometry, multi-`@group(0..N)` | ⬜ Planned |
-| **21** | **Deferred PBR Cyberpunk City (128+ Lights)** | Deferred Rendering | Multiple Render Targets (MRT `@location(0..N)` record outputs), screen-space derivatives (`dpdx`/`dpdy`/`fwidth`), `discard`, `@builtin(front_facing)`, `@builtin(frag_depth)` | ⬜ Planned |
-| **22** | **Real-Time 3D Gaussian Splatting** | Neural Rendering | WGSL `enable subgroups;` (`Purwgsl.Subgroup`: `subgroupAdd`/`ExclusiveAdd`/`Shuffle`/`Ballot` + workgroup fallback), GPU Radix Sort, `pack2x16float`/`unpack2x16float` | ⬜ Planned |
-| **23** | **Nano-Transformer / Mini-GPT on WebGPU** | Generative LLM | Packed int8 dot products (`dot4I8Packed`/`dot4U8Packed`), `unpack2x16float` weights, fused `RMSNorm`/`RoPE`/`Causal Softmax` workgroup kernels, persistent KV-cache | ⬜ Planned |
-| **24** | **3D MLS-MPM Fluid, Jelly & Snow + IBL** | 3D Continuum Physics | `StorageTexture3D` (`texture_storage_3d`), `TextureCube` / `Texture2DArray` / `TextureDepth2D` + `sampler_comparison` (`textureSampleCompare`), CAS `atomicAddF32` P2G/G2P scatter | ⬜ Planned |
+| **18** | **Morphing Polyhedra Wireframe (Shadertoy McsXz8)** | Shader Art / 3D Math | First-class `Mat2` (`mat2x2<f32>`, `rot2`, `mulMat2Vec2`, `mulVec2Mat2`, `det2`, §14.4 layout), PBO `Let`-hoisted lambda & `Let`-wrapped HOF unwrapping, 1-for-1 Shadertoy `@fragment` port | ✅ Done |
+| **19** | **Motion Design Studio (Video Compositor)** | Motion Graphics / Video | Mixed-stage single-module compilation (`@compute` + `@vertex` + `@fragment` sharing ADTs), nested Sum ADTs in storage arrays, multi-`Sampler` bindings, `Purwgsl.Curves` (MSDF, Bezier SDFs, easing/springs) | ⬜ Planned |
+| **20** | **BVH 3D Triangle-Mesh Ray Tracer** | PBR Ray Tracing | Mutable stack-allocated local arrays (`var stack: array<T, N>`, `ptr<function, ...>` / `Purwgsl.MutFixedArray`), iterative BVH traversal over real triangle meshes | ⬜ Planned |
+| **21** | **1M-Blade Wind Meadow (GPU-Driven)** | GPU-Driven 3D | Indirect draw & dispatch (`drawIndirect` / `dispatchWorkgroupsIndirect`), atomic frustum culling + LOD compaction, `@builtin(vertex_index)` procedural geometry, multi-`@group(0..N)` | ⬜ Planned |
+| **22** | **Deferred PBR Cyberpunk City (128+ Lights)** | Deferred Rendering | Multiple Render Targets (MRT `@location(0..N)` record outputs), screen-space derivatives (`dpdx`/`dpdy`/`fwidth`), `discard`, `@builtin(front_facing)`, `@builtin(frag_depth)` | ⬜ Planned |
+| **23** | **Real-Time 3D Gaussian Splatting** | Neural Rendering | WGSL `enable subgroups;` (`Purwgsl.Subgroup`: `subgroupAdd`/`ExclusiveAdd`/`Shuffle`/`Ballot` + workgroup fallback), GPU Radix Sort, `pack2x16float`/`unpack2x16float` | ⬜ Planned |
+| **24** | **Nano-Transformer / Mini-GPT on WebGPU** | Generative LLM | Packed int8 dot products (`dot4I8Packed`/`dot4U8Packed`), `unpack2x16float` weights, fused `RMSNorm`/`RoPE`/`Causal Softmax` workgroup kernels, persistent KV-cache | ⬜ Planned |
+| **25** | **3D MLS-MPM Fluid, Jelly & Snow + IBL** | 3D Continuum Physics | `StorageTexture3D` (`texture_storage_3d`), `TextureCube` / `Texture2DArray` / `TextureDepth2D` + `sampler_comparison` (`textureSampleCompare`), CAS `atomicAddF32` P2G/G2P scatter | ⬜ Planned |
 
 ---
 
@@ -202,9 +203,17 @@
 
 ---
 
-### Tier 5: Motion Design, GPU-Driven Engines, Modern WGSL & Real-World AI / Physics
+### Tier 5: Shadertoy Ergonomics, Motion Design, GPU-Driven Engines, Modern WGSL & Real-World AI / Physics
 
-#### [ ] #18 · Motion Design Studio (Template Video Compositor)
+#### [x] #18 · Morphing Polyhedra Wireframe (Shadertoy McsXz8)
+- **Live:** [`docs/polyhedra/`](https://0x000000000000000000001.github.io/purwgsl/polyhedra/) (`demo/polyhedra/`).
+- **Why:** proves `purwgsl` can port classic Shadertoy GLSL fragment shaders 1-for-1 in idiomatic PureScript with zero visual compromise and `0/255` CPU ≡ GPU parity.
+- **New `purwgsl` capabilities:**
+  - **First-class `Mat2` (`Purwgsl.Mat.Mat2` -> `mat2x2<f32>`)**: `mat2`, `mat2Identity`, `rot2`, `mulMat2Vec2`, `mulVec2Mat2` (exact GLSL `v *= m` row-vector product), `mulMat2`, `transpose2`, `det2` (`determinant`), and W3C WGSL §14.4 `align: 8, size: 16` host `pack`/`unpack` codecs in `*.layout.js`.
+  - **PBO `Let`-hoisted lambda & `Let`-wrapped HOF unwrapping (`peelLambdas` + `isLetWrappedHof` in `CodeGen.purs`)**: cleanly handles multi-argument functions where PBO floats `let` bindings between curried lambda layers or wraps local closures in `let` bindings, with zero runtime closures in WGSL.
+- **Demo highlights:** 1-for-1 port of Shadertoy `McsXz8` (with FabriceNeyret2's 3D wireframe distance function), split-screen dual morphing (Stellated Icosahedron <-> Dodecahedron and Stellated Dodecahedron <-> Icosahedron, 60 glowing edges), figure-8 auto-orbit & mouse drag orbit, `P` key Perspective/Orthographic toggle, 4 compacted-enum `ColorTheme` palettes, PureScript ↔ WGSL ↔ Original GLSL inspector, and `0/255` CPU ≡ GPU parity.
+
+#### [ ] #19 · Motion Design Studio (Template Video Compositor)
 - **Target:** `demo/motion-studio/` -> `docs/motion-studio/`.
 - **Why:** proves `purwgsl` can drive a full real-time 2D/2.5D motion-graphics & template video compositor where declarative PureScript scene timelines, typography, vector graphics, glassmorphism blur, and transitions compile into a single unified GPU pipeline with deterministic frame-accurate video export.
 - **New `purwgsl` capabilities:**
@@ -213,7 +222,7 @@
   - **Multi-`Sampler` bindings (`smp_0`, `smp_1`)** + **`Purwgsl.Curves` stdlib**: analytical cubic-bezier easing, damped spring solver, 2D rounded-rect/capsule/quadratic-bezier SDFs, and MSDF `median3` crisp typography decoding at arbitrary zoom with bit-exact CPU JS preview parity.
 - **Demo highlights:** full interactive motion design studio featuring a multi-slide storyboard timeline (`Intro Kinetic Title`, `Animated KPI Counter & Chart`, `Pull Quote Card`, `Split Media + Lower Third`, `Outro CTA`), live text & brand-kit editor (colors, fonts, logo), aspect-ratio switcher (`16:9 Landscape | 9:16 Vertical | 1:1 Square`), kinetic text animation presets (`Pop | SlideMask | ElasticSpring | StaggerReveal`), frosted-glass cards (multi-pass Kawase blur), dual-scene `Transition` ADTs (`Wipe | ZoomBlur | SplitReveal | Iris | CrossDissolve`), beat-synced Web Audio soundtrack, 1-click GPU-rendered WebM/MP4 video export, and live CPU ≡ GPU frame parity verification.
 
-#### [ ] #19 · BVH 3D Triangle-Mesh Ray Tracer
+#### [ ] #20 · BVH 3D Triangle-Mesh Ray Tracer
 - **Target:** `demo/bvh-raytracer/` -> `docs/bvh-raytracer/`.
 - **Why:** breaks past analytical SDF primitives to ray-trace arbitrary 3D triangle meshes in real time on GPU, unlocking stack-based iterative algorithms in PureScript WGSL.
 - **New `purwgsl` capabilities:**
@@ -221,7 +230,7 @@
   - **Iterative BVH / tree traversal**: AABB slab tests + Moller-Trumbore triangle intersections stored in flat `Array BvhNode` / `Array Tri` storage buffers.
 - **Demo highlights:** real-time ray-traced 3D triangle mesh (e.g. sculpted statue / Stanford Bunny in glass, brushed gold, and marble) with reflections, refractions, soft shadows, interactive camera orbit, BVH heatmap debug view, and live CPU ≡ GPU parity verification.
 
-#### [ ] #20 · 1M-Blade Wind Meadow (GPU-Driven Rendering)
+#### [ ] #21 · 1M-Blade Wind Meadow (GPU-Driven Rendering)
 - **Target:** `demo/wind-meadow/` -> `docs/wind-meadow/`.
 - **Why:** brings true GPU-driven rendering to `purwgsl`, where `@compute` decides what gets drawn and how many instances/workgroups launch with zero CPU readback.
 - **New `purwgsl` capabilities:**
@@ -230,7 +239,7 @@
   - **Multiple bind groups (`@group(0)`, `@group(1)`, ...)**: cleanly separate per-frame scene uniforms from per-pass / per-material bindings in generated WGSL and `*.layout.js`.
 - **Demo highlights:** up to 1,000,000 interactive wind-swept grass blades (or dense asteroid field) with GPU frustum culling, distance LOD selection, live culled vs visible instance counter, and CPU ≡ GPU culling parity verification.
 
-#### [ ] #21 · Deferred PBR Cyberpunk City (128+ Dynamic Lights + SSAO)
+#### [ ] #22 · Deferred PBR Cyberpunk City (128+ Dynamic Lights + SSAO)
 - **Target:** `demo/deferred-pbr/` -> `docs/deferred-pbr/`.
 - **Why:** completes the modern 3D rasterization feature set in `@fragment` shaders for multi-pass G-Buffer and post-processing pipelines.
 - **New `purwgsl` capabilities:**
@@ -239,7 +248,7 @@
   - **Fragment control builtins**: `discard` (alpha-cutout foliage/grates), `@builtin(front_facing)` (two-sided materials), and `@builtin(frag_depth)`.
 - **Demo highlights:** neon-lit procedural city rendered into a 3-target G-Buffer, lit by 128+ moving point lights with real-time SSAO, wet street reflections, G-Buffer channel inspector (`Albedo | Normal | Depth | SSAO | Final`), and CPU ≡ GPU shading parity.
 
-#### [ ] #22 · Real-Time 3D Gaussian Splatting Viewer (Subgroups & GPU Radix Sort)
+#### [ ] #23 · Real-Time 3D Gaussian Splatting Viewer (Subgroups & GPU Radix Sort)
 - **Target:** `demo/gaussian-splatting/` -> `docs/gaussian-splatting/`.
 - **Why:** unlocks modern warp/wave-level WGSL programming (`enable subgroups;`) and high-throughput GPU Radix Sort for sorting 100k+ 3D primitives every frame.
 - **New `purwgsl` capabilities:**
@@ -247,7 +256,7 @@
   - **Half-float packing (`pack2x16float` / `unpack2x16float`)** + float-to-sortable-`u32` `bitcast` helpers for multi-pass GPU Radix Sort.
 - **Demo highlights:** interactive 3D Gaussian Splatting scene (50k to 100k+ splats) projected, frustum-culled, radix-sorted back-to-front every frame on GPU, and alpha-rasterized in pure PureScript with live Subgroup vs Workgroup fallback toggle and CPU ≡ GPU sort parity.
 
-#### [ ] #23 · Nano-Transformer / Mini-GPT 100% PureScript on WebGPU
+#### [ ] #24 · Nano-Transformer / Mini-GPT 100% PureScript on WebGPU
 - **Target:** `demo/nano-gpt/` -> `docs/nano-gpt/`.
 - **Why:** proves `purwgsl` can compile a complete, end-to-end modern LLM inference engine (not just an MNIST MLP) running natively on WebGPU.
 - **New `purwgsl` capabilities:**
@@ -255,7 +264,7 @@
   - **Reusable fused Transformer primitives in `Purwgsl.Workgroup`**: parallel `RMSNorm`, `RoPE` (Rotary Position Embeddings), `SwiGLU`, and numerically stable causal `Softmax` over a persistent multi-layer **KV-cache**.
 - **Demo highlights:** real quantized micro-GPT (~1M to 3M params) generating tokens live in the browser from a user prompt, featuring a live multi-head attention heatmap, token probability bar chart, tokens/sec GPU vs CPU benchmark, and bit-verified CPU ≡ GPU logit parity.
 
-#### [ ] #24 · 3D MLS-MPM Fluid, Jelly & Snow Sandbox + IBL PBR
+#### [ ] #25 · 3D MLS-MPM Fluid, Jelly & Snow Sandbox + IBL PBR
 - **Target:** `demo/mls-mpm-3d/` -> `docs/mls-mpm-3d/`.
 - **Why:** completes the texture handle family (`StorageTexture3D`, `TextureCube`, `Texture2DArray`, `TextureDepth2D` + `sampler_comparison`) and floating-point atomic scatter for 3D continuum physics.
 - **New `purwgsl` capabilities:**

@@ -291,11 +291,37 @@
 
       <div class="hero-note">
         <span>●</span>
-        <span>17 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
+        <span>18 interactive POCs live · WebGPU recommended (automatic PureScript JS CPU fallback included)</span>
       </div>
     </header>
 
     <section class="mosaic" aria-label="purwgsl interactive demos">
+      <!-- POC #18: Morphing Polyhedra Wireframe (Shadertoy McsXz8 + Native Mat2) -->
+      <a class="tile" href="./polyhedra/">
+        <div class="tile-preview">
+          <canvas id="preview-polyhedra" width="480" height="270"></canvas>
+          <span class="tile-index">POC #18</span>
+          <span class="tile-stage">Mat2 + Shadertoy Port</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-title-row">
+            <h2>Morphing Polyhedra Wireframe</h2>
+            <span class="tile-cta">Launch →</span>
+          </div>
+          <p class="tile-desc">
+            1-for-1 PureScript port of <strong>Shadertoy McsXz8</strong>: split-screen glowing 3D wireframes morphing between Stellated Icosahedron, Dodecahedron, and Icosahedron using first-class <strong><code>Purwgsl.Mat.Mat2</code></strong> (<code>mat2x2&lt;f32&gt;</code>), PBO-floated <code>Let</code> HOF unwrapping, mouse &amp; figure-8 orbit, and <code>P</code>-key Perspective/Orthographic toggle.
+          </p>
+          <div class="cap-list">
+            <span class="cap-badge">Mat2 (mat2x2&lt;f32&gt;)</span>
+            <span class="cap-badge">mulVec2Mat2 / rot2</span>
+            <span class="cap-badge">Let-Hoisted HOFs</span>
+            <span class="cap-badge">Shadertoy McsXz8</span>
+            <span class="cap-badge">0/255 CPU ≡ GPU</span>
+          </div>
+          <div class="tile-sig">projectPt :: ProjectionMode -&gt; Mat2 -&gt; Mat2 -&gt; Vec3 -&gt; Vec3</div>
+        </div>
+      </a>
+
       <!-- POC #17: Neural Cellular Automata (f16) & GPU Audio FFT -->
       <a class="tile" href="./nca-fft/">
         <div class="tile-preview">
@@ -2087,6 +2113,101 @@
         ctx.fillStyle = '#34d399';
         ctx.textAlign = 'left';
         ctx.fillText('enable f16; NCA + 256-pt reverseBits FFT + reduceMax', 20, H - 16);
+
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })();
+
+    (function animatePolyhedraPreview() {
+      const canvas = document.getElementById('preview-polyhedra');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      const phi = 0.618034;
+
+      function proj(pt, pitch, yaw, cx, cy, scale) {
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+        const z1 = pt[2] * cp + pt[1] * sp;
+        const y1 = -pt[2] * sp + pt[1] * cp;
+        const z2 = z1 * cyw + pt[0] * syw;
+        const x2 = -z1 * syw + pt[0] * cyw;
+        const persp = 6.0 / (z2 + 6.0);
+        return [cx + x2 * persp * scale, cy - y1 * persp * scale];
+      }
+
+      function drawEdges(edges, pitch, yaw, cx, cy, scale, stroke, glow) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (const [a, b] of edges) {
+          const p0 = proj(a, pitch, yaw, cx, cy, scale);
+          const p1 = proj(b, pitch, yaw, cx, cy, scale);
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function tick(now) {
+        const t = now * 0.001 / 60;
+        const o = t * 6;
+        const s = 0.5 + 0.5 * Math.cos(o * Math.PI * 2);
+        const sm = s * s * (3 - 2 * s);
+        const yaw = Math.sin(t * Math.PI * 2) * 2 * Math.PI;
+        const pitch = Math.sin(t * Math.PI * 4) * Math.PI;
+
+        ctx.fillStyle = '#05060c';
+        ctx.fillRect(0, 0, W, H);
+
+        // Left: Stellated Icosa <-> Dodeca
+        const lx = sm * (1 - 0.382) + 0.382;
+        const ly = sm * (phi - -phi) - phi;
+        const lz = sm * (0.382 - 1) + 1;
+        const leftEdges = [
+          [[-lz, lx, 0], [-lz, -lx, 0]], [[-lz, lx, 0], [ly, -ly, -ly]], [[-lz, lx, 0], [ly, -ly, ly]],
+          [[-lz, -lx, 0], [ly, ly, -ly]], [[-lz, -lx, 0], [ly, ly, ly]],
+          [[lz, lx, 0], [lz, -lx, 0]], [[lz, lx, 0], [-ly, -ly, ly]], [[lz, lx, 0], [-ly, -ly, -ly]],
+          [[lz, -lx, 0], [-ly, ly, ly]], [[lz, -lx, 0], [-ly, ly, -ly]],
+          [[lx, 0, -lz], [-lx, 0, -lz]], [[lx, 0, -lz], [-ly, ly, ly]], [[lx, 0, -lz], [-ly, -ly, ly]],
+          [[-lx, 0, -lz], [ly, -ly, ly]], [[-lx, 0, -lz], [ly, ly, ly]],
+          [[lx, 0, lz], [-lx, 0, lz]], [[lx, 0, lz], [-ly, ly, -ly]], [[lx, 0, lz], [-ly, -ly, -ly]],
+          [[-lx, 0, lz], [ly, ly, -ly]], [[-lx, 0, lz], [ly, -ly, -ly]],
+          [[0, lz, lx], [0, lz, -lx]], [[0, lz, lx], [ly, -ly, -ly]], [[0, lz, lx], [-ly, -ly, -ly]],
+          [[0, lz, -lx], [ly, -ly, ly]], [[0, lz, -lx], [-ly, -ly, ly]],
+          [[0, -lz, lx], [0, -lz, -lx]], [[0, -lz, lx], [ly, ly, -ly]], [[0, -lz, lx], [-ly, ly, -ly]],
+          [[0, -lz, -lx], [-ly, ly, ly]], [[0, -lz, -lx], [ly, ly, ly]],
+        ];
+        drawEdges(leftEdges, pitch, yaw, W * 0.27, H * 0.48, 52, 'rgba(255, 190, 120, 0.72)', '#f59e0b');
+
+        // Right: Stellated Dodeca <-> Icosa
+        const ry = sm * (phi - 1) + 1;
+        const rz = sm * (1 - -phi) - phi;
+        const rightEdges = [
+          [[-ry, rz, 0], [0, -ry, -rz]], [[-ry, rz, 0], [0, -ry, rz]], [[-ry, rz, 0], [rz, 0, -ry]], [[-ry, rz, 0], [rz, 0, ry]],
+          [[ry, rz, 0], [ry, -rz, 0]], [[ry, rz, 0], [0, -ry, -rz]], [[ry, rz, 0], [0, -ry, rz]], [[ry, rz, 0], [-rz, 0, -ry]], [[ry, rz, 0], [-rz, 0, ry]],
+          [[-ry, -rz, 0], [-ry, rz, 0]], [[-ry, -rz, 0], [0, ry, -rz]], [[-ry, -rz, 0], [0, ry, rz]], [[-ry, -rz, 0], [rz, 0, -ry]], [[-ry, -rz, 0], [rz, 0, ry]],
+          [[ry, -rz, 0], [0, ry, -rz]], [[ry, -rz, 0], [0, ry, rz]], [[ry, -rz, 0], [-rz, 0, -ry]], [[ry, -rz, 0], [-rz, 0, ry]],
+          [[0, ry, -rz], [0, ry, rz]], [[0, ry, -rz], [rz, 0, ry]], [[0, ry, -rz], [-rz, 0, ry]],
+          [[0, -ry, -rz], [0, -ry, rz]], [[0, -ry, -rz], [rz, 0, ry]], [[0, -ry, -rz], [-rz, 0, ry]],
+          [[-rz, 0, -ry], [rz, 0, -ry]], [[-rz, 0, ry], [rz, 0, ry]],
+          [[-rz, 0, -ry], [0, ry, rz]], [[-rz, 0, -ry], [0, -ry, rz]],
+          [[rz, 0, -ry], [0, ry, rz]], [[rz, 0, -ry], [0, -ry, rz]],
+        ];
+        drawEdges(rightEdges, pitch, yaw, W * 0.73, H * 0.48, 52, 'rgba(180, 145, 255, 0.76)', '#8b5cf6');
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+        ctx.fillRect(14, H - 30, 310, 20);
+        ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#ddd6fe';
+        ctx.textAlign = 'left';
+        ctx.fillText('Mat2 (mat2x2<f32>) · Shadertoy McsXz8 · 0/255 Δ', 20, H - 16);
 
         requestAnimationFrame(tick);
       }

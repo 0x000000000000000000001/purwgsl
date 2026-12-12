@@ -150,6 +150,13 @@ const demos = [
       'nca-fft.cpu.js', 'NcaFft.purs', 'nca-weights.bin',
     ],
   },
+  {
+    slug: 'polyhedra',
+    files: [
+      'polyhedra.wgsl', 'polyhedra.layout.js',
+      'polyhedra.cpu.js', 'Polyhedra.purs',
+    ],
+  },
 ];
 
 for (const demo of demos) {

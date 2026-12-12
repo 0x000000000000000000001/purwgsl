@@ -119,6 +119,7 @@ printType = case _ of
   TVec2u -> "vec2<u32>"
   TVec3i -> "vec3<i32>"
   TVec3u -> "vec3<u32>"
+  TMat2 -> "mat2x2<f32>"
   TMat3 -> "mat3x3<f32>"
   TMat4 -> "mat4x4<f32>"
   TTexture2D -> "texture_2d<f32>"

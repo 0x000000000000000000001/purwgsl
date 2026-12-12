@@ -183,6 +183,7 @@ wgslTypeKey = case _ of
   TVec2u -> "vec2u"
   TVec3i -> "vec3i"
   TVec3u -> "vec3u"
+  TMat2 -> "mat2f"
   TMat3 -> "mat3f"
   TMat4 -> "mat4f"
   TTexture2D -> "tex2d"
@@ -250,6 +251,7 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Vec.Vec2u" _ _ -> Right (Tuple TVec2u reg)
   ADT "Purwgsl.Vec.Vec3i" _ _ -> Right (Tuple TVec3i reg)
   ADT "Purwgsl.Vec.Vec3u" _ _ -> Right (Tuple TVec3u reg)
+  ADT "Purwgsl.Mat.Mat2" _ _ -> Right (Tuple TMat2 reg)
   ADT "Purwgsl.Mat.Mat3" _ _ -> Right (Tuple TMat3 reg)
   ADT "Purwgsl.Mat.Mat4" _ _ -> Right (Tuple TMat4 reg)
   ADT "Purwgsl.Texture.Texture2D" _ _ -> Right (Tuple TTexture2D reg)

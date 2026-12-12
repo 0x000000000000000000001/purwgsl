@@ -177,6 +177,7 @@ typeAlignAndSize layouts = case _ of
   TVec2u -> { align: 8, size: 8 }
   TVec3i -> { align: 16, size: 12 }
   TVec3u -> { align: 16, size: 12 }
+  TMat2 -> { align: 8, size: 16 }
   TMat3 -> { align: 16, size: 48 }
   TMat4 -> { align: 16, size: 64 }
   TTexture2D -> { align: 4, size: 4 }
@@ -500,6 +501,13 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
       , "  if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2, v.value3];"
       , "  return [v.x, v.y, v.z, v.w];"
       , "}"
+      , "function readMat2(m) {"
+      , "  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {"
+      , "    return [[m[0], m[1]], [m[2], m[3]]];"
+      , "  }"
+      , "  if (m && m.value0 !== undefined) return [readVec2(m.value0), readVec2(m.value1)];"
+      , "  return [readVec2(m[0]), readVec2(m[1])];"
+      , "}"
       , "function readMat3(m) {"
       , "  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {"
       , "    return [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];"
@@ -573,6 +581,7 @@ showWgslTypeShort = case _ of
   TVec2u -> "vec2<u32>"
   TVec3i -> "vec3<i32>"
   TVec3u -> "vec3<u32>"
+  TMat2 -> "mat2x2<f32>"
   TMat3 -> "mat3x3<f32>"
   TMat4 -> "mat4x4<f32>"
   TTexture2D -> "texture_2d<f32>"
@@ -709,6 +718,8 @@ emitWriteField _ expr f =
       [ "  { const _v = readVec3(" <> expr <> "); view.setInt32(" <> off <> ", _v[0], true); view.setInt32(" <> off <> " + 4, _v[1], true); view.setInt32(" <> off <> " + 8, _v[2], true); }" ]
     TVec3u ->
       [ "  { const _v = readVec3(" <> expr <> "); view.setUint32(" <> off <> ", _v[0] >>> 0, true); view.setUint32(" <> off <> " + 4, _v[1] >>> 0, true); view.setUint32(" <> off <> " + 8, _v[2] >>> 0, true); }" ]
+    TMat2 ->
+      [ "  { const _m = readMat2(" <> expr <> "); for (let _c = 0; _c < 2; _c++) { const _co = " <> off <> " + _c * 8; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); } }" ]
     TMat3 ->
       [ "  { const _m = readMat3(" <> expr <> "); for (let _c = 0; _c < 3; _c++) { const _co = " <> off <> " + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); } }" ]
     TMat4 ->
@@ -748,6 +759,7 @@ emitReadField f =
     TVec2u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true) }"
     TVec3i -> "{ value0: view.getInt32(" <> off <> ", true), value1: view.getInt32(" <> off <> " + 4, true), value2: view.getInt32(" <> off <> " + 8, true) }"
     TVec3u -> "{ value0: view.getUint32(" <> off <> ", true), value1: view.getUint32(" <> off <> " + 4, true), value2: view.getUint32(" <> off <> " + 8, true) }"
+    TMat2 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true) }, value1: { value0: view.getFloat32(" <> off <> " + 8, true), value1: view.getFloat32(" <> off <> " + 12, true) } }"
     TMat3 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true) } }"
     TMat4 -> "{ value0: { value0: view.getFloat32(" <> off <> ", true), value1: view.getFloat32(" <> off <> " + 4, true), value2: view.getFloat32(" <> off <> " + 8, true), value3: view.getFloat32(" <> off <> " + 12, true) }, value1: { value0: view.getFloat32(" <> off <> " + 16, true), value1: view.getFloat32(" <> off <> " + 20, true), value2: view.getFloat32(" <> off <> " + 24, true), value3: view.getFloat32(" <> off <> " + 28, true) }, value2: { value0: view.getFloat32(" <> off <> " + 32, true), value1: view.getFloat32(" <> off <> " + 36, true), value2: view.getFloat32(" <> off <> " + 40, true), value3: view.getFloat32(" <> off <> " + 44, true) }, value3: { value0: view.getFloat32(" <> off <> " + 48, true), value1: view.getFloat32(" <> off <> " + 52, true), value2: view.getFloat32(" <> off <> " + 56, true), value3: view.getFloat32(" <> off <> " + 60, true) } }"
     TTexture2D -> "null"

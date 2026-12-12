@@ -218,7 +218,14 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Data.Int" "toNumber") (BuiltinCast "f32")
   , Tuple (qIdent "Data.Int" "floor") BuiltinFloorToInt
 
-  -- Purwgsl.Mat (Mat3 & Mat4)
+  -- Purwgsl.Mat (Mat2, Mat3 & Mat4)
+  , Tuple (qIdent "Purwgsl.Mat" "mat2") (BuiltinFn "mat2x2<f32>" 2)
+  , Tuple (qIdent "Purwgsl.Mat" "Mat2") (BuiltinFn "mat2x2<f32>" 2)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat2Vec2") (BuiltinMatVecMul TVec2)
+  , Tuple (qIdent "Purwgsl.Mat" "mulVec2Mat2") (BuiltinMatVecMul TVec2)
+  , Tuple (qIdent "Purwgsl.Mat" "mulMat2") (BuiltinBinOp "*")
+  , Tuple (qIdent "Purwgsl.Mat" "transpose2") (BuiltinFn "transpose" 1)
+  , Tuple (qIdent "Purwgsl.Mat" "det2") (BuiltinFn "determinant" 1)
   , Tuple (qIdent "Purwgsl.Mat" "mat3") (BuiltinFn "mat3x3<f32>" 3)
   , Tuple (qIdent "Purwgsl.Mat" "Mat3") (BuiltinFn "mat3x3<f32>" 3)
   , Tuple (qIdent "Purwgsl.Mat" "mulMat3Vec3") (BuiltinMatVecMul TVec3)

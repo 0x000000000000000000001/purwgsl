@@ -2408,6 +2408,7 @@ fn run_render_shadowed(
     attr_spec: &str,
     rgba_out_path: &str,
     actor_groups: &[(&str, &str, &str, u32)],
+    hero_opt: Option<(&str, &str, &str, u32, u32, &str, &str, u64, &str, &str)>,
 ) -> Result<(), String> {
     let sky_src = validate_wgsl(sky_wgsl)?;
     let sh_world_src = validate_wgsl(shadow_world_wgsl)?;
@@ -2712,6 +2713,114 @@ fn run_render_shadowed(
             actor_gpu_groups.push((vb, ib, (ib_bytes.len() / 4) as u32, *cnt, sh_bg, bg));
         }
 
+        // Optional 14-bone GPU-skinned Hero pass (separate VertexLayout + dedicated 1024px PBR atlas!)
+        let hero_gpu = if let Some((h_sh_wgsl, h_wgsl, h_tex_p, h_tw, h_th, h_vp, h_ip, h_stride, h_attr_s, h_bones_p)) = hero_opt {
+            let h_sh_src = validate_wgsl(h_sh_wgsl)?;
+            let h_src = validate_wgsl(h_wgsl)?;
+            let h_tex_bytes = fs::read(h_tex_p).map_err(|e| format!("Failed to read hero tex: {e}"))?;
+            let h_vb_bytes = fs::read(h_vp).map_err(|e| format!("Failed to read hero vb: {e}"))?;
+            let h_ib_bytes = fs::read(h_ip).map_err(|e| format!("Failed to read hero ib: {e}"))?;
+            let h_bones_bytes = fs::read(h_bones_p).map_err(|e| format!("Failed to read hero bones: {e}"))?;
+            let mut h_attrs = Vec::new();
+            for entry in h_attr_s.split(',').filter(|s| !s.is_empty()) {
+                let parts: Vec<&str> = entry.split(':').collect();
+                let shader_location: u32 = parts[0].parse().map_err(|_| format!("Bad hloc: {}", parts[0]))?;
+                let offset: u64 = parts[1].parse().map_err(|_| format!("Bad hoff: {}", parts[1]))?;
+                let format = parse_vertex_format(parts[2])?;
+                h_attrs.push(wgpu::VertexAttribute { format, offset, shader_location });
+            }
+            let h_vlayout = wgpu::VertexBufferLayout {
+                array_stride: h_stride,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &h_attrs,
+            };
+            let h_sh_mod = make_mod("sw-sh-hero", h_sh_src);
+            let h_mod = make_mod("sw-hero", h_src);
+            let make_h_pipe = |label, module: &wgpu::ShaderModule| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some("vs_main"),
+                        buffers: std::slice::from_ref(&h_vlayout),
+                        compilation_options: Default::default(),
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        ..Default::default()
+                    },
+                    depth_stencil: depth_state.clone(),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some("fs_main"),
+                        targets: &color_target,
+                        compilation_options: Default::default(),
+                    }),
+                    multiview: None,
+                    cache: None,
+                })
+            };
+            let sh_hero_pipe = make_h_pipe("sw-sh-hero-pipe", &h_sh_mod);
+            let hero_pipe = make_h_pipe("sw-hero-pipe", &h_mod);
+            let h_vb = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("hero-vb"), size: h_vb_bytes.len() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&h_vb, 0, &h_vb_bytes);
+            let h_ib = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("hero-ib"), size: h_ib_bytes.len() as u64,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&h_ib, 0, &h_ib_bytes);
+            let h_bones = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("hero-bones"), size: h_bones_bytes.len() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&h_bones, 0, &h_bones_bytes);
+            let h_tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("hero-tex-2d"),
+                size: wgpu::Extent3d { width: h_tw, height: h_th, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &h_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &h_tex_bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(h_tw * 4), rows_per_image: Some(h_th) },
+                wgpu::Extent3d { width: h_tw, height: h_th, depth_or_array_layers: 1 },
+            );
+            let h_tex_view = h_tex.create_view(&wgpu::TextureViewDescriptor::default());
+            let sh_hero_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sh-hero-bg"),
+                layout: &sh_hero_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: h_bones.as_entire_binding() },
+                ],
+            });
+            let hero_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("hero-bg"),
+                layout: &hero_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: h_bones.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&h_tex_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&smp) },
+                ],
+            });
+            Some((sh_hero_pipe, hero_pipe, sh_hero_bg, hero_bg, h_vb, h_ib, (h_ib_bytes.len() / 4) as u32))
+        } else {
+            None
+        };
+
         let unpadded_row = width * 4;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded_row = unpadded_row.div_ceil(align) * align;
@@ -2758,6 +2867,13 @@ fn run_render_shadowed(
                     pass.draw_indexed(0..*icnt, 0, 0..*inst_cnt);
                 }
             }
+            if let Some((ref sh_hero_pipe, _, ref sh_hero_bg, _, ref h_vb, ref h_ib, h_icnt)) = hero_gpu {
+                pass.set_pipeline(sh_hero_pipe);
+                pass.set_bind_group(0, sh_hero_bg, &[]);
+                pass.set_vertex_buffer(0, h_vb.slice(..));
+                pass.set_index_buffer(h_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..h_icnt, 0, 0..1);
+            }
         }
         // PASS 2: Render Sky + Shadowed Static World + Shadowed Articulated Actors
         {
@@ -2796,6 +2912,13 @@ fn run_render_shadowed(
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*icnt, 0, 0..*inst_cnt);
                 }
+            }
+            if let Some((_, ref hero_pipe, _, ref hero_bg, ref h_vb, ref h_ib, h_icnt)) = hero_gpu {
+                pass.set_pipeline(hero_pipe);
+                pass.set_bind_group(0, hero_bg, &[]);
+                pass.set_vertex_buffer(0, h_vb.slice(..));
+                pass.set_index_buffer(h_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..h_icnt, 0, 0..1);
             }
         }
         queue.submit(Some(enc.finish()));
@@ -3550,16 +3673,31 @@ fn main() {
                 let ah: u32 = args[12].parse().unwrap_or(0);
                 let stride: u64 = args[15].parse().unwrap_or(0);
                 let mut groups: Vec<(&str, &str, &str, u32)> = Vec::new();
+                let mut hero_opt = None;
                 let mut i = 18;
-                while i + 3 < args.len() {
-                    let cnt: u32 = args[i + 3].parse().unwrap_or(0);
-                    groups.push((args[i].as_str(), args[i + 1].as_str(), args[i + 2].as_str(), cnt));
-                    i += 4;
+                while i < args.len() {
+                    if args[i] == "--hero" && i + 10 < args.len() {
+                        let hw: u32 = args[i + 4].parse().unwrap_or(0);
+                        let hh: u32 = args[i + 5].parse().unwrap_or(0);
+                        let hstride: u64 = args[i + 8].parse().unwrap_or(0);
+                        hero_opt = Some((
+                            args[i + 1].as_str(), args[i + 2].as_str(), args[i + 3].as_str(),
+                            hw, hh, args[i + 6].as_str(), args[i + 7].as_str(), hstride,
+                            args[i + 9].as_str(), args[i + 10].as_str(),
+                        ));
+                        i += 11;
+                    } else if i + 3 < args.len() {
+                        let cnt: u32 = args[i + 3].parse().unwrap_or(0);
+                        groups.push((args[i].as_str(), args[i + 1].as_str(), args[i + 2].as_str(), cnt));
+                        i += 4;
+                    } else {
+                        break;
+                    }
                 }
                 run_render_shadowed(
                     w, h, &args[4], &args[5], &args[6], &args[7], &args[8], &args[9],
                     &args[10], aw, ah, &args[13], &args[14], stride, &args[16], &args[17],
-                    &groups,
+                    &groups, hero_opt,
                 )
             }
         }

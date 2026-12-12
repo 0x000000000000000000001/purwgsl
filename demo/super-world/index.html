@@ -219,7 +219,7 @@
       <a class="back-link" href="../">← All Demos</a>
       <div>
         <h1>Super <span>PureScript</span> Kingdom</h1>
-        <p>World 1-1 · 2-Pass PCF Soft Shadows · 7 PureScript WGSL Shaders</p>
+        <p>World 1-1 · 2-Pass PCF Soft Shadows · 14-Bone GPU Skeletal Skinning · 9 PureScript WGSL Shaders</p>
       </div>
     </div>
 
@@ -285,6 +285,7 @@
       <span><span class="kbd">←</span><span class="kbd">→</span> / <span class="kbd">A</span><span class="kbd">D</span> / <span class="kbd">Q</span><span class="kbd">D</span> Move</span>
       <span><span class="kbd">Space</span> / <span class="kbd">↑</span> Jump</span>
       <span><span class="kbd">Shift</span> Sprint</span>
+      <span><span class="kbd">C</span> Close-Up Cam</span>
       <span><span class="kbd">1-3</span> Theme</span>
       <span><span class="kbd">M</span> Music</span>
     </div>
@@ -300,10 +301,11 @@
   </aside>
 
   <script type="module">
-    import { decodeWorldPack, buildSparkleMesh } from './dist/mesh.js';
+    import { decodeWorldPack, decodeHeroPack, buildSparkleMesh } from './dist/mesh.js';
     import { WORLD_1_1 } from './dist/level-data.js';
     import * as worldLayout from './dist/sw-world.layout.js';
     import * as actorLayout from './dist/sw-actor.layout.js';
+    import * as heroLayout from './dist/sw-hero.layout.js';
     import * as spComputeLayout from './dist/sw-sparkles-compute.layout.js';
     import * as spRenderLayout from './dist/sw-sparkles.layout.js';
     import * as cpu from './dist/superworld.cpu.js';
@@ -828,7 +830,7 @@
       }
 
       // Smooth Nintendo Switch 3/4 turn interpolation!
-      const targetYaw = h.facing > 0 ? -0.36 : -Math.PI + 0.36;
+      const targetYaw = h.facing > 0 ? -0.52 : -Math.PI + 0.52;
       let dyaw = targetYaw - h.yaw;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
@@ -1028,23 +1030,172 @@
       state.camY += (targetCamY - state.camY) * Math.min(1, dt * 4.5);
     }
 
-    // Build live per-frame actor instance arrays matching `SuperWorld.Actor`
-    function collectActorGroups() {
-      const h = state.hero;
-      const superSc = h.isSuper ? 1.24 : 1.02;
-      const blink = h.invuln > 0 && Math.floor(state.time * 16) % 2 === 0 ? [1.35, 1.35, 1.35] : [1.0, 1.0, 1.0];
-      const heroState = state.won && state.winPhase >= 2 ? 4.0 : (!h.onGround ? 2.0 : Math.min(1.0, Math.abs(h.vx) / 6.5));
-      const heroList = state.won && state.winPhase >= 2 ? [] : [{
-        pos: [h.x, h.y, 0.0],
-        scale: [superSc * h.squashX, superSc * h.squashY, superSc * h.squashX],
-        yaw: h.yaw,
-        animPhase: h.runPhase,
-        animMode: 1,
-        state: heroState,
-        tint: blink,
-        kind: 0,
-      }];
+    // =========================================================================
+    // 3B. 14-BONE FORWARD KINEMATICS GPU SKELETAL SKINNING HERO ANIMATOR
+    // =========================================================================
+    const HERO_BONE_COUNT = 14;
+    const HERO_BONE_REST = [
+      [ 0.00, 0.50,  0.00], //  0 Pelvis
+      [ 0.00, 0.72,  0.00], //  1 Torso
+      [ 0.00, 1.15,  0.01], //  2 Head
+      [ 0.22, 1.03, -0.02], //  3 L_UpperArm
+      [ 0.42, 0.80, -0.01], //  4 L_Forearm
+      [-0.22, 1.03, -0.02], //  5 R_UpperArm
+      [-0.42, 0.80, -0.01], //  6 R_Forearm
+      [ 0.13, 0.48,  0.00], //  7 L_Thigh
+      [ 0.14, 0.25, -0.01], //  8 L_Shin
+      [ 0.14, 0.11,  0.01], //  9 L_Foot
+      [-0.13, 0.48,  0.00], // 10 R_Thigh
+      [-0.14, 0.25, -0.01], // 11 R_Shin
+      [-0.14, 0.11,  0.01], // 12 R_Foot
+      [ 0.00, 1.48,  0.02], // 13 CapCrown
+    ];
+    const HERO_BONE_PARENT = [-1, 0, 1, 1, 3, 1, 5, 0, 7, 8, 0, 10, 11, 2];
 
+    function mat4TRS(tx, ty, tz, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
+      const cx = Math.cos(rx), sxr = Math.sin(rx);
+      const cy = Math.cos(ry), syr = Math.sin(ry);
+      const cz = Math.cos(rz), szr = Math.sin(rz);
+      // Column-major R = Rz * Ry * Rx, then post-multiply S(sx,sy,sz) and translate T(tx,ty,tz)
+      const r00 = cz * cy;
+      const r10 = szr * cy;
+      const r20 = -syr;
+      const r01 = cz * syr * sxr - szr * cx;
+      const r11 = szr * syr * sxr + cz * cx;
+      const r21 = cy * sxr;
+      const r02 = cz * syr * cx + szr * sxr;
+      const r12 = szr * syr * cx - cz * sxr;
+      const r22 = cy * cx;
+      const out = new Float32Array(16);
+      out[0] = r00 * sx; out[1] = r10 * sx; out[2] = r20 * sx; out[3] = 0;
+      out[4] = r01 * sy; out[5] = r11 * sy; out[6] = r21 * sy; out[7] = 0;
+      out[8] = r02 * sz; out[9] = r12 * sz; out[10] = r22 * sz; out[11] = 0;
+      out[12] = tx;      out[13] = ty;      out[14] = tz;      out[15] = 1;
+      return out;
+    }
+
+    function mat4Translate(tx, ty, tz) {
+      const out = new Float32Array(16);
+      out[0] = 1; out[5] = 1; out[10] = 1; out[15] = 1;
+      out[12] = tx; out[13] = ty; out[14] = tz;
+      return out;
+    }
+
+    const HERO_INV_BIND = HERO_BONE_REST.map(([x, y, z]) => mat4Translate(-x, -y, -z));
+
+    function computeHeroBoneMatrices() {
+      const h = state.hero;
+      const t = state.time;
+      const superSc = h.isSuper ? 1.30 : 1.08;
+      const scX = superSc * h.squashX;
+      const scY = superSc * h.squashY;
+      const spdFrac = Math.min(1.0, Math.abs(h.vx) / 6.2);
+      const isJump = !h.onGround && !state.won;
+      const isFlagSlide = state.won && state.winPhase === 0;
+      const isWalkCastle = state.won && state.winPhase === 1;
+      const runBlend = isWalkCastle ? 0.72 : (isJump || isFlagSlide ? 0.0 : spdFrac);
+
+      // Local Euler rotations (rx, ry, rz) + optional pelvis Y bounce & cap spring scale
+      const rots = new Array(HERO_BONE_COUNT);
+      for (let i = 0; i < HERO_BONE_COUNT; i++) rots[i] = [0, 0, 0];
+      let pelvisBounceY = 0.0;
+      let capScaleY = 1.0;
+
+      // Base relaxed Nintendo Switch idle pose (lowers A-pose arms naturally to sides!)
+      const breathe = Math.sin(t * 2.8);
+      rots[1] = [0.02 + breathe * 0.015, Math.sin(t * 1.1) * 0.04, 0];
+      rots[2] = [breathe * 0.02, Math.sin(t * 1.4) * 0.08, Math.sin(t * 0.9) * 0.025];
+      rots[3] = [0.06 + breathe * 0.03, 0, -0.44];
+      rots[4] = [-0.24, 0, 0];
+      rots[5] = [0.06 - breathe * 0.03, 0,  0.44];
+      rots[6] = [-0.24, 0, 0];
+      pelvisBounceY = breathe * 0.012;
+
+      if (isFlagSlide) {
+        // Gripping the flagpole while sliding triumphantly!
+        rots[1] = [-0.08, 0.15, 0];
+        rots[2] = [-0.10, -0.18, 0];
+        rots[3] = [-1.05, 0.2, -0.25];
+        rots[4] = [-0.65, 0, 0];
+        rots[5] = [-1.15, -0.2, 0.25];
+        rots[6] = [-0.65, 0, 0];
+        rots[7] = [-0.45, 0, 0];
+        rots[8] = [0.85, 0, 0];
+        rots[10] = [-0.30, 0, 0];
+        rots[11] = [0.65, 0, 0];
+      } else if (isJump) {
+        // Iconic Mario Fist-Pump Jump Pose!
+        const rising = Math.max(-1, Math.min(1, h.vy / 10.0));
+        rots[0] = [-0.05 * rising, 0, 0];
+        rots[1] = [-0.10 * rising, -0.14, 0];
+        rots[2] = [-0.10 * rising, 0.14, 0];
+        // Left arm swung joyfully back; Right arm raised overhead in fist pump!
+        rots[3] = [0.58, 0, -0.28];
+        rots[4] = [-0.52, 0, 0];
+        rots[5] = [-0.36, 0, -1.76];
+        rots[6] = [0.0, 0, -0.26];
+        // Right knee tucked high, left leg trailing back
+        rots[7] = [0.46, 0, 0];
+        rots[8] = [0.56, 0, 0];
+        rots[9] = [0.25, 0, 0];
+        rots[10] = [-1.08, 0, 0];
+        rots[11] = [1.18, 0, 0];
+        rots[12] = [0.18, 0, 0];
+        capScaleY = 1.0 + Math.max(0, rising) * 0.08;
+      } else if (runBlend > 0.02) {
+        // Energetic Nintendo Switch Run / Sprint Cycle!
+        const ph = h.runPhase;
+        const s = Math.sin(ph);
+        const c = Math.cos(ph);
+        const rb = runBlend;
+        pelvisBounceY = Math.abs(s) * 0.075 * rb;
+        rots[0] = [0.05 * rb, s * 0.10 * rb, c * 0.04 * rb];
+        rots[1] = [(0.18 + Math.abs(s) * 0.05) * rb, -s * 0.16 * rb, -c * 0.04 * rb];
+        rots[2] = [-0.14 * rb, s * 0.10 * rb, 0];
+        // Opposite arm swing with lively bent elbows
+        rots[3] = [(-s * 0.92 + 0.05) * rb + 0.06 * (1 - rb), 0, -0.44];
+        rots[4] = [(-0.88 - Math.max(0, -s) * 0.35) * rb - 0.24 * (1 - rb), 0, 0];
+        rots[5] = [( s * 0.92 + 0.05) * rb + 0.06 * (1 - rb), 0,  0.44];
+        rots[6] = [(-0.88 - Math.max(0,  s) * 0.35) * rb - 0.24 * (1 - rb), 0, 0];
+        // Crisp running stride legs + natural knee fold on backswing + foot toe-off
+        const lSwing = s * 0.88 * rb;
+        const rSwing = -s * 0.88 * rb;
+        const lKnee = (Math.max(0, s) * 0.88 + Math.max(0, -c) * 0.32) * rb;
+        const rKnee = (Math.max(0, -s) * 0.88 + Math.max(0, c) * 0.32) * rb;
+        rots[7]  = [lSwing, 0, 0];
+        rots[8]  = [lKnee, 0, 0];
+        rots[9]  = [-lKnee * 0.35 + Math.max(0, s) * 0.22 * rb, 0, 0];
+        rots[10] = [rSwing, 0, 0];
+        rots[11] = [rKnee, 0, 0];
+        rots[12] = [-rKnee * 0.35 + Math.max(0, -s) * 0.22 * rb, 0, 0];
+        capScaleY = 1.0 + Math.abs(s) * 0.04 * rb;
+      }
+
+      // Root world transform: local hero faces +Z, rotate by (PI/2 + h.yaw) so h.yaw=-0.46 faces +X & 3/4 camera!
+      const heroRoot = mat4TRS(h.x, h.y + pelvisBounceY, 0.0, 0, Math.PI * 0.5 + h.yaw, 0, scX, scY, scX);
+
+      const worldBones = new Array(HERO_BONE_COUNT);
+      const skinMats = new Array(HERO_BONE_COUNT);
+      for (let i = 0; i < HERO_BONE_COUNT; i++) {
+        const p = HERO_BONE_PARENT[i];
+        const rest = HERO_BONE_REST[i];
+        const [rx, ry, rz] = rots[i];
+        const sy = i === 13 ? capScaleY : 1.0;
+        if (p < 0) {
+          const localM = mat4TRS(rest[0], rest[1], rest[2], rx, ry, rz, 1, sy, 1);
+          worldBones[i] = mat4Mul(heroRoot, localM);
+        } else {
+          const pr = HERO_BONE_REST[p];
+          const localM = mat4TRS(rest[0] - pr[0], rest[1] - pr[1], rest[2] - pr[2], rx, ry, rz, 1, sy, 1);
+          worldBones[i] = mat4Mul(worldBones[p], localM);
+        }
+        skinMats[i] = mat4Mul(worldBones[i], HERO_INV_BIND[i]);
+      }
+      return skinMats;
+    }
+
+    // Build live per-frame actor instance arrays matching `SuperWorld.Actor` (Hero uses dedicated 14-bone GPU skinning!)
+    function collectActorGroups() {
       const goombas = [];
       for (const e of state.enemies) {
         if (!e.alive && e.removeTimer > 0.75) continue;
@@ -1119,17 +1270,19 @@
         yaw: 0, animPhase: 0, animMode: 4, state: 0, tint: [1, 1, 1], kind: 0,
       }];
 
-      return { hero: heroList, goomba: goombas, qblock: qblocks, usedBlock: usedBlocks, brick: bricks, coin: coins, mushroom: mushrooms, platform: platforms, flag: flags };
+      return { goomba: goombas, qblock: qblocks, usedBlock: usedBlocks, brick: bricks, coin: coins, mushroom: mushrooms, platform: platforms, flag: flags };
     }
 
     // =========================================================================
-    // 4. WEBGPU 2-PASS SHADOWED RENDERER + ZERO-COPY @COMPUTE SPARKLES
+    // 4. WEBGPU 2-PASS SHADOWED RENDERER + 14-BONE GPU SKINNED HERO + SPARKLES
     // =========================================================================
     const NUM_SPARKLES = 192;
     const SHADOW_SIZE = 1024;
     let renderMode = 'gpu';
+    let closeUpCam = false;
     let gpuCtx = null;
     let meshes = null;
+    let heroMesh = null;
     let sparkleMesh = null;
     let cpuSparkles = [];
 
@@ -1157,10 +1310,15 @@
     }
 
     function buildFrameCamera(aspect) {
-      const eye = [state.camX, state.camY + 1.45, 14.8];
-      const target = [state.camX, state.camY - 0.15, 0.0];
+      const h = state.hero;
+      const eye = closeUpCam
+        ? [h.x + h.facing * 0.55, h.y + 1.45, 5.2]
+        : [state.camX, state.camY + 1.38, 13.8];
+      const target = closeUpCam
+        ? [h.x + h.facing * 0.15, h.y + 0.96, 0.0]
+        : [state.camX, state.camY - 0.12, 0.0];
       const view = mat4LookAt(eye, target, [0, 1, 0]);
-      const proj = mat4Perspective((44 * Math.PI) / 180, aspect, 0.2, 220.0);
+      const proj = mat4Perspective((42 * Math.PI) / 180, aspect, 0.2, 220.0);
       const viewProj = mat4Mul(proj, view);
       const invViewProj = mat4Invert(viewProj);
 
@@ -1171,7 +1329,7 @@
       return { eye, viewProj, invViewProj, lightViewProj };
     }
 
-    async function initWebGPU(wgslSources, atlasBitmap) {
+    async function initWebGPU(wgslSources, atlasBitmap, heroAtlasBitmap) {
       if (!navigator.gpu) return null;
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       if (!adapter) return null;
@@ -1185,14 +1343,22 @@
       const skyMod = mkMod(wgslSources['sw-sky.wgsl'], 'sw-sky');
       const shWorldMod = mkMod(wgslSources['sw-shadow-world.wgsl'], 'sw-sh-world');
       const shActorMod = mkMod(wgslSources['sw-shadow-actor.wgsl'], 'sw-sh-actor');
+      const shHeroMod = mkMod(wgslSources['sw-shadow-hero.wgsl'], 'sw-sh-hero');
       const worldMod = mkMod(wgslSources['sw-world.wgsl'], 'sw-world');
       const actorMod = mkMod(wgslSources['sw-actor.wgsl'], 'sw-actor');
+      const heroMod = mkMod(wgslSources['sw-hero.wgsl'], 'sw-hero');
       const spCompMod = mkMod(wgslSources['sw-sparkles-compute.wgsl'], 'sw-sp-comp');
       const spRendMod = mkMod(wgslSources['sw-sparkles.wgsl'], 'sw-sp-rend');
 
       const vbufLayout = {
         arrayStride: worldLayout.VERTEX_LAYOUT.arrayStride,
         attributes: worldLayout.VERTEX_LAYOUT.attributes.map((a) => ({
+          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
+        })),
+      };
+      const heroVbufLayout = {
+        arrayStride: heroLayout.VERTEX_LAYOUT.arrayStride,
+        attributes: heroLayout.VERTEX_LAYOUT.attributes.map((a) => ({
           shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
         })),
       };
@@ -1218,21 +1384,30 @@
       });
       const shWorldPipe = mkMeshPipe(shWorldMod, 'rgba8unorm');
       const shActorPipe = mkMeshPipe(shActorMod, 'rgba8unorm');
+      const shHeroPipe = mkMeshPipe(shHeroMod, 'rgba8unorm', heroVbufLayout);
       const worldPipe = mkMeshPipe(worldMod, format);
       const actorPipe = mkMeshPipe(actorMod, format);
+      const heroPipe = mkMeshPipe(heroMod, format, heroVbufLayout);
       const spRendPipe = mkMeshPipe(spRendMod, format, spVbufLayout);
       const spCompPipe = device.createComputePipeline({
         layout: 'auto',
         compute: { module: spCompMod, entryPoint: 'main' },
       });
 
-      // Upload PBR World Atlas (`tex_0`)
+      // Upload PBR World Atlas (`tex_0`) & 1024px Multi-View Hero Atlas (`heroTex`)
       const atlasTex = device.createTexture({
         size: [atlasBitmap.width, atlasBitmap.height, 1],
         format: 'rgba8unorm',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
       });
       device.queue.copyExternalImageToTexture({ source: atlasBitmap }, { texture: atlasTex }, [atlasBitmap.width, atlasBitmap.height]);
+
+      const heroTex = device.createTexture({
+        size: [heroAtlasBitmap.width, heroAtlasBitmap.height, 1],
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      device.queue.copyExternalImageToTexture({ source: heroAtlasBitmap }, { texture: heroTex }, [heroAtlasBitmap.width, heroAtlasBitmap.height]);
 
       // Create 1024x1024 real-time shadow map target (`tex_1`) + depth buffer
       const shadowTex = device.createTexture({
@@ -1275,13 +1450,38 @@
       for (const [name, m] of Object.entries(meshes)) {
         gpuMeshes[name] = uploadMesh(m, worldLayout);
       }
+      const gpuHeroMesh = uploadMesh(heroMesh, heroLayout);
       const gpuSparkleMesh = uploadMesh(sparkleMesh, spRenderLayout);
+
+      // 14-bone GPU Skeletal Skinning storage buffer (`array<Bone>`)
+      const boneStride = heroLayout.LAYOUT.Bone.stride;
+      const heroBonesBuf = device.createBuffer({
+        size: HERO_BONE_COUNT * boneStride,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const shHeroBg = device.createBindGroup({
+        layout: shHeroPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: { buffer: heroBonesBuf } },
+        ],
+      });
+      const heroBg = device.createBindGroup({
+        layout: heroPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: { buffer: heroBonesBuf } },
+          { binding: 2, resource: heroTex.createView() },
+          { binding: 3, resource: shadowTex.createView() },
+          { binding: 4, resource: sampler },
+        ],
+      });
 
       // Per-actor-type dynamic instance storage buffers (max 64 per category!)
       const MAX_PER_GROUP = 64;
       const actorStride = actorLayout.LAYOUT.Actor.stride;
       const actorGroups = {};
-      for (const name of ['hero', 'goomba', 'qblock', 'usedBlock', 'brick', 'coin', 'mushroom', 'platform', 'flag']) {
+      for (const name of ['goomba', 'qblock', 'usedBlock', 'brick', 'coin', 'mushroom', 'platform', 'flag']) {
         const instBuf = device.createBuffer({
           size: MAX_PER_GROUP * actorStride,
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -1352,13 +1552,14 @@
 
       return {
         device, context, canvas, format,
-        skyPipe, shWorldPipe, shActorPipe, worldPipe, actorPipe, spCompPipe, spRendPipe,
-        skyBg, shWorldBg, worldBg, spCompBg, spRendBg,
-        paramsBuf, spParamsBuf, sparkleBuf,
-        shadowTex, shadowDepth, gpuMeshes, gpuSparkleMesh, actorGroups,
+        skyPipe, shWorldPipe, shActorPipe, shHeroPipe, worldPipe, actorPipe, heroPipe, spCompPipe, spRendPipe,
+        skyBg, shWorldBg, shHeroBg, worldBg, heroBg, spCompBg, spRendBg,
+        paramsBuf, spParamsBuf, sparkleBuf, heroBonesBuf,
+        shadowTex, shadowDepth, gpuMeshes, gpuHeroMesh, gpuSparkleMesh, actorGroups,
         mainDepth: null, mainDepthW: 0, mainDepthH: 0,
         paramsStaging: new ArrayBuffer(worldLayout.LAYOUT.WorldParams.size),
         spParamsStaging: new ArrayBuffer(spComputeLayout.LAYOUT.SparkleParams.size),
+        bonesStaging: new ArrayBuffer(HERO_BONE_COUNT * boneStride),
       };
     }
 
@@ -1402,6 +1603,19 @@
         cameraX: state.camX,
       }, new DataView(g.spParamsStaging), 0);
       g.device.queue.writeBuffer(g.spParamsBuf, 0, g.spParamsStaging);
+
+      // Upload 14-bone GPU skeletal skinning palette for the Hero!
+      const hero = state.hero;
+      const heroVisible = !(state.won && state.winPhase >= 2) && !(hero.invuln > 0 && Math.floor(state.time * 18) % 2 === 0);
+      if (heroVisible) {
+        const skinMats = computeHeroBoneMatrices();
+        const boneStride = heroLayout.LAYOUT.Bone.stride;
+        const bdv = new DataView(g.bonesStaging);
+        for (let i = 0; i < HERO_BONE_COUNT; i++) {
+          heroLayout.packBone({ mat: skinMats[i] }, bdv, i * boneStride);
+        }
+        g.device.queue.writeBuffer(g.heroBonesBuf, 0, g.bonesStaging);
+      }
 
       // Pack all dynamic actors per category
       const groups = collectActorGroups();
@@ -1453,9 +1667,16 @@
           sp.setIndexBuffer(d.mesh.ib, 'uint32');
           sp.drawIndexed(d.mesh.indexCount, d.cnt);
         }
+        if (heroVisible) {
+          sp.setPipeline(g.shHeroPipe);
+          sp.setBindGroup(0, g.shHeroBg);
+          sp.setVertexBuffer(0, g.gpuHeroMesh.vb);
+          sp.setIndexBuffer(g.gpuHeroMesh.ib, 'uint32');
+          sp.drawIndexed(g.gpuHeroMesh.indexCount, 1);
+        }
         sp.end();
       }
-      // PASS 2: Main 3D Switch Diorama Frame (Sky + World PCF + Actors PCF + Zero-Copy Sparkles)
+      // PASS 2: Main 3D Switch Diorama Frame (Sky + World PCF + Actors PCF + 14-Bone Skinned PBR Hero + Sparkles)
       {
         const mp = enc.beginRenderPass({
           colorAttachments: [{
@@ -1484,6 +1705,14 @@
           mp.setVertexBuffer(0, d.mesh.vb);
           mp.setIndexBuffer(d.mesh.ib, 'uint32');
           mp.drawIndexed(d.mesh.indexCount, d.cnt);
+        }
+
+        if (heroVisible) {
+          mp.setPipeline(g.heroPipe);
+          mp.setBindGroup(0, g.heroBg);
+          mp.setVertexBuffer(0, g.gpuHeroMesh.vb);
+          mp.setIndexBuffer(g.gpuHeroMesh.ib, 'uint32');
+          mp.drawIndexed(g.gpuHeroMesh.indexCount, 1);
         }
 
         mp.setPipeline(g.spRendPipe);
@@ -1741,6 +1970,10 @@
       if (e.code === 'Digit2') { themeIdx = 1; syncThemePills(); }
       if (e.code === 'Digit3') { themeIdx = 2; syncThemePills(); }
       if (e.code === 'KeyP') { demoAI = !demoAI; syncAiBtn(); }
+      if (e.code === 'KeyC') {
+        closeUpCam = !closeUpCam;
+        showBanner(closeUpCam ? 'HERO CLOSE-UP' : 'PLATFORMER VIEW', closeUpCam ? '14-Bone GPU Skeletal Skinning + 16k-tri PBR Hero' : 'Classic 2.5D Kingdom Camera', 1.4);
+      }
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') keys.left = false;
@@ -1802,10 +2035,12 @@
     document.getElementById('btn-code').addEventListener('click', () => drawer.classList.toggle('open'));
     document.getElementById('btn-close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
 
-    // Bootstrap all assets & 7 shaders in parallel
+    // Bootstrap all assets & 9 shaders in parallel
     async function boot() {
       const files = [
         'SuperWorld.purs',
+        'sw-hero.wgsl',
+        'sw-shadow-hero.wgsl',
         'sw-world.wgsl',
         'sw-actor.wgsl',
         'sw-shadow-world.wgsl',
@@ -1814,9 +2049,11 @@
         'sw-sparkles-compute.wgsl',
         'sw-sparkles.wgsl',
       ];
-      const [packBuf, atlasBlob, ...texts] = await Promise.all([
+      const [packBuf, heroPackBuf, atlasBlob, heroAtlasBlob, ...texts] = await Promise.all([
         fetch('./dist/world-pack.bin').then((r) => r.arrayBuffer()),
+        fetch('./dist/hero-pack.bin').then((r) => r.arrayBuffer()),
         fetch('./dist/world-atlas.jpg').then((r) => r.blob()),
+        fetch('./dist/hero-atlas.jpg').then((r) => r.blob()),
         ...files.map((f) => fetch(`./dist/${f}`).then((r) => r.text())),
       ]);
       const sourceMap = {};
@@ -1839,13 +2076,17 @@
       bodyEl.textContent = sourceMap[files[0]];
 
       meshes = decodeWorldPack(packBuf);
+      heroMesh = decodeHeroPack(heroPackBuf);
       sparkleMesh = buildSparkleMesh();
       cpuSparkles = makeInitialSparkles();
-      const atlasBitmap = await createImageBitmap(atlasBlob);
+      const [atlasBitmap, heroAtlasBitmap] = await Promise.all([
+        createImageBitmap(atlasBlob),
+        createImageBitmap(heroAtlasBlob),
+      ]);
 
       resetLevel();
       try {
-        gpuCtx = await initWebGPU(sourceMap, atlasBitmap);
+        gpuCtx = await initWebGPU(sourceMap, atlasBitmap, heroAtlasBitmap);
       } catch (err) {
         console.warn('WebGPU init failed, using CPU fallback:', err);
         gpuCtx = null;

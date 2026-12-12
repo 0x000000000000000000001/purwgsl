@@ -109,6 +109,65 @@ export function decodeWorldPack(arrayBuffer) {
   return meshes;
 }
 
+// Decodes the 14-bone GPU-skinned PBR Hero mesh (`hero-pack.bin`, `PWHR` magic)
+// with bit-packed 4x8-bit joint indices (`joints: u32`) and normalized weights (`weights: u32`).
+export function decodeHeroPack(arrayBuffer) {
+  const dv = new DataView(arrayBuffer);
+  const magic = String.fromCharCode(
+    dv.getUint8(0),
+    dv.getUint8(1),
+    dv.getUint8(2),
+    dv.getUint8(3),
+  );
+  if (magic !== 'PWHR') {
+    throw new Error(`Invalid hero-pack.bin magic: ${magic}`);
+  }
+  const vertCount = dv.getUint32(4, true);
+  const idxCount = dv.getUint32(8, true);
+  const boneCount = dv.getUint32(12, true);
+  const minX = dv.getFloat32(16, true);
+  const minY = dv.getFloat32(20, true);
+  const minZ = dv.getFloat32(24, true);
+  const maxX = dv.getFloat32(28, true);
+  const maxY = dv.getFloat32(32, true);
+  const maxZ = dv.getFloat32(36, true);
+
+  const sx = (maxX - minX) / 65535.0;
+  const sy = (maxY - minY) / 65535.0;
+  const sz = (maxZ - minZ) / 65535.0;
+  const invU16 = 1.0 / 65535.0;
+
+  const verts = new Array(vertCount);
+  let off = 40;
+  for (let i = 0; i < vertCount; i++) {
+    const px = minX + dv.getUint16(off, true) * sx;
+    const py = minY + dv.getUint16(off + 2, true) * sy;
+    const pz = minZ + dv.getUint16(off + 4, true) * sz;
+    const u = dv.getUint16(off + 6, true) * invU16;
+    const v = dv.getUint16(off + 8, true) * invU16;
+    const nx = dv.getInt8(off + 10) / 127.0;
+    const ny = dv.getInt8(off + 11) / 127.0;
+    const nz = dv.getInt8(off + 12) / 127.0;
+    const matId = dv.getUint8(off + 13);
+    const joints = dv.getUint32(off + 16, true);
+    const weights = dv.getUint32(off + 20, true);
+    verts[i] = {
+      pos: [px, py, pz],
+      normal: [nx, ny, nz],
+      uv: [u, v],
+      joints,
+      weights,
+      matId,
+    };
+    off += 24;
+  }
+  const indices = new Uint32Array(idxCount);
+  for (let i = 0; i < idxCount; i++) {
+    indices[i] = dv.getUint16(off + i * 2, true);
+  }
+  return { verts, indices, boneCount };
+}
+
 // Faceted 3D diamond/octahedron particle mesh for GPU @compute coin stars, dust puffs,
 // shattered brick chunks, and victory fireworks!
 export function buildSparkleMesh() {

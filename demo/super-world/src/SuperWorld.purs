@@ -11,19 +11,26 @@ module SuperWorld
   , SparkleParams
   , SparkleVertex
   , SparkleVaryings
+  , Bone
+  , HeroVertex
+  , HeroVaryings
   , shadeWorldSky
   , vsWorldShadow
   , vsActorShadow
+  , vsHeroShadow
   , fsShadow
   , vsWorld
   , fsWorld
   , vsActor
   , fsActor
+  , vsHero
+  , fsHero
   , stepSparkle
   , vsSparkle
   , fsSparkle
   , module Purwgsl.Texture
   , module Purwgsl.Random
+  , module Purwgsl.UInt
   ) where
 
 import Prelude
@@ -33,6 +40,7 @@ import Purwgsl.Mat (Mat4, mulMat4Vec4)
 import Purwgsl.Math as Math
 import Purwgsl.Random (pcgHash, rand01)
 import Purwgsl.Texture (Sampler(..), Texture2D(..), sample2D)
+import Purwgsl.UInt (UInt, andU, fromInt, shrU, toInt, unpack4x8unorm)
 import Purwgsl.Vec
   ( Vec2(..)
   , Vec3(..)
@@ -154,6 +162,30 @@ type SparkleVaryings =
   , normal :: Vec3
   , color :: Vec3
   , glow :: Number
+  }
+
+-- | World-space skeletal skinning matrix (`M_world * M_bone_i * M_invBind_i`, 14 bones per hero).
+type Bone =
+  { mat :: Mat4
+  }
+
+-- | Compact 44-byte GPU-skinned hero vertex with bit-packed 4x8-bit `joints` and
+-- | `pack4x8unorm` `weights` decoded natively in WGSL via `Purwgsl.UInt`.
+type HeroVertex =
+  { pos :: Vec3
+  , normal :: Vec3
+  , uv :: Vec2
+  , joints :: UInt
+  , weights :: UInt
+  , matId :: Int
+  }
+
+type HeroVaryings =
+  { clipPos :: Vec4
+  , worldPos :: Vec3
+  , normal :: Vec3
+  , uv :: Vec2
+  , matId :: Int
   }
 
 -- =============================================================================
@@ -1025,6 +1057,216 @@ fsSparkle params v =
     ndotl = Math.maxF 0.0 (dot3 n lt.sunDir)
     lit = add3 (scale3 (0.55 + 0.55 * ndotl) v.color) (scale3 v.glow v.color)
     mapped = acesTonemap lit
+    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+
+-- =============================================================================
+-- SHADERS 8 & 9: 14-BONE GPU SKELETAL SKINNING HERO + SWITCH PBR & PCF SHADOWS
+-- =============================================================================
+
+-- | Pure 4-bone Linear Blend Skinning (LBS) using unpacked 8-bit bone weights.
+blendSkinnedVertex
+  :: Bone -> Bone -> Bone -> Bone -> Vec4 -> Vec3 -> Vec3 -> { worldPos :: Vec3, worldNorm :: Vec3 }
+blendSkinnedVertex b0 b1 b2 b3 wVec pos normal =
+  let
+    w0 = case wVec of Vec4 a _ _ _ -> a
+    w1 = case wVec of Vec4 _ b _ _ -> b
+    w2 = case wVec of Vec4 _ _ c _ -> c
+    w3 = case wVec of Vec4 _ _ _ d -> d
+    px = case pos of Vec3 x _ _ -> x
+    py = case pos of Vec3 _ y _ -> y
+    pz = case pos of Vec3 _ _ z -> z
+    nx = case normal of Vec3 x _ _ -> x
+    ny = case normal of Vec3 _ y _ -> y
+    nz = case normal of Vec3 _ _ z -> z
+    p4 = vec4 px py pz 1.0
+    n4 = vec4 nx ny nz 0.0
+    sp0 = mulMat4Vec4 b0.mat p4
+    sp1 = mulMat4Vec4 b1.mat p4
+    sp2 = mulMat4Vec4 b2.mat p4
+    sp3 = mulMat4Vec4 b3.mat p4
+    sn0 = mulMat4Vec4 b0.mat n4
+    sn1 = mulMat4Vec4 b1.mat n4
+    sn2 = mulMat4Vec4 b2.mat n4
+    sn3 = mulMat4Vec4 b3.mat n4
+    wx = (case sp0 of Vec4 x _ _ _ -> x) * w0 + (case sp1 of Vec4 x _ _ _ -> x) * w1 + (case sp2 of Vec4 x _ _ _ -> x) * w2 + (case sp3 of Vec4 x _ _ _ -> x) * w3
+    wy = (case sp0 of Vec4 _ y _ _ -> y) * w0 + (case sp1 of Vec4 _ y _ _ -> y) * w1 + (case sp2 of Vec4 _ y _ _ -> y) * w2 + (case sp3 of Vec4 _ y _ _ -> y) * w3
+    wz = (case sp0 of Vec4 _ _ z _ -> z) * w0 + (case sp1 of Vec4 _ _ z _ -> z) * w1 + (case sp2 of Vec4 _ _ z _ -> z) * w2 + (case sp3 of Vec4 _ _ z _ -> z) * w3
+    wnx = (case sn0 of Vec4 x _ _ _ -> x) * w0 + (case sn1 of Vec4 x _ _ _ -> x) * w1 + (case sn2 of Vec4 x _ _ _ -> x) * w2 + (case sn3 of Vec4 x _ _ _ -> x) * w3
+    wny = (case sn0 of Vec4 _ y _ _ -> y) * w0 + (case sn1 of Vec4 _ y _ _ -> y) * w1 + (case sn2 of Vec4 _ y _ _ -> y) * w2 + (case sn3 of Vec4 _ y _ _ -> y) * w3
+    wnz = (case sn0 of Vec4 _ _ z _ -> z) * w0 + (case sn1 of Vec4 _ _ z _ -> z) * w1 + (case sn2 of Vec4 _ _ z _ -> z) * w2 + (case sn3 of Vec4 _ _ z _ -> z) * w3
+  in
+    { worldPos: vec3 wx wy wz
+    , worldNorm: normalize3 (vec3 wnx wny wnz)
+    }
+
+-- | Shadow Pass for the 14-bone GPU-skinned Hero (animated limbs cast live PCF shadows!).
+vsHeroShadow :: WorldParams -> Array Bone -> Int -> HeroVertex -> ShadowVaryings
+vsHeroShadow params bones iid v =
+  let
+    base = iid * 14
+    mask = fromInt 255
+    j0 = toInt (andU v.joints mask)
+    j1 = toInt (andU (shrU v.joints (fromInt 8)) mask)
+    j2 = toInt (andU (shrU v.joints (fromInt 16)) mask)
+    j3 = toInt (andU (shrU v.joints (fromInt 24)) mask)
+    b0 = Buffer.index bones (base + j0)
+    b1 = Buffer.index bones (base + j1)
+    b2 = Buffer.index bones (base + j2)
+    b3 = Buffer.index bones (base + j3)
+    sk = blendSkinnedVertex b0 b1 b2 b3 (unpack4x8unorm v.weights) v.pos v.normal
+    wx = case sk.worldPos of Vec3 x _ _ -> x
+    wy = case sk.worldPos of Vec3 _ y _ -> y
+    wz = case sk.worldPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.lightViewProj (vec4 wx wy wz 1.0)
+    cz = case clipPos of Vec4 _ _ z _ -> z
+    cw = case clipPos of Vec4 _ _ _ w -> w
+  in
+    { clipPos, depth: cz / Math.maxF 0.0001 cw }
+
+-- | Main Pass `@vertex`: 4-bone GPU Skeletal Skinning with `UInt` bit-unpacked joints & weights.
+vsHero :: WorldParams -> Array Bone -> Int -> HeroVertex -> HeroVaryings
+vsHero params bones iid v =
+  let
+    base = iid * 14
+    mask = fromInt 255
+    j0 = toInt (andU v.joints mask)
+    j1 = toInt (andU (shrU v.joints (fromInt 8)) mask)
+    j2 = toInt (andU (shrU v.joints (fromInt 16)) mask)
+    j3 = toInt (andU (shrU v.joints (fromInt 24)) mask)
+    b0 = Buffer.index bones (base + j0)
+    b1 = Buffer.index bones (base + j1)
+    b2 = Buffer.index bones (base + j2)
+    b3 = Buffer.index bones (base + j3)
+    sk = blendSkinnedVertex b0 b1 b2 b3 (unpack4x8unorm v.weights) v.pos v.normal
+    wx = case sk.worldPos of Vec3 x _ _ -> x
+    wy = case sk.worldPos of Vec3 _ y _ -> y
+    wz = case sk.worldPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy wz 1.0)
+  in
+    { clipPos
+    , worldPos: sk.worldPos
+    , normal: sk.worldNorm
+    , uv: v.uv
+    , matId: v.matId
+    }
+
+-- | Main Pass `@fragment`: Studio PBR hero shading (`hero-atlas.jpg` tex_0 + 5-tap PCF shadow tex_1)
+-- | with per-material response (skin SSS, glossy corneal eye catchlight, velvet cap, matte denim, brass buttons).
+fsHero :: WorldParams -> Texture2D -> Texture2D -> Sampler -> HeroVaryings -> Vec4
+fsHero params heroTex shadowTex smp v =
+  let
+    lt = themeLight params.theme
+    n = normalize3 v.normal
+    viewDir = normalize3 (sub3 params.cameraPos v.worldPos)
+    halfDir = normalize3 (add3 lt.sunDir viewDir)
+    ny = case n of Vec3 _ y _ -> y
+
+    -- Sample 1024x1024 multi-view hero PBR albedo atlas (`tex_0`) and linearize sRGB
+    texS = sample2D heroTex smp v.uv
+    alb = pow3
+      (vec3 (case texS of Vec4 r _ _ _ -> r) (case texS of Vec4 _ g _ _ -> g) (case texS of Vec4 _ _ b _ -> b))
+      (vec3 2.15 2.15 2.15)
+
+    -- Real-time 5-tap PCF soft shadows (`tex_1`) with generous fill so hero face always pops brightly!
+    rawShadow = computeSoftShadow params.lightViewProj shadowTex smp v.worldPos n lt.sunDir
+    shadowVis = 0.42 + 0.58 * rawShadow
+
+    ndotl = dot3 n lt.sunDir
+    -- Friendly key + bounce + warm studio rim lighting
+    hemi = Math.clampF (ny * 0.5 + 0.5) 0.0 1.0
+    amb = scale3 1.25 (mix3 lt.ambientGround lt.ambientSky hemi)
+    ndotv = Math.maxF 0.0 (dot3 n viewDir)
+    fres = Math.pow (1.0 - ndotv) 2.9
+    rim = fres * (0.45 + 0.55 * Math.maxF 0.0 (ndotl + 0.35))
+    ndoth = Math.maxF 0.0 (dot3 n halfDir)
+
+    shaded = case v.matId of
+      -- 0: Expressive Warm Skin (subsurface wrap lighting + rosy shadow scatter!)
+      0 ->
+        let
+          wrapSkin = Math.clampF ((ndotl + 0.42) / 1.42) 0.0 1.0
+          sssBand = Math.clampF (1.0 - Math.abs ndotl * 1.4) 0.0 1.0 * 0.14
+          sssCol = mul3 alb (vec3 1.22 0.72 0.52)
+          spec = Math.pow ndoth 24.0 * 0.14 * shadowVis
+          lit = add3
+            (mul3 alb (add3 (scale3 1.15 amb) (scale3 (wrapSkin * shadowVis) lt.sunCol)))
+            (add3 (scale3 sssBand sssCol) (scale3 (spec + rim * 0.24) lt.sunCol))
+        in
+          lit
+
+      -- 1: Sparkling Glossy Eyes (crisp corneal catchlight highlight!)
+      1 ->
+        let
+          wrapEye = Math.clampF ((ndotl + 0.48) / 1.48) 0.0 1.0
+          catchlight = Math.pow ndoth 140.0 * 1.55 + Math.pow ndoth 28.0 * 0.28
+          lit = add3
+            (mul3 alb (add3 (scale3 1.28 amb) (scale3 (wrapEye * shadowVis) lt.sunCol)))
+            (scale3 catchlight (vec3 1.05 1.05 1.08))
+        in
+          lit
+
+      -- 2: Vibrant Red Peaked Cap & Crew-Neck Shirt (plush cloth sheen!)
+      2 ->
+        let
+          wrapCloth = Math.clampF ((ndotl + 0.32) / 1.32) 0.0 1.0
+          sheen = Math.pow (1.0 - ndotv) 2.2 * 0.22 * (0.4 + 0.6 * wrapCloth)
+          spec = Math.pow ndoth 18.0 * 0.12 * shadowVis
+          lit = add3
+            (mul3 alb (add3 (scale3 1.12 amb) (scale3 (wrapCloth * shadowVis) lt.sunCol)))
+            (add3 (scale3 sheen (add3 (scale3 0.55 alb) (vec3 0.45 0.35 0.35))) (scale3 (spec + rim * 0.22) lt.sunCol))
+        in
+          lit
+
+      -- 3: Tactile Cobalt Woven Denim Overalls (matte weave + soft fuzzy grazing rim!)
+      3 ->
+        let
+          wrapDenim = Math.clampF ((ndotl + 0.28) / 1.28) 0.0 1.0
+          fuzz = Math.pow (1.0 - ndotv) 2.5 * 0.28
+          lit = add3
+            (mul3 alb (add3 (scale3 1.10 amb) (scale3 (wrapDenim * shadowVis) lt.sunCol)))
+            (scale3 fuzz (mix3 alb (vec3 0.55 0.72 0.96) 0.45))
+        in
+          lit
+
+      -- 4: Gleaming Brass Overall Buttons (metallic gold specular!)
+      4 ->
+        let
+          wrapMet = Math.clampF ((ndotl + 0.25) / 1.25) 0.0 1.0
+          spec1 = Math.pow ndoth 48.0 * 1.15
+          spec2 = Math.pow ndoth 150.0 * 1.35
+          lit = add3
+            (mul3 alb (add3 (scale3 0.90 amb) (scale3 (wrapMet * shadowVis) lt.sunCol)))
+            (scale3 (spec1 * 0.6 + spec2 * 0.5) (vec3 1.28 1.02 0.44))
+        in
+          lit
+
+      -- 5: Plush Satin White 5-Finger Gloves
+      5 ->
+        let
+          wrapGlove = Math.clampF ((ndotl + 0.40) / 1.40) 0.0 1.0
+          spec = Math.pow ndoth 28.0 * 0.22 * shadowVis
+          lit = add3
+            (mul3 alb (add3 (scale3 1.22 amb) (scale3 (wrapGlove * shadowVis) lt.sunCol)))
+            (scale3 (spec + rim * 0.28) (vec3 1.0 1.0 1.04))
+        in
+          lit
+
+      -- 6: Semi-Gloss Stitched Brown Leather Boots & Fluffy Chestnut Hair
+      _ ->
+        let
+          wrapL = Math.clampF ((ndotl + 0.30) / 1.30) 0.0 1.0
+          specSoft = Math.pow ndoth 32.0 * 0.34 * shadowVis
+          specSharp = Math.pow ndoth 96.0 * 0.26 * rawShadow
+          lit = add3
+            (mul3 alb (add3 (scale3 1.12 amb) (scale3 (wrapL * shadowVis) lt.sunCol)))
+            (scale3 (specSoft + specSharp + rim * 0.24) lt.sunCol)
+        in
+          lit
+
+    -- Bright joyful Nintendo exposure lift so hero always reads clearly against sunlit sky & grass
+    mapped = acesTonemap (scale3 1.18 shaded)
     outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
   in
     vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0

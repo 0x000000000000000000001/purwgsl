@@ -17,19 +17,17 @@ var eqInt = {
   eq: eqIntImpl
 };
 
-// demo/super-world/output/Data.Number/foreign.js
-var isFiniteImpl = isFinite;
-var abs = Math.abs;
-var cos = Math.cos;
-var exp = Math.exp;
-var floor = Math.floor;
-var pow = /* @__PURE__ */ __name(function(n) {
-  return function(p) {
-    return Math.pow(n, p);
+// demo/super-world/output/Data.Int/foreign.js
+var fromNumberImpl = /* @__PURE__ */ __name(function(just) {
+  return function(nothing) {
+    return function(n) {
+      return (n | 0) === n ? just(n) : nothing;
+    };
   };
-}, "pow");
-var sin = Math.sin;
-var sqrt = Math.sqrt;
+}, "fromNumberImpl");
+var toNumber = /* @__PURE__ */ __name(function(n) {
+  return n;
+}, "toNumber");
 
 // demo/super-world/output/Control.Semigroupoid/index.js
 var semigroupoidFn = {
@@ -206,6 +204,96 @@ var fromMaybe = /* @__PURE__ */ __name(function(a) {
   return maybe(a)(identity1);
 }, "fromMaybe");
 
+// demo/super-world/output/Data.Number/foreign.js
+var isFiniteImpl = isFinite;
+var abs = Math.abs;
+var cos = Math.cos;
+var exp = Math.exp;
+var floor = Math.floor;
+var pow = /* @__PURE__ */ __name(function(n) {
+  return function(p) {
+    return Math.pow(n, p);
+  };
+}, "pow");
+var sin = Math.sin;
+var sqrt = Math.sqrt;
+
+// demo/super-world/output/Data.Int/index.js
+var top2 = /* @__PURE__ */ top(boundedInt);
+var bottom2 = /* @__PURE__ */ bottom(boundedInt);
+var fromNumber = /* @__PURE__ */ (function() {
+  return fromNumberImpl(Just.create)(Nothing.value);
+})();
+var unsafeClamp = /* @__PURE__ */ __name(function(x) {
+  if (!isFiniteImpl(x)) {
+    return 0;
+  }
+  ;
+  if (x >= toNumber(top2)) {
+    return top2;
+  }
+  ;
+  if (x <= toNumber(bottom2)) {
+    return bottom2;
+  }
+  ;
+  if (otherwise) {
+    return fromMaybe(0)(fromNumber(x));
+  }
+  ;
+  throw new Error("Failed pattern match at Data.Int (line 72, column 1 - line 72, column 29): " + [x.constructor.name]);
+}, "unsafeClamp");
+var floor2 = /* @__PURE__ */ __name(function($29) {
+  return unsafeClamp(floor($29));
+}, "floor");
+
+// demo/super-world/output/Purwgsl.Math/index.js
+var sqrt2 = sqrt;
+var sin2 = sin;
+var pow3 = pow;
+var minF = /* @__PURE__ */ __name(function(a) {
+  return function(b) {
+    var $4 = a < b;
+    if ($4) {
+      return a;
+    }
+    ;
+    return b;
+  };
+}, "minF");
+var maxF = /* @__PURE__ */ __name(function(a) {
+  return function(b) {
+    var $5 = a > b;
+    if ($5) {
+      return a;
+    }
+    ;
+    return b;
+  };
+}, "maxF");
+var fract = /* @__PURE__ */ __name(function(x) {
+  return x - floor(x);
+}, "fract");
+var floor3 = floor;
+var exp2 = exp;
+var cos2 = cos;
+var clampF = /* @__PURE__ */ __name(function(x) {
+  return function(lo) {
+    return function(hi) {
+      return maxF(lo)(minF(hi)(x));
+    };
+  };
+}, "clampF");
+var smoothstep = /* @__PURE__ */ __name(function(edge0) {
+  return function(edge1) {
+    return function(x) {
+      var t = clampF((x - edge0) / (edge1 - edge0))(0)(1);
+      return t * t * (3 - 2 * t);
+    };
+  };
+}, "smoothstep");
+var abs2 = abs;
+
 // demo/super-world/output/Purwgsl.Vec/index.js
 var Vec4 = /* @__PURE__ */ (function() {
   function Vec42(value0, value1, value2, value3) {
@@ -316,7 +404,7 @@ var scale3 = /* @__PURE__ */ __name(function(s) {
     return new Vec3(v.value0 * s, v.value1 * s, v.value2 * s);
   };
 }, "scale3");
-var pow3 = /* @__PURE__ */ __name(function(v) {
+var pow32 = /* @__PURE__ */ __name(function(v) {
   return function(v1) {
     return new Vec3(pow(v.value0)(v1.value0), pow(v.value1)(v1.value1), pow(v.value2)(v1.value2));
   };
@@ -481,94 +569,6 @@ var mat4 = /* @__PURE__ */ (function() {
 var mat3 = /* @__PURE__ */ (function() {
   return Mat3.create;
 })();
-
-// demo/super-world/output/Data.Int/foreign.js
-var fromNumberImpl = /* @__PURE__ */ __name(function(just) {
-  return function(nothing) {
-    return function(n) {
-      return (n | 0) === n ? just(n) : nothing;
-    };
-  };
-}, "fromNumberImpl");
-var toNumber = /* @__PURE__ */ __name(function(n) {
-  return n;
-}, "toNumber");
-
-// demo/super-world/output/Data.Int/index.js
-var top2 = /* @__PURE__ */ top(boundedInt);
-var bottom2 = /* @__PURE__ */ bottom(boundedInt);
-var fromNumber = /* @__PURE__ */ (function() {
-  return fromNumberImpl(Just.create)(Nothing.value);
-})();
-var unsafeClamp = /* @__PURE__ */ __name(function(x) {
-  if (!isFiniteImpl(x)) {
-    return 0;
-  }
-  ;
-  if (x >= toNumber(top2)) {
-    return top2;
-  }
-  ;
-  if (x <= toNumber(bottom2)) {
-    return bottom2;
-  }
-  ;
-  if (otherwise) {
-    return fromMaybe(0)(fromNumber(x));
-  }
-  ;
-  throw new Error("Failed pattern match at Data.Int (line 72, column 1 - line 72, column 29): " + [x.constructor.name]);
-}, "unsafeClamp");
-var floor2 = /* @__PURE__ */ __name(function($29) {
-  return unsafeClamp(floor($29));
-}, "floor");
-
-// demo/super-world/output/Purwgsl.Math/index.js
-var sqrt2 = sqrt;
-var sin2 = sin;
-var pow4 = pow;
-var minF = /* @__PURE__ */ __name(function(a) {
-  return function(b) {
-    var $4 = a < b;
-    if ($4) {
-      return a;
-    }
-    ;
-    return b;
-  };
-}, "minF");
-var maxF = /* @__PURE__ */ __name(function(a) {
-  return function(b) {
-    var $5 = a > b;
-    if ($5) {
-      return a;
-    }
-    ;
-    return b;
-  };
-}, "maxF");
-var fract = /* @__PURE__ */ __name(function(x) {
-  return x - floor(x);
-}, "fract");
-var floor3 = floor;
-var exp2 = exp;
-var cos2 = cos;
-var clampF = /* @__PURE__ */ __name(function(x) {
-  return function(lo) {
-    return function(hi) {
-      return maxF(lo)(minF(hi)(x));
-    };
-  };
-}, "clampF");
-var smoothstep = /* @__PURE__ */ __name(function(edge0) {
-  return function(edge1) {
-    return function(x) {
-      var t = clampF((x - edge0) / (edge1 - edge0))(0)(1);
-      return t * t * (3 - 2 * t);
-    };
-  };
-}, "smoothstep");
-var abs2 = abs;
 
 // demo/super-world/output/Purwgsl.Random/foreign.js
 var imul = /* @__PURE__ */ __name((a) => (b) => Math.imul(a, b), "imul");
@@ -803,6 +803,20 @@ var sample2D = /* @__PURE__ */ __name(function(v) {
   };
 }, "sample2D");
 
+// demo/super-world/output/Purwgsl.UInt/foreign.js
+var fromInt = /* @__PURE__ */ __name((x) => x >>> 0, "fromInt");
+var toInt = /* @__PURE__ */ __name((u) => u | 0, "toInt");
+var andU = /* @__PURE__ */ __name((a) => (b) => (a >>> 0 & b >>> 0) >>> 0, "andU");
+var shrU = /* @__PURE__ */ __name((a) => (b) => a >>> 0 >>> (b & 31) >>> 0, "shrU");
+var unpack4x8unormImpl = /* @__PURE__ */ __name((mkVec4) => (u) => {
+  const v = u >>> 0;
+  const dec = /* @__PURE__ */ __name((shift) => Math.fround((v >>> shift & 255) / 255), "dec");
+  return mkVec4(dec(0))(dec(8))(dec(16))(dec(24));
+}, "unpack4x8unormImpl");
+
+// demo/super-world/output/Purwgsl.UInt/index.js
+var unpack4x8unorm = /* @__PURE__ */ unpack4x8unormImpl(vec4);
+
 // demo/super-world/output/SuperWorld/index.js
 var SunnyMeadow = /* @__PURE__ */ (function() {
   function SunnyMeadow2(value0) {
@@ -965,7 +979,7 @@ var vsSparkle = /* @__PURE__ */ __name(function(params) {
             };
           }
           ;
-          throw new Error("Failed pattern match at SuperWorld (line 992, column 14 - line 1006, column 68): " + [sp.kind.constructor.name]);
+          throw new Error("Failed pattern match at SuperWorld (line 1024, column 14 - line 1038, column 68): " + [sp.kind.constructor.name]);
         })();
         var tLife = clampF(sp.life / maxF(0.05)(sp.maxLife))(0)(1);
         var s = sin2(sp.phase);
@@ -1037,7 +1051,7 @@ var themeLight = /* @__PURE__ */ __name(function(theme) {
     };
   }
   ;
-  throw new Error("Failed pattern match at SuperWorld (line 178, column 20 - line 217, column 6): " + [theme.constructor.name]);
+  throw new Error("Failed pattern match at SuperWorld (line 210, column 20 - line 249, column 6): " + [theme.constructor.name]);
 }, "themeLight");
 var stepSparkle = /* @__PURE__ */ __name(function(params) {
   return function(sp) {
@@ -1149,7 +1163,7 @@ var stepSparkle = /* @__PURE__ */ __name(function(params) {
         return vec3(sp.vel.value0 * 0.95)(sp.vel.value1 - 5.2 * params.dt)(sp.vel.value2 * 0.95);
       }
       ;
-      throw new Error("Failed pattern match at SuperWorld (line 947, column 19 - line 958, column 64): " + [sp.kind.constructor.name]);
+      throw new Error("Failed pattern match at SuperWorld (line 979, column 19 - line 990, column 64): " + [sp.kind.constructor.name]);
     })();
     var nextPos = add3(sp.pos)(scale3(params.dt)(nextVel));
     return {
@@ -1553,6 +1567,91 @@ var cloudPuff = /* @__PURE__ */ __name(function(x) {
     };
   };
 }, "cloudPuff");
+var blendSkinnedVertex = /* @__PURE__ */ __name(function(b0) {
+  return function(b1) {
+    return function(b2) {
+      return function(b3) {
+        return function(wVec) {
+          return function(pos) {
+            return function(normal) {
+              var p4 = vec4(pos.value0)(pos.value1)(pos.value2)(1);
+              var sp0 = mulMat4Vec4(b0.mat)(p4);
+              var sp1 = mulMat4Vec4(b1.mat)(p4);
+              var sp2 = mulMat4Vec4(b2.mat)(p4);
+              var sp3 = mulMat4Vec4(b3.mat)(p4);
+              var wx = sp0.value0 * wVec.value0 + sp1.value0 * wVec.value1 + sp2.value0 * wVec.value2 + sp3.value0 * wVec.value3;
+              var wy = sp0.value1 * wVec.value0 + sp1.value1 * wVec.value1 + sp2.value1 * wVec.value2 + sp3.value1 * wVec.value3;
+              var wz = sp0.value2 * wVec.value0 + sp1.value2 * wVec.value1 + sp2.value2 * wVec.value2 + sp3.value2 * wVec.value3;
+              var n4 = vec4(normal.value0)(normal.value1)(normal.value2)(0);
+              var sn0 = mulMat4Vec4(b0.mat)(n4);
+              var sn1 = mulMat4Vec4(b1.mat)(n4);
+              var sn2 = mulMat4Vec4(b2.mat)(n4);
+              var sn3 = mulMat4Vec4(b3.mat)(n4);
+              var wnx = sn0.value0 * wVec.value0 + sn1.value0 * wVec.value1 + sn2.value0 * wVec.value2 + sn3.value0 * wVec.value3;
+              var wny = sn0.value1 * wVec.value0 + sn1.value1 * wVec.value1 + sn2.value1 * wVec.value2 + sn3.value1 * wVec.value3;
+              var wnz = sn0.value2 * wVec.value0 + sn1.value2 * wVec.value1 + sn2.value2 * wVec.value2 + sn3.value2 * wVec.value3;
+              return {
+                worldPos: vec3(wx)(wy)(wz),
+                worldNorm: normalize3(vec3(wnx)(wny)(wnz))
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+}, "blendSkinnedVertex");
+var vsHero = /* @__PURE__ */ __name(function(params) {
+  return function(bones) {
+    return function(iid) {
+      return function(v) {
+        var mask = fromInt(255);
+        var j3 = toInt(andU(shrU(v.joints)(fromInt(24)))(mask));
+        var j2 = toInt(andU(shrU(v.joints)(fromInt(16)))(mask));
+        var j1 = toInt(andU(shrU(v.joints)(fromInt(8)))(mask));
+        var j0 = toInt(andU(v.joints)(mask));
+        var base = iid * 14 | 0;
+        var b3 = index(bones)(base + j3 | 0);
+        var b2 = index(bones)(base + j2 | 0);
+        var b1 = index(bones)(base + j1 | 0);
+        var b0 = index(bones)(base + j0 | 0);
+        var sk = blendSkinnedVertex(b0)(b1)(b2)(b3)(unpack4x8unorm(v.weights))(v.pos)(v.normal);
+        var clipPos = mulMat4Vec4(params.viewProj)(vec4(sk.worldPos.value0)(sk.worldPos.value1)(sk.worldPos.value2)(1));
+        return {
+          clipPos,
+          worldPos: sk.worldPos,
+          normal: sk.worldNorm,
+          uv: v.uv,
+          matId: v.matId
+        };
+      };
+    };
+  };
+}, "vsHero");
+var vsHeroShadow = /* @__PURE__ */ __name(function(params) {
+  return function(bones) {
+    return function(iid) {
+      return function(v) {
+        var mask = fromInt(255);
+        var j3 = toInt(andU(shrU(v.joints)(fromInt(24)))(mask));
+        var j2 = toInt(andU(shrU(v.joints)(fromInt(16)))(mask));
+        var j1 = toInt(andU(shrU(v.joints)(fromInt(8)))(mask));
+        var j0 = toInt(andU(v.joints)(mask));
+        var base = iid * 14 | 0;
+        var b3 = index(bones)(base + j3 | 0);
+        var b2 = index(bones)(base + j2 | 0);
+        var b1 = index(bones)(base + j1 | 0);
+        var b0 = index(bones)(base + j0 | 0);
+        var sk = blendSkinnedVertex(b0)(b1)(b2)(b3)(unpack4x8unorm(v.weights))(v.pos)(v.normal);
+        var clipPos = mulMat4Vec4(params.lightViewProj)(vec4(sk.worldPos.value0)(sk.worldPos.value1)(sk.worldPos.value2)(1));
+        return {
+          clipPos,
+          depth: clipPos.value2 / maxF(1e-4)(clipPos.value3)
+        };
+      };
+    };
+  };
+}, "vsHeroShadow");
 var acesTonemap = /* @__PURE__ */ __name(function(col) {
   var tm = /* @__PURE__ */ __name(function(v) {
     return clampF(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14))(0)(1);
@@ -1565,7 +1664,7 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
       return function(smp) {
         return function(v) {
           var viewDir = normalize3(sub3(params.cameraPos)(v.worldPos));
-          var tintLin = pow3(clamp3(v.tint)(vec3(0)(0)(0))(vec3(1.5)(1.5)(1.5)))(vec3(2.2)(2.2)(2.2));
+          var tintLin = pow32(clamp3(v.tint)(vec3(0)(0)(0))(vec3(1.5)(1.5)(1.5)))(vec3(2.2)(2.2)(2.2));
           var n = normalize3(v.normal);
           var lt = themeLight(params.theme);
           var ndotl = dot3(n)(lt.sunDir);
@@ -1574,14 +1673,14 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
           var shadowVis = 0.28 + 0.72 * rawShadow;
           var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
           var halfDir = normalize3(add3(lt.sunDir)(viewDir));
-          var fres = pow4(1 - maxF(0)(dot3(n)(viewDir)))(2.8);
+          var fres = pow3(1 - maxF(0)(dot3(n)(viewDir)))(2.8);
           var rim = fres * (0.4 + 0.6 * maxF(0)(ndotl + 0.4));
           var amb = mix3(lt.ambientGround)(lt.ambientSky)(hemi);
           var shaded = (function() {
             if (v.partId === 6) {
               var texS = sample2D(atlasTex)(smp)(v.uv);
-              var texLin = pow3(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
-              var spec = pow4(maxF(0)(dot3(n)(halfDir)))(36) * 0.38 * shadowVis;
+              var texLin = pow32(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
+              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(36) * 0.38 * shadowVis;
               var base = mul3(texLin)(v.tint);
               var warmPulse = scale3(v.glow * (0.65 + 1.15 * lt.nightFactor))(mul3(base)(vec3(1.15)(0.9)(0.35)));
               var lit = add3(mul3(base)(add3(scale3(1.05)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(spec + rim * 0.18)(lt.sunCol))(warmPulse));
@@ -1589,27 +1688,108 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
             }
             ;
             if (v.partId === 7) {
-              var spec2 = pow4(maxF(0)(dot3(n)(halfDir)))(160) * 1.55;
-              var spec1 = pow4(maxF(0)(dot3(n)(halfDir)))(38) * 1.25;
+              var spec2 = pow3(maxF(0)(dot3(n)(halfDir)))(160) * 1.55;
+              var spec1 = pow3(maxF(0)(dot3(n)(halfDir)))(38) * 1.25;
               var refl = reflect3(scale3(-1)(viewDir))(n);
               var envCol = mix3(vec3(0.9)(0.58)(0.06))(lt.skyHorizon)(clampF(refl.value1 * 0.5 + 0.5)(0)(1));
               var lit = add3(mul3(tintLin)(add3(scale3(0.72)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(spec1 * 0.65 + spec2 * 0.55)(vec3(1.28)(1.04)(0.42)))(scale3(0.24 + fres * 0.38)(envCol)));
               return lit;
             }
             ;
-            var specSoft = pow4(maxF(0)(dot3(n)(halfDir)))(24) * 0.32 * shadowVis;
-            var specGloss = pow4(maxF(0)(dot3(n)(halfDir)))(96) * 0.42 * rawShadow;
+            var specSoft = pow3(maxF(0)(dot3(n)(halfDir)))(24) * 0.32 * shadowVis;
+            var specGloss = pow3(maxF(0)(dot3(n)(halfDir)))(96) * 0.42 * rawShadow;
             var lit = add3(mul3(tintLin)(add3(scale3(1.08)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(specSoft + specGloss)(lt.sunCol))(scale3(rim * 0.36)(add3(scale3(0.45)(lt.sunCol))(vec3(0.55)(0.55)(0.55)))));
             return lit;
           })();
           var mapped = acesTonemap(shaded);
-          var outRgb = pow3(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
           return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
         };
       };
     };
   };
 }, "fsActor");
+var fsHero = /* @__PURE__ */ __name(function(params) {
+  return function(heroTex) {
+    return function(shadowTex) {
+      return function(smp) {
+        return function(v) {
+          var viewDir = normalize3(sub3(params.cameraPos)(v.worldPos));
+          var texS = sample2D(heroTex)(smp)(v.uv);
+          var n = normalize3(v.normal);
+          var ndotv = maxF(0)(dot3(n)(viewDir));
+          var lt = themeLight(params.theme);
+          var ndotl = dot3(n)(lt.sunDir);
+          var rawShadow = computeSoftShadow(params.lightViewProj)(shadowTex)(smp)(v.worldPos)(n)(lt.sunDir);
+          var shadowVis = 0.42 + 0.58 * rawShadow;
+          var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
+          var halfDir = normalize3(add3(lt.sunDir)(viewDir));
+          var ndoth = maxF(0)(dot3(n)(halfDir));
+          var fres = pow3(1 - ndotv)(2.9);
+          var rim = fres * (0.45 + 0.55 * maxF(0)(ndotl + 0.35));
+          var amb = scale3(1.25)(mix3(lt.ambientGround)(lt.ambientSky)(hemi));
+          var alb = pow32(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
+          var shaded = (function() {
+            if (v.matId === 0) {
+              var wrapSkin = clampF((ndotl + 0.42) / 1.42)(0)(1);
+              var sssCol = mul3(alb)(vec3(1.22)(0.72)(0.52));
+              var sssBand = clampF(1 - abs2(ndotl) * 1.4)(0)(1) * 0.14;
+              var spec = pow3(ndoth)(24) * 0.14 * shadowVis;
+              var lit = add3(mul3(alb)(add3(scale3(1.15)(amb))(scale3(wrapSkin * shadowVis)(lt.sunCol))))(add3(scale3(sssBand)(sssCol))(scale3(spec + rim * 0.24)(lt.sunCol)));
+              return lit;
+            }
+            ;
+            if (v.matId === 1) {
+              var wrapEye = clampF((ndotl + 0.48) / 1.48)(0)(1);
+              var catchlight = pow3(ndoth)(140) * 1.55 + pow3(ndoth)(28) * 0.28;
+              var lit = add3(mul3(alb)(add3(scale3(1.28)(amb))(scale3(wrapEye * shadowVis)(lt.sunCol))))(scale3(catchlight)(vec3(1.05)(1.05)(1.08)));
+              return lit;
+            }
+            ;
+            if (v.matId === 2) {
+              var wrapCloth = clampF((ndotl + 0.32) / 1.32)(0)(1);
+              var spec = pow3(ndoth)(18) * 0.12 * shadowVis;
+              var sheen = pow3(1 - ndotv)(2.2) * 0.22 * (0.4 + 0.6 * wrapCloth);
+              var lit = add3(mul3(alb)(add3(scale3(1.12)(amb))(scale3(wrapCloth * shadowVis)(lt.sunCol))))(add3(scale3(sheen)(add3(scale3(0.55)(alb))(vec3(0.45)(0.35)(0.35))))(scale3(spec + rim * 0.22)(lt.sunCol)));
+              return lit;
+            }
+            ;
+            if (v.matId === 3) {
+              var wrapDenim = clampF((ndotl + 0.28) / 1.28)(0)(1);
+              var fuzz = pow3(1 - ndotv)(2.5) * 0.28;
+              var lit = add3(mul3(alb)(add3(scale3(1.1)(amb))(scale3(wrapDenim * shadowVis)(lt.sunCol))))(scale3(fuzz)(mix3(alb)(vec3(0.55)(0.72)(0.96))(0.45)));
+              return lit;
+            }
+            ;
+            if (v.matId === 4) {
+              var wrapMet = clampF((ndotl + 0.25) / 1.25)(0)(1);
+              var spec2 = pow3(ndoth)(150) * 1.35;
+              var spec1 = pow3(ndoth)(48) * 1.15;
+              var lit = add3(mul3(alb)(add3(scale3(0.9)(amb))(scale3(wrapMet * shadowVis)(lt.sunCol))))(scale3(spec1 * 0.6 + spec2 * 0.5)(vec3(1.28)(1.02)(0.44)));
+              return lit;
+            }
+            ;
+            if (v.matId === 5) {
+              var wrapGlove = clampF((ndotl + 0.4) / 1.4)(0)(1);
+              var spec = pow3(ndoth)(28) * 0.22 * shadowVis;
+              var lit = add3(mul3(alb)(add3(scale3(1.22)(amb))(scale3(wrapGlove * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.28)(vec3(1)(1)(1.04)));
+              return lit;
+            }
+            ;
+            var wrapL = clampF((ndotl + 0.3) / 1.3)(0)(1);
+            var specSoft = pow3(ndoth)(32) * 0.34 * shadowVis;
+            var specSharp = pow3(ndoth)(96) * 0.26 * rawShadow;
+            var lit = add3(mul3(alb)(add3(scale3(1.12)(amb))(scale3(wrapL * shadowVis)(lt.sunCol))))(scale3(specSoft + specSharp + rim * 0.24)(lt.sunCol));
+            return lit;
+          })();
+          var mapped = acesTonemap(scale3(1.18)(shaded));
+          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+          return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+        };
+      };
+    };
+  };
+}, "fsHero");
 var fsSparkle = /* @__PURE__ */ __name(function(params) {
   return function(v) {
     var n = normalize3(v.normal);
@@ -1617,7 +1797,7 @@ var fsSparkle = /* @__PURE__ */ __name(function(params) {
     var ndotl = maxF(0)(dot3(n)(lt.sunDir));
     var lit = add3(scale3(0.55 + 0.55 * ndotl)(v.color))(scale3(v.glow)(v.color));
     var mapped = acesTonemap(lit);
-    var outRgb = pow3(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+    var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
     return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
   };
 }, "fsSparkle");
@@ -1627,9 +1807,9 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
       return function(smp) {
         return function(v) {
           var viewDir = normalize3(sub3(params.cameraPos)(v.worldPos));
-          var tintLin = pow3(clamp3(v.tint)(vec3(0)(0)(0))(vec3(1.5)(1.5)(1.5)))(vec3(2.2)(2.2)(2.2));
+          var tintLin = pow32(clamp3(v.tint)(vec3(0)(0)(0))(vec3(1.5)(1.5)(1.5)))(vec3(2.2)(2.2)(2.2));
           var texS = sample2D(atlasTex)(smp)(v.uv);
-          var texLin = pow3(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
+          var texLin = pow32(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
           var n = normalize3(v.normal);
           var lt = themeLight(params.theme);
           var ndotl = dot3(n)(lt.sunDir);
@@ -1638,29 +1818,29 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
           var shadowVis = 0.2 + 0.8 * rawShadow;
           var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
           var halfDir = normalize3(add3(lt.sunDir)(viewDir));
-          var fres = pow4(1 - maxF(0)(dot3(n)(viewDir)))(3.2);
+          var fres = pow3(1 - maxF(0)(dot3(n)(viewDir)))(3.2);
           var rim = fres * (0.35 + 0.65 * maxF(0)(ndotl + 0.3));
           var depthDist = maxF(0)(-v.worldPos.value2 - 4);
           var fogAmt = clampF(1 - exp2(-depthDist * 0.022))(0)(0.58);
           var amb = mix3(lt.ambientGround)(lt.ambientSky)(hemi);
           var shaded = (function() {
             if (v.partId === 0) {
-              var spec = pow4(maxF(0)(dot3(n)(halfDir)))(18) * 0.14 * rawShadow;
+              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(18) * 0.14 * rawShadow;
               var base = mul3(texLin)(v.tint);
               var lit = add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.2)(lt.sunCol));
               return lit;
             }
             ;
             if (v.partId === 1) {
-              var spec = pow4(maxF(0)(dot3(n)(halfDir)))(24) * 0.12 * rawShadow;
+              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(24) * 0.12 * rawShadow;
               var base = mul3(texLin)(v.tint);
               var lit = add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.1)(lt.sunCol));
               return lit;
             }
             ;
             if (v.partId === 2) {
-              var specSharp = pow4(maxF(0)(dot3(n)(halfDir)))(120) * 1.15 * rawShadow;
-              var specBroad = pow4(maxF(0)(dot3(n)(halfDir)))(22) * 0.55 * shadowVis;
+              var specSharp = pow3(maxF(0)(dot3(n)(halfDir)))(120) * 1.15 * rawShadow;
+              var specBroad = pow3(maxF(0)(dot3(n)(halfDir)))(22) * 0.55 * shadowVis;
               var refl = reflect3(scale3(-1)(viewDir))(n);
               var skyRefl = mix3(lt.skyHorizon)(lt.skyZenith)(clampF(refl.value1 * 0.5 + 0.5)(0)(1));
               var lit = add3(mul3(tintLin)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(specBroad + specSharp)(vec3(1)(1)(1)))(scale3(fres * 0.22)(skyRefl)));
@@ -1668,14 +1848,14 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
             }
             ;
             if (v.partId === 3) {
-              var spec = pow4(maxF(0)(dot3(n)(halfDir)))(64) * 1.05 * shadowVis;
+              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(64) * 1.05 * shadowVis;
               var lit = add3(mul3(tintLin)(add3(scale3(0.85)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.3)(add3(scale3(0.55)(tintLin))(vec3(0.45)(0.45)(0.45))));
               return lit;
             }
             ;
             if (v.partId === 4) {
               var base = mul3(texLin)(v.tint);
-              var backlit = pow4(maxF(0)(dot3(scale3(-1)(viewDir))(lt.sunDir)))(3) * 0.42 * rawShadow;
+              var backlit = pow3(maxF(0)(dot3(scale3(-1)(viewDir))(lt.sunDir)))(3) * 0.42 * rawShadow;
               var sss = scale3(backlit + maxF(0)(0.35 - ndotl) * 0.16)(mul3(base)(vec3(1.18)(1.25)(0.65)));
               var lit = add3(mul3(base)(add3(scale3(1.08)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(sss);
               return lit;
@@ -1687,8 +1867,8 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
               var w2 = cos2(v.worldPos.value2 * 2.9 - cos2(v.worldPos.value0 * 1.6) * 1.3 - params.time * 2.1);
               var w1 = sin2(v.worldPos.value0 * 2.4 + sin2(v.worldPos.value2 * 1.3) * 1.4 + params.time * 2.6);
               var wn = normalize3(vec3((w1 + w3 * 0.4) * 0.14)(1)((w2 - w3 * 0.4) * 0.14));
-              var wfres = pow4(1 - maxF(0)(dot3(wn)(viewDir)))(2.4);
-              var sparkle = pow4(maxF(0)(dot3(wn)(wHalf)))(64) * 1.85 * rawShadow;
+              var wfres = pow3(1 - maxF(0)(dot3(wn)(viewDir)))(2.4);
+              var sparkle = pow3(maxF(0)(dot3(wn)(wHalf)))(64) * 1.85 * rawShadow;
               var skyBounce = mix3(lt.skyHorizon)(lt.skyZenith)(0.5);
               var glint = smoothstep(0.55)(0.96)(w1 * w2);
               var caustic = 0.8 + 0.24 * (w1 * w2);
@@ -1702,7 +1882,7 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
           })();
           var hazeCol = mix3(shaded)(lt.fogCol)(fogAmt);
           var mapped = acesTonemap(hazeCol);
-          var outRgb = pow3(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
           return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
         };
       };
@@ -1732,7 +1912,7 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var skyBase = mix3(skyLo)(lt.skyZenith)(smoothstep(0.34)(0.96)(upT));
     var sunDot = maxF(0)(dot3(rayDir)(lt.sunDir));
     var sunDisc = smoothstep(0.9965)(0.9988)(sunDot);
-    var sunHalo = pow4(sunDot)(14) * 0.36 + pow4(sunDot)(96) * 0.55;
+    var sunHalo = pow3(sunDot)(14) * 0.36 + pow3(sunDot)(96) * 0.55;
     var sunCol = add3(scale3(sunHalo)(lt.sunCol))(scale3(sunDisc * 2.2)(vec3(1.15)(1.1)(0.95)));
     var mX = rayDir.value0 * 2.8 + params.cameraPos.value0 * 0.025;
     var mRidge = 0.04 + 0.075 * sin2(mX * 1.15 + 0.6) + 0.042 * cos2(mX * 2.45 - 0.8) + 0.022 * sin2(mX * 4.3 + 1.2);
@@ -1755,8 +1935,8 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var starHash = fract(sin2(starU * 127.1 + starV * 311.7) * 43758.5453);
     var twinkle = 0.65 + 0.35 * sin2(params.time * 3.4 + starHash * 28);
     var starMask = (function() {
-      var $405 = starHash > 0.972 && rayDir.value1 > 0.02;
-      if ($405) {
+      var $635 = starHash > 0.972 && rayDir.value1 > 0.02;
+      if ($635) {
         return (1 - smoothstep(0.04)(0.24)(starDist)) * twinkle * lt.nightFactor;
       }
       ;
@@ -1768,7 +1948,7 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var c3 = mix3(c2)(cloudColor)(cloudAlpha * 0.92);
     var c4 = mix3(c3)(mCol)(mMask * 0.72);
     var mapped = acesTonemap(c4);
-    var outRgb = pow3(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+    var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
     return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
   };
 }, "shadeWorldSky");
@@ -1791,7 +1971,10 @@ export {
   Vec3,
   Vec3i,
   Vec4,
+  andU,
+  fromInt,
   fsActor,
+  fsHero,
   fsShadow,
   fsSparkle,
   fsWorld,
@@ -1806,13 +1989,18 @@ export {
   sample2D,
   sample3D,
   shadeWorldSky,
+  shrU,
   stepSparkle,
+  toInt,
+  unpack4x8unorm,
   vec2,
   vec3,
   vec3i,
   vec4,
   vsActor,
   vsActorShadow,
+  vsHero,
+  vsHeroShadow,
   vsSparkle,
   vsWorld,
   vsWorldShadow

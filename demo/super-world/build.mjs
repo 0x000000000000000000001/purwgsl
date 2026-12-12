@@ -57,11 +57,17 @@ if (!Array.isArray(corefn.dataDecls) || !Array.isArray(corefn.typeTable)) {
 
 fs.mkdirSync(distDir, { recursive: true });
 const purwgslBin = path.join(repoRoot, 'bin/purwgsl');
+const purwgslJs = path.join(repoRoot, 'bin/purwgsl.js');
+const useJsCli = fs.existsSync(purwgslJs) && (!fs.existsSync(purwgslBin) || fs.statSync(purwgslJs).mtimeMs > fs.statSync(purwgslBin).mtimeMs);
 const outDir = path.join(demoDir, 'output');
 
 function compileShader(label, extraArgs) {
   console.log(`[super-world:build] Compiling ${label}...`);
-  const res = spawnSync(purwgslBin, ['--output', outDir, '--main', 'SuperWorld', ...extraArgs, '--verbose'], {
+  const cmd = useJsCli ? process.execPath : purwgslBin;
+  const args = useJsCli
+    ? ['--stack-size=4096', purwgslJs, '--output', outDir, '--main', 'SuperWorld', ...extraArgs, '--verbose']
+    : ['--output', outDir, '--main', 'SuperWorld', ...extraArgs, '--verbose'];
+  const res = spawnSync(cmd, args, {
     stdio: 'inherit',
   });
   if (res.status !== 0) {
@@ -144,12 +150,37 @@ compileShader('sw-sparkles.wgsl (zero-copy instanced 3D sparkles)', [
   '--layout', path.join(distDir, 'sw-sparkles.layout.js'),
 ]);
 
+// 8. Real-time Shadow Map Pass 1c: 14-Bone GPU-Skinned Hero depth baker (@vertex + @fragment)
+compileShader('sw-shadow-hero.wgsl (14-bone GPU skeletal skinning shadow pass)', [
+  '--vertex', 'vsHeroShadow',
+  '--fragment', 'fsShadow',
+  '--params-name', 'WorldParams',
+  '--instance-name', 'Bone',
+  '--vertex-name', 'HeroVertex',
+  '--varyings-name', 'ShadowVaryings',
+  '--out', path.join(distDir, 'sw-shadow-hero.wgsl'),
+  '--layout', path.join(distDir, 'sw-shadow-hero.layout.js'),
+]);
+
+// 9. Main Pass 2c: 14-Bone GPU-Skinned PBR Hero (1024px multi-view atlas + 5-tap PCF soft shadows)
+compileShader('sw-hero.wgsl (14-bone GPU skeletal skinning + Switch PBR hero)', [
+  '--vertex', 'vsHero',
+  '--fragment', 'fsHero',
+  '--params-name', 'WorldParams',
+  '--instance-name', 'Bone',
+  '--vertex-name', 'HeroVertex',
+  '--varyings-name', 'HeroVaryings',
+  '--out', path.join(distDir, 'sw-hero.wgsl'),
+  '--layout', path.join(distDir, 'sw-hero.layout.js'),
+]);
+
 const cpuEntry = `
 export * from './output/SuperWorld/index.js';
 export { Vec2, Vec3, Vec4, Vec2i, Vec3i, vec2, vec3, vec4, vec3i } from './output/Purwgsl.Vec/index.js';
 export { Mat3, Mat4, mat3, mat4 } from './output/Purwgsl.Mat/index.js';
 export { Texture2D, Texture3D, LinearRepeat, LinearClamp, sample2D, sample3D } from './output/Purwgsl.Texture/index.js';
 export { pcgHash, hash2i, hash3i, rand01, randRange, randVec3 } from './output/Purwgsl.Random/index.js';
+export { fromInt, toInt, andU, shrU, unpack4x8unorm } from './output/Purwgsl.UInt/index.js';
 `;
 await esbuild({
   stdin: {
@@ -169,6 +200,8 @@ fs.copyFileSync(path.join(demoDir, 'mesh.js'), path.join(distDir, 'mesh.js'));
 fs.copyFileSync(path.join(demoDir, 'level-data.js'), path.join(distDir, 'level-data.js'));
 fs.copyFileSync(path.join(demoDir, 'assets/world-pack.bin'), path.join(distDir, 'world-pack.bin'));
 fs.copyFileSync(path.join(demoDir, 'assets/world-atlas.jpg'), path.join(distDir, 'world-atlas.jpg'));
+fs.copyFileSync(path.join(demoDir, 'assets/hero-pack.bin'), path.join(distDir, 'hero-pack.bin'));
+fs.copyFileSync(path.join(demoDir, 'assets/hero-atlas.jpg'), path.join(distDir, 'hero-atlas.jpg'));
 fs.copyFileSync(path.join(demoDir, 'assets/CREDITS.txt'), path.join(distDir, 'CREDITS.txt'));
 
 console.log('[super-world:build] Done -> demo/super-world/dist/');

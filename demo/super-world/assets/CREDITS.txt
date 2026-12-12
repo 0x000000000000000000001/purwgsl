@@ -14,3 +14,6 @@ under the CC0 1.0 Universal Public Domain license:
 
 Sculpted articulated characters, warp pipes, beveled blocks, coins, and castle
 baked by `tools/bake_superworld_assets.py`.
+Original 16k-triangle PureScript Mascot Hero (`hero-pack.bin`, `hero-atlas.jpg`)
+featuring the official PureScript logo mark, QEM-decimated and rigged with a
+14-bone GPU skeletal skinning hierarchy.

@@ -1698,43 +1698,50 @@ if (hasWgpuVerify) {
 }
 
 // ---------------------------------------------------------------------------
-// 12. Super PureScript Kingdom (Multi-Texture2D 2-Pass PCF Soft Shadows + 7-Shader Metal Parity)
+// 12. Super PureScript Kingdom (14-Bone GPU Skeletal Skinning + 2-Pass PCF Shadows + 9-Shader Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [12/16] Super PureScript Kingdom (Multi-Texture2D PCF Soft Shadows + 7-Shader Metal Parity) ===');
+console.log('=== [12/16] Super PureScript Kingdom (14-Bone GPU Skinning + PCF Shadows + 9-Shader Metal Parity) ===');
 const swDist = path.join(repoRoot, 'demo/super-world/dist');
 const swSkyWgsl = path.join(swDist, 'sw-sky.wgsl');
 const swShWorldWgsl = path.join(swDist, 'sw-shadow-world.wgsl');
 const swShActorWgsl = path.join(swDist, 'sw-shadow-actor.wgsl');
+const swShHeroWgsl = path.join(swDist, 'sw-shadow-hero.wgsl');
 const swWorldWgsl = path.join(swDist, 'sw-world.wgsl');
 const swActorWgsl = path.join(swDist, 'sw-actor.wgsl');
+const swHeroWgsl = path.join(swDist, 'sw-hero.wgsl');
 const swSpCompWgsl = path.join(swDist, 'sw-sparkles-compute.wgsl');
 const swSpRendWgsl = path.join(swDist, 'sw-sparkles.wgsl');
-const swAllWgsl = [swSkyWgsl, swShWorldWgsl, swShActorWgsl, swWorldWgsl, swActorWgsl, swSpCompWgsl, swSpRendWgsl];
+const swAllWgsl = [swSkyWgsl, swShWorldWgsl, swShActorWgsl, swShHeroWgsl, swWorldWgsl, swActorWgsl, swHeroWgsl, swSpCompWgsl, swSpRendWgsl];
 for (const p of swAllWgsl) {
   assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
 }
 const swWorldText = fs.readFileSync(swWorldWgsl, 'utf8');
 const swActorText = fs.readFileSync(swActorWgsl, 'utf8');
+const swHeroText = fs.readFileSync(swHeroWgsl, 'utf8');
 const swSpCompText = fs.readFileSync(swSpCompWgsl, 'utf8');
 assert.ok(swWorldText.includes('var tex_0: texture_2d<f32>') && swWorldText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-world.wgsl');
 assert.ok(swActorText.includes('var tex_0: texture_2d<f32>') && swActorText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-actor.wgsl');
 assert.ok(swActorText.includes('@builtin(instance_index)'), 'Expected GPU instancing in sw-actor.wgsl');
+assert.ok(swHeroText.includes('array<Bone>') && swHeroText.includes('unpack4x8unorm('), 'Expected 14-bone GPU skeletal skinning with unpack4x8unorm in sw-hero.wgsl');
 assert.ok(swSpCompText.includes('switch (sp.kind.tag)'), 'Expected native WGSL switch (sp.kind.tag) in sw-sparkles-compute.wgsl');
 assert.ok(swSpCompText.includes('bitcast<u32>') && swSpCompText.includes('^'), 'Expected PCG32 bitwise ops in sw-sparkles-compute.wgsl');
 
 const SwPS = await import(pathToFileURL(path.join(swDist, 'superworld.cpu.js')).href);
 const SwWorldLayout = await import(pathToFileURL(path.join(swDist, 'sw-world.layout.js')).href);
 const SwActorLayout = await import(pathToFileURL(path.join(swDist, 'sw-actor.layout.js')).href);
+const SwHeroLayout = await import(pathToFileURL(path.join(swDist, 'sw-hero.layout.js')).href);
 const SwSpCompLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles-compute.layout.js')).href);
 const SwSpRendLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles.layout.js')).href);
 const SwMesh = await import(pathToFileURL(path.join(swDist, 'mesh.js')).href);
 
-// Verify multi-Texture2D layout metadata and zero-copy Sparkle stride match
+// Verify multi-Texture2D layout metadata, 14-bone skeletal HeroVertex layout, and zero-copy Sparkle stride match
 assert.deepEqual(SwWorldLayout.SHADER.textureBindings, [1, 2]);
 assert.equal(SwWorldLayout.SHADER.samplerBinding, 3);
 assert.equal(SwActorLayout.SHADER.instanced, true);
 assert.deepEqual(SwActorLayout.SHADER.textureBindings, [2, 3]);
 assert.equal(SwActorLayout.SHADER.samplerBinding, 4);
+assert.equal(SwHeroLayout.LAYOUT.Bone.stride, 64);
+assert.equal(SwHeroLayout.VERTEX_LAYOUT.arrayStride, 44);
 assert.equal(SwSpCompLayout.LAYOUT.Sparkle.stride, SwSpRendLayout.LAYOUT.Sparkle.stride);
 
 if (hasWgpuVerify) {
@@ -1827,9 +1834,33 @@ if (hasWgpuVerify) {
     return { fv, fi };
   };
   const mWorld = packSwMesh('world', swMeshes.world);
-  const mHero = packSwMesh('hero', swMeshes.hero);
   const mGoomba = packSwMesh('goomba', swMeshes.goomba);
   const mQBlock = packSwMesh('qblock', swMeshes.qblock);
+
+  // Decode 14-bone GPU-skinned PBR Hero mesh (`hero-pack.bin`) and pack vertex + bone buffers!
+  const heroPackBytes = fs.readFileSync(path.join(swDist, 'hero-pack.bin'));
+  const swHeroMesh = SwMesh.decodeHeroPack(heroPackBytes.buffer.slice(heroPackBytes.byteOffset, heroPackBytes.byteOffset + heroPackBytes.byteLength));
+  assert.equal(swHeroMesh.boneCount, 14, 'Expected 14-bone hero skeleton');
+  assert.ok(swHeroMesh.verts.length > 8000 && swHeroMesh.indices.length === 48000, 'Expected 16k-tri PBR hero mesh');
+  const heroStride = SwHeroLayout.VERTEX_LAYOUT.arrayStride;
+  const heroVb = new ArrayBuffer(swHeroMesh.verts.length * heroStride);
+  const heroDv = new DataView(heroVb);
+  swHeroMesh.verts.forEach((v, i) => SwHeroLayout.packVertexInput(v, heroDv, i * heroStride));
+  const fHeroV = path.join(tmpDir, 'sw_hero_sk_v.bin'), fHeroIB = path.join(tmpDir, 'sw_hero_sk_i.bin');
+  fs.writeFileSync(fHeroV, Buffer.from(heroVb));
+  fs.writeFileSync(fHeroIB, Buffer.from(swHeroMesh.indices.buffer, swHeroMesh.indices.byteOffset, swHeroMesh.indices.byteLength));
+  const heroBonesBuf = new ArrayBuffer(14 * SwHeroLayout.LAYOUT.Bone.stride);
+  const heroBonesDv = new DataView(heroBonesBuf);
+  const heroPlaceMat = new Float32Array([
+    0.45, 0, -0.95, 0,
+    0, 1.05, 0, 0,
+    0.95, 0, 0.45, 0,
+    7.2, 0.0, 0.0, 1,
+  ]);
+  for (let b = 0; b < 14; b++) SwHeroLayout.packBone({ mat: heroPlaceMat }, heroBonesDv, b * SwHeroLayout.LAYOUT.Bone.stride);
+  const fHeroBones = path.join(tmpDir, 'sw_hero_bones.bin');
+  fs.writeFileSync(fHeroBones, Buffer.from(heroBonesBuf));
+  const heroAttrSpec = SwHeroLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.shaderLocation}:${a.offset}:${a.format}`).join(',');
 
   const packSwActors = (tag, list) => {
     const st = SwActorLayout.LAYOUT.Actor.stride;
@@ -1840,7 +1871,6 @@ if (hasWgpuVerify) {
     fs.writeFileSync(fp, Buffer.from(ab));
     return fp;
   };
-  const fHeroI = packSwActors('hero', [{ pos: [7.2, 0.8, 0], scale: [1.15, 1.15, 1.15], yaw: -0.35, animPhase: 1.4, animMode: 1, state: 2.0, tint: [1, 1, 1], kind: 0 }]);
   const fGoombaI = packSwActors('goomba', [{ pos: [11.5, 0.0, 0], scale: [1, 1, 1], yaw: -Math.PI + 0.45, animPhase: 2.1, animMode: 2, state: 0, tint: [1, 1, 1], kind: 0 }]);
   const fQBlockI = packSwActors('qblock', [{ pos: [9.0, 3.2, 0], scale: [1, 1, 1], yaw: 0, animPhase: 0, animMode: 0, state: 0, tint: [1, 1, 1], kind: 1 }]);
 
@@ -1856,9 +1886,9 @@ if (hasWgpuVerify) {
       'render-shadowed', String(swW), String(swH),
       fSwP, swSkyWgsl, swShWorldWgsl, swShActorWgsl, swWorldWgsl, swActorWgsl,
       fSwAtlas, '4', '4', mWorld.fv, mWorld.fi, String(swStride), swAttrSpec, fSwRgba,
-      mHero.fv, mHero.fi, fHeroI, '1',
       mGoomba.fv, mGoomba.fi, fGoombaI, '1',
       mQBlock.fv, mQBlock.fi, fQBlockI, '1',
+      '--hero', swShHeroWgsl, swHeroWgsl, fSwAtlas, '4', '4', fHeroV, fHeroIB, String(heroStride), heroAttrSpec, fHeroBones,
     ]).trim(),
   );
   const swPix = fs.readFileSync(fSwRgba);
@@ -1866,7 +1896,7 @@ if (hasWgpuVerify) {
   let swLit = 0;
   for (let i = 0; i < swPix.length; i += 4) if (swPix[i] + swPix[i + 1] + swPix[i + 2] > 40) swLit++;
   assert.ok(swLit > swW * swH * 0.95, 'Expected bright sunlit 2-pass PCF shadowed SuperWorld frame');
-  console.log(`  PASS SuperWorld 2-Pass 1024x1024 PCF Shadowed Render (${swW}x${swH}, ${(swMeshes.world.indices.length / 3).toFixed(0)} tris + articulated Hero/Goomba/Blocks) on ${swRender.adapter} (${swRender.gpuMs.toFixed(2)} ms)`);
+  console.log(`  PASS SuperWorld 2-Pass 1024x1024 PCF Shadowed Render (${swW}x${swH}, ${(swMeshes.world.indices.length / 3).toFixed(0)} tris + 16k-tri 14-bone GPU-skinned PBR Hero) on ${swRender.adapter} (${swRender.gpuMs.toFixed(2)} ms)`);
 }
 
 // ---------------------------------------------------------------------------

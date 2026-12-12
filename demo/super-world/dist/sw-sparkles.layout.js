@@ -163,6 +163,13 @@ function readVec4(v) {
   if (typeof v.value0 === 'number') return [v.value0, v.value1, v.value2, v.value3];
   return [v.x, v.y, v.z, v.w];
 }
+function readMat2(m) {
+  if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {
+    return [[m[0], m[1]], [m[2], m[3]]];
+  }
+  if (m && m.value0 !== undefined) return [readVec2(m.value0), readVec2(m.value1)];
+  return [readVec2(m[0]), readVec2(m[1])];
+}
 function readMat3(m) {
   if (ArrayBuffer.isView(m) || (Array.isArray(m) && typeof m[0] === 'number')) {
     return [[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]];

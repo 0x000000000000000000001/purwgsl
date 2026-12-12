@@ -535,7 +535,7 @@
         <div class="tile-preview">
           <canvas id="preview-superworld" width="480" height="270"></canvas>
           <span class="tile-index">POC #09</span>
-          <span class="tile-stage">Multi-Tex2D + PCF Shadows</span>
+          <span class="tile-stage">GPU Skinning + PCF Shadows</span>
         </div>
         <div class="tile-body">
           <div class="tile-title-row">
@@ -543,16 +543,16 @@
             <span class="tile-cta">Play →</span>
           </div>
           <p class="tile-desc">
-            Playable Switch-style 2.5D platformer with <strong>real-time 2-pass 5-tap PCF soft shadows</strong> (<code>tex_0</code> CC0 PBR atlas + <code>tex_1</code> 16-bit shadow map), sculpted articulated plumber hero, grumpy Goombas, bouncy <code>?</code> blocks, Super Mushrooms, warp pipes, Kingdom Castle, <strong>7 PureScript WGSL shaders</strong>, and Web Audio music.
+            Playable Switch-style 2.5D platformer with <strong>14-bone GPU Skeletal Skinning</strong> (4-bone LBS + <code>unpack4x8unorm</code> weights on a 16k-tri PBR PureScript mascot hero with 1024px multi-view atlas), <strong>real-time 2-pass 5-tap PCF soft shadows</strong>, grumpy Goombas, bouncy <code>?</code> blocks, Super Mushrooms, Kingdom Castle, <strong>9 PureScript WGSL shaders</strong>, and Web Audio music.
           </p>
           <div class="cap-list">
-            <span class="cap-badge">Multi-Texture2D</span>
+            <span class="cap-badge">14-Bone GPU Skinning</span>
             <span class="cap-badge">2-Pass PCF Shadows</span>
-            <span class="cap-badge">7-Shader Pipeline</span>
-            <span class="cap-badge">Articulated Rig</span>
+            <span class="cap-badge">9-Shader Pipeline</span>
+            <span class="cap-badge">16k-Tri PBR Hero</span>
             <span class="cap-badge">Playable 2.5D</span>
           </div>
-          <div class="tile-sig">fsActor :: WorldParams -&gt; Texture2D -&gt; Texture2D -&gt; Sampler -&gt; ActorVaryings -&gt; Vec4</div>
+          <div class="tile-sig">vsHero :: WorldParams -&gt; Array Bone -&gt; Int -&gt; HeroVertex -&gt; HeroVaryings</div>
         </div>
       </a>
 

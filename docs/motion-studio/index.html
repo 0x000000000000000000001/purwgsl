@@ -277,7 +277,7 @@
     <!-- LIVE WEBGPU STAGE -->
     <main class="stage-area" id="stage-area">
       <div class="stage-frame" id="stage-frame">
-        <div class="stage-overlay-pill" id="stage-pill">SLIDE 1/5 · KINETIC TITLE · 1280×720</div>
+        <div class="stage-overlay-pill" id="stage-pill">SLIDE 1/5 · KINETIC TITLE · 1920×1080 HD</div>
         <canvas id="canvas-gpu" class="viewport"></canvas>
         <canvas id="canvas-cpu" class="viewport"></canvas>
         <div class="drop-hint">Drop PNG / JPG to place photo into Media Card!</div>
@@ -452,9 +452,9 @@
     // 2. STUDIO APPLICATION STATE
     // =========================================================================
     const RATIO_DIMS = {
-      '16:9': { w: 1280, h: 720, aspect: 16 / 9 },
-      '9:16': { w: 720, h: 1280, aspect: 9 / 16 },
-      '1:1':  { w: 960, h: 960, aspect: 1.0 },
+      '16:9': { w: 1920, h: 1080, aspect: 16 / 9 },
+      '9:16': { w: 1080, h: 1920, aspect: 9 / 16 },
+      '1:1':  { w: 1440, h: 1440, aspect: 1.0 },
     };
     const TRANSITION_DUR = 0.68;
     const MAX_LAYERS = 32;
@@ -593,13 +593,13 @@
       const clampSmp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
       const repeatSmp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
 
-      // MSDF Text Atlas (`tex_0`, 1024x1024) + Media/Pattern Texture (`tex_1`, 512x512)
+      // Ultra-HD MSDF Text Atlas (`tex_0`, 2048x2048) + Full HD Media/Pattern Texture (`tex_1`, 1024x1024)
       const msdfTex = device.createTexture({
-        size: [1024, 1024, 1], format: 'rgba8unorm',
+        size: [2048, 2048, 1], format: 'rgba8unorm',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       });
       const mediaTex = device.createTexture({
-        size: [512, 512, 1], format: 'rgba8unorm',
+        size: [1024, 1024, 1], format: 'rgba8unorm',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       });
 
@@ -655,8 +655,9 @@
       if (g.blurATex) g.blurATex.destroy();
       if (g.blurBTex) g.blurBTex.destroy();
 
-      const bw = Math.max(1, Math.floor(w / 4));
-      const bh = Math.max(1, Math.floor(h / 4));
+      // Half-resolution Kawase blur targets (960x540 at 1080p) for silky glassmorphism with zero blockiness
+      const bw = Math.max(1, Math.floor(w / 2));
+      const bh = Math.max(1, Math.floor(h / 2));
       g.rtW = w; g.rtH = h; g.blurW = bw; g.blurH = bh;
 
       const mkTex = (tw, th) => g.device.createTexture({
@@ -719,8 +720,8 @@
         ],
       });
 
-      // Upload fixed 3-pass Kawase blur offsets
-      const offsets = [0.8, 2.0, 3.4];
+      // Upload fixed 3-pass Half-Res Kawase blur offsets for ultra-smooth 1080p frosted glass
+      const offsets = [1.2, 2.8, 4.8];
       offsets.forEach((off, idx) => {
         const ts = idx === 0 ? [1.0 / w, 1.0 / h] : [1.0 / bw, 1.0 / bh];
         layout.packfsKawaseBlurParams({ texelSize: ts, offset: off, tintStrength: 0.0 }, new DataView(g.blurStaging), 0);
@@ -1110,7 +1111,7 @@
           : 'video/webm';
       const stream = canvas.captureStream(60);
       const chunks = [];
-      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 });
       activeRecorder = rec;
       state.exporting = true;
       state.globalTime = 0.0;
@@ -1420,7 +1421,7 @@
         document.getElementById('scrub-thumb').style.left = `${pctAll}%`;
         const dims = RATIO_DIMS[state.ratio];
         document.getElementById('stage-pill').textContent =
-          `SLIDE ${tl.slideIdx + 1}/5 · ${tl.slide.name.toUpperCase()} · ${dims.w}×${dims.h}`;
+          `SLIDE ${tl.slideIdx + 1}/5 · ${tl.slide.name.toUpperCase()} · ${dims.w}×${dims.h} HD`;
 
         state.slides.forEach((s, idx) => {
           const el = document.getElementById(`sprog-${idx}`);

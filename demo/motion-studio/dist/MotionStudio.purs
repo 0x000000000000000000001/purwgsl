@@ -309,7 +309,7 @@ evalLayerMask mask localUv localM halfM maskU = case mask of
     let
       d = sdRoundedBox localM halfM cornerR
     in
-      aaFill d 0.006
+      aaFill d 0.0020
 
 shadeBackdrop :: StudioParams -> Texture2D -> Sampler -> Vec2 -> Vec4 -> Vec4 -> Number -> Vec4
 shadeBackdrop params patTex repSmp screenUv colA colB waveAmp =
@@ -332,9 +332,9 @@ shadeBackdrop params patTex repSmp screenUv colA colB waveAmp =
     orbGlow = Math.exp (negate orbDist * orbDist * 3.4) * (0.34 + params.beatPulse * 0.14)
 
     -- Subtle repeating editorial dot-grid pattern sampled with `smp_1` (LinearRepeat)!
-    patUv = vec2 (su * 6.0 * params.aspect + t * 0.06) (sv * 6.0 - t * 0.04)
+    patUv = vec2 (su * 8.0 * params.aspect + t * 0.05) (sv * 8.0 - t * 0.035)
     patS = sample2D patTex repSmp patUv
-    patLuma = (case patS of Vec4 _ _ _ a -> a) * 0.11
+    patLuma = (case patS of Vec4 _ _ _ a -> a) * 0.095
 
     rgb = add3 (add3 base (scale3 orbGlow acc)) (scale3 patLuma (vec3 1.0 1.0 1.0))
   in
@@ -344,9 +344,9 @@ shadeGlassCard :: Texture2D -> Sampler -> Vec2 -> Vec2 -> Vec2 -> Vec4 -> Number
 shadeGlassCard blurTex clampSmp screenUv localM halfM tintCol cornerR borderW borderCol =
   let
     d = sdRoundedBox localM halfM cornerR
-    fillA = aaFill d 0.005
+    fillA = aaFill d 0.0018
     -- Sample real multi-pass Kawase blurred backdrop texture (`tex_2`) with subtle lens refraction!
-    refractUv = add2 screenUv (scale2 0.006 localM)
+    refractUv = add2 screenUv (scale2 0.0045 localM)
     bgS = sample2D blurTex clampSmp (vec2 (Math.clampF (case refractUv of Vec2 x _ -> x) 0.002 0.998) (Math.clampF (case refractUv of Vec2 _ y -> y) 0.002 0.998))
     bgRgb = vec3 (case bgS of Vec4 r _ _ _ -> r) (case bgS of Vec4 _ g _ _ -> g) (case bgS of Vec4 _ _ b _ -> b)
     tRgb = vec3 (case tintCol of Vec4 r _ _ _ -> r) (case tintCol of Vec4 _ g _ _ -> g) (case tintCol of Vec4 _ _ b _ -> b)
@@ -354,18 +354,24 @@ shadeGlassCard blurTex clampSmp screenUv localM halfM tintCol cornerR borderW bo
     bRgb = vec3 (case borderCol of Vec4 r _ _ _ -> r) (case borderCol of Vec4 _ g _ _ -> g) (case borderCol of Vec4 _ _ b _ -> b)
     bAlpha = case borderCol of Vec4 _ _ _ a -> a
 
-    -- Crisp diagonal glass specular highlight along top-left rim
+    -- Crisp diagonal glass specular highlight + razor-fine top-left rim catchlight
+    lx = case localM of Vec2 x _ -> x
     ly = case localM of Vec2 _ y -> y
+    hw = Math.maxF 0.05 (case halfM of Vec2 x _ -> x)
     hh = Math.maxF 0.05 (case halfM of Vec2 _ y -> y)
-    topSheen = Math.smoothstep 0.15 1.0 (ly / hh) * 0.18
+    topSheen = Math.smoothstep 0.18 1.0 (ly / hh) * 0.16
+    rimCatch = Math.smoothstep (-0.2) 1.0 ((ly / hh) * 0.72 - (lx / hw) * 0.28)
     frosted = add3 (mix3 bgRgb tRgb tAlpha) (scale3 topSheen (vec3 1.0 1.0 1.0))
-    borderMask = aaStroke (d + borderW * 0.5) (borderW * 0.5) 0.004
-    rgb = mix3 frosted bRgb (borderMask * bAlpha)
+    bw = Math.maxF 0.0022 (borderW * 0.55)
+    borderMask = aaStroke (d + bw * 0.5) (bw * 0.5) 0.0015
+    rimBoost = Math.clampF (bAlpha * (0.68 + rimCatch * 0.72)) 0.0 1.0
+    rgb = mix3 frosted bRgb (borderMask * rimBoost)
 
-    -- Soft ambient drop shadow right outside the glass card perimeter
-    shadowA = (1.0 - Math.smoothstep 0.0 0.065 d) * 0.34 * (1.0 - fillA)
-    outRgb = if fillA > 0.01 then rgb else vec3 0.02 0.03 0.08
-    outA = Math.maxF fillA shadowA
+    -- Soft ambient drop shadow outside the glass perimeter (exact Porter-Duff over, zero dark corner seam!)
+    shadowA = (1.0 - Math.smoothstep 0.0 0.055 (Math.maxF 0.0 d)) * 0.30 * (1.0 - fillA)
+    outA = fillA + shadowA * (1.0 - fillA)
+    fgW = fillA / Math.maxF 0.001 outA
+    outRgb = mix3 (vec3 0.02 0.03 0.08) rgb fgW
   in
     vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) outA
 
@@ -376,7 +382,7 @@ shadeVectorArc localM colA colB radius thick sweepFrac animU =
     py = case localM of Vec2 _ y -> y
     -- Track background ring (subtle translucent dark halo)
     dTrack = sdRing localM radius thick
-    trackA = aaFill dTrack 0.005 * 0.24
+    trackA = aaFill dTrack 0.0018 * 0.24
     -- Angle clockwise starting from 12 o'clock (top)
     ang = Math.modF (Math.atan2 px py + Math.tau) Math.tau
     maxAng = Math.clampF (sweepFrac * Math.clampF animU 0.0 1.0) 0.001 0.999 * Math.tau
@@ -384,9 +390,9 @@ shadeVectorArc localM colA colB radius thick sweepFrac animU =
     -- Rounded glowing end-caps at start (0) and tip (maxAng)
     pStart = vec2 0.0 radius
     pEnd = vec2 (Math.sin maxAng * radius) (Math.cos maxAng * radius)
-    capStart = aaFill (sdCircle (sub2 localM pStart) thick) 0.005
-    capEnd = aaFill (sdCircle (sub2 localM pEnd) thick) 0.005
-    arcA = Math.maxF (aaFill dTrack 0.005 * inArc) (Math.maxF capStart capEnd)
+    capStart = aaFill (sdCircle (sub2 localM pStart) thick) 0.0018
+    capEnd = aaFill (sdCircle (sub2 localM pEnd) thick) 0.0018
+    arcA = Math.maxF (aaFill dTrack 0.0018 * inArc) (Math.maxF capStart capEnd)
 
     cA = vec3 (case colA of Vec4 r _ _ _ -> r) (case colA of Vec4 _ g _ _ -> g) (case colA of Vec4 _ _ b _ -> b)
     cB = vec3 (case colB of Vec4 r _ _ _ -> r) (case colB of Vec4 _ g _ _ -> g) (case colB of Vec4 _ _ b _ -> b)
@@ -407,9 +413,9 @@ shadeVectorCurve localUv localM halfM colA colB ctrlOff endOff thick animU =
     p2 = vec2 ((case endOff of Vec2 x _ -> x) * hw) ((case endOff of Vec2 _ y -> y) * hh)
     d = sdQuadBezier localM p0 p1 p2
     u = case localUv of Vec2 x _ -> x
-    reveal = 1.0 - Math.smoothstep (animU - 0.03) (animU + 0.02) u
-    strokeA = aaFill (d - thick) 0.005 * reveal
-    glowA = Math.exp (negate (Math.maxF 0.0 d) * 28.0) * 0.35 * reveal
+    reveal = 1.0 - Math.smoothstep (animU - 0.02) (animU + 0.015) u
+    strokeA = aaFill (d - thick) 0.0018 * reveal
+    glowA = Math.exp (negate (Math.maxF 0.0 d) * 32.0) * 0.34 * reveal
     cA = vec3 (case colA of Vec4 r _ _ _ -> r) (case colA of Vec4 _ g _ _ -> g) (case colA of Vec4 _ _ b _ -> b)
     cB = vec3 (case colB of Vec4 r _ _ _ -> r) (case colB of Vec4 _ g _ _ -> g) (case colB of Vec4 _ _ b _ -> b)
     rgb = mix3 cA cB u
@@ -431,16 +437,17 @@ shadeMsdfText atlasTex clampSmp localUv colA colB uvRect pxRange =
     s = sample2D atlasTex clampSmp (vec2 au av)
     msdfRgb = vec3 (case s of Vec4 r _ _ _ -> r) (case s of Vec4 _ g _ _ -> g) (case s of Vec4 _ _ b _ -> b)
     textA = msdfAlpha msdfRgb pxRange
-    -- Soft crisp drop shadow sampled slightly offset down-right
-    sSh = sample2D atlasTex clampSmp (vec2 (au - uw * 0.003) (av - vh * 0.012))
+    -- Clean subtle drop shadow composited via exact Porter-Duff over (zero dark fringe on glyph edges!)
+    sSh = sample2D atlasTex clampSmp (vec2 (au - uw * 0.0018) (av - vh * 0.009))
     shRgb = vec3 (case sSh of Vec4 r _ _ _ -> r) (case sSh of Vec4 _ g _ _ -> g) (case sSh of Vec4 _ _ b _ -> b)
-    shA = msdfAlpha shRgb (pxRange * 0.5) * 0.35
+    shA = msdfAlpha shRgb (pxRange * 0.38) * 0.28
 
     cA = vec3 (case colA of Vec4 r _ _ _ -> r) (case colA of Vec4 _ g _ _ -> g) (case colA of Vec4 _ _ b _ -> b)
     cB = vec3 (case colB of Vec4 r _ _ _ -> r) (case colB of Vec4 _ g _ _ -> g) (case colB of Vec4 _ _ b _ -> b)
     fillCol = mix3 cA cB lu
-    rgb = mix3 (vec3 0.02 0.03 0.08) fillCol (Math.clampF (textA * 1.15) 0.0 1.0)
-    outA = Math.maxF textA shA
+    outA = textA + shA * (1.0 - textA)
+    fgW = textA / Math.maxF 0.001 outA
+    rgb = mix3 (vec3 0.02 0.03 0.08) fillCol fgW
   in
     vec4 (case rgb of Vec3 r _ _ -> r) (case rgb of Vec3 _ g _ -> g) (case rgb of Vec3 _ _ b -> b) outA
 
@@ -448,7 +455,7 @@ shadeMediaCard :: StudioParams -> Texture2D -> Sampler -> Vec2 -> Vec2 -> Vec2 -
 shadeMediaCard params mediaTex clampSmp localUv localM halfM tintCol uvRect cornerR =
   let
     d = sdRoundedBox localM halfM cornerR
-    maskA = aaFill d 0.005
+    maskA = aaFill d 0.0018
     lu = case localUv of Vec2 x _ -> x
     lv = case localUv of Vec2 _ y -> y
     -- Smooth cinematic Ken Burns zoom & gentle pan across the slide duration!
@@ -465,7 +472,7 @@ shadeMediaCard params mediaTex clampSmp localUv localM halfM tintCol uvRect corn
     tRgb = vec3 (case tintCol of Vec4 r _ _ _ -> r) (case tintCol of Vec4 _ g _ _ -> g) (case tintCol of Vec4 _ _ b _ -> b)
     -- Subtle editorial bottom-edge gradient for lower-third contrast + crisp white hair-border
     vign = 1.0 - Math.smoothstep 0.55 1.0 lv * 0.28
-    border = aaStroke (d + 0.004) 0.004 0.003 * 0.35
+    border = aaStroke (d + 0.0022) 0.0022 0.0015 * 0.42
     rgb = add3 (scale3 vign (mix3 mRgb (vec3 ((case mRgb of Vec3 r _ _ -> r) * (case tRgb of Vec3 r _ _ -> r)) ((case mRgb of Vec3 _ g _ -> g) * (case tRgb of Vec3 _ g _ -> g)) ((case mRgb of Vec3 _ _ b -> b) * (case tRgb of Vec3 _ _ b -> b))) 0.18)) (scale3 border (vec3 1.0 1.0 1.0))
   in
     vec4 (case rgb of Vec3 r _ _ -> r) (case rgb of Vec3 _ g _ -> g) (case rgb of Vec3 _ _ b -> b) maskA
@@ -496,14 +503,14 @@ fsLayer params layers msdfTex mediaTex blurTex clampSmp repeatSmp v =
       VectorPill cornerR strokeW ->
         let
           d = sdRoundedBox v.localMetric v.halfMetric cornerR
-          fillA = aaFill d 0.005
+          fillA = aaFill d 0.0018
           cA = vec3 (case l.colorA of Vec4 r _ _ _ -> r) (case l.colorA of Vec4 _ g _ _ -> g) (case l.colorA of Vec4 _ _ b _ -> b)
           cB = vec3 (case l.colorB of Vec4 r _ _ _ -> r) (case l.colorB of Vec4 _ g _ _ -> g) (case l.colorB of Vec4 _ _ b _ -> b)
           lu = case v.localUv of Vec2 x _ -> x
           lv = case v.localUv of Vec2 _ y -> y
           grad = mix3 cA cB (lu * 0.7 + lv * 0.3)
           sheen = Math.smoothstep 0.5 0.0 lv * 0.14
-          borderM = if strokeW > 0.001 then aaStroke (d + strokeW * 0.5) (strokeW * 0.5) 0.004 else 0.0
+          borderM = if strokeW > 0.001 then aaStroke (d + strokeW * 0.35) (strokeW * 0.35) 0.0015 else 0.0
           rgb = mix3 (add3 grad (scale3 sheen (vec3 1.0 1.0 1.0))) (vec3 1.0 1.0 1.0) (borderM * 0.45)
         in
           vec4 (case rgb of Vec3 r _ _ -> r) (case rgb of Vec3 _ g _ -> g) (case rgb of Vec3 _ _ b -> b) fillA
@@ -642,11 +649,13 @@ fsTransition params texA texB smp uv =
             in
               add3 (mix3 colA colB inB) (scale3 ring acc)
 
-    -- Subtle broadcast cinema vignette & crisp contrast polish
+    -- Subtle broadcast cinema vignette + 8-bit anti-banding dither for silky 1080p gradients
     vx = u * 2.0 - 1.0
     vy = v * 2.0 - 1.0
-    vign = 1.0 - (vx * vx * 0.42 + vy * vy * 0.58) * 0.12
-    graded = clamp3 (scale3 vign blended) (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)
+    vign = 1.0 - (vx * vx * 0.38 + vy * vy * 0.52) * 0.10
+    dither = (Math.fract (Math.sin (u * 1298.98 + v * 7823.3) * 43758.5453) - 0.5) / 255.0
+    ditherV = vec3 dither dither dither
+    graded = clamp3 (add3 (scale3 vign blended) ditherV) (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)
   in
     vec4
       (case graded of Vec3 r _ _ -> r)

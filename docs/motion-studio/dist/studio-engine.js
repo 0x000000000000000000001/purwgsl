@@ -64,11 +64,14 @@ export const EASING_PRESETS = [
 ];
 
 export function createDefaultStoryboard() {
+  // Each slide overlaps its neighbors by TRANSITION_DUR (0.68s):
+  // [0.00..0.68s] enters smoothly during incoming transition, [0.68..dur-0.68s] solo stage,
+  // [dur-0.68..dur] swept away cleanly by outgoing transition!
   return [
     {
       id: 'intro',
       name: 'Kinetic Title',
-      duration: 3.6,
+      duration: 4.3,
       transition: 'wipe',
       badge: 'GPU MOTION ENGINE',
       headline: 'SHIP STUNNING',
@@ -79,7 +82,7 @@ export function createDefaultStoryboard() {
     {
       id: 'kpi',
       name: 'KPI & Chart',
-      duration: 3.8,
+      duration: 4.5,
       transition: 'zoom',
       badge: 'LIVE TELEMETRY',
       headline: '98.4%',
@@ -90,7 +93,7 @@ export function createDefaultStoryboard() {
     {
       id: 'quote',
       name: 'Pull Quote',
-      duration: 3.6,
+      duration: 4.3,
       transition: 'split',
       badge: 'DESIGN SYSTEM',
       headline: '"Crisp typography,',
@@ -101,7 +104,7 @@ export function createDefaultStoryboard() {
     {
       id: 'media',
       name: 'Media + Lower 3rd',
-      duration: 3.6,
+      duration: 4.3,
       transition: 'iris',
       badge: 'FEATURED SHOWCASE',
       headline: 'ALEX RIVERA',
@@ -112,7 +115,7 @@ export function createDefaultStoryboard() {
     {
       id: 'outro',
       name: 'Brand Outro',
-      duration: 3.4,
+      duration: 4.1,
       transition: 'dissolve',
       badge: 'READY TO EXPORT',
       headline: 'CREATE IN',
@@ -565,7 +568,8 @@ export function compileSlideLayers(slide, slideIdx, brand, aspect, easingPreset)
   const isPortrait = aspect < 0.85;
   const sx = isPortrait ? 0.82 : 1.0;
   const dur = slide.duration;
-  const outT = dur - 0.38;
+  // Keep layers crisp & full-alpha while fsTransition sweeps the slide out cleanly!
+  const outT = 0.0;
 
   const white = [1.0, 1.0, 1.0, 1.0];
   const softWhite = [0.88, 0.93, 1.0, 0.92];

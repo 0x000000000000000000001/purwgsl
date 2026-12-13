@@ -479,28 +479,46 @@
     let currentMedia = null;
     let gpuCtx = null;
 
-    function totalDuration() {
-      return state.slides.reduce((a, s) => a + s.duration, 0);
+    function slideAdvance(s) {
+      return Math.max(0.5, s.duration - TRANSITION_DUR);
     }
 
+    function totalDuration() {
+      return state.slides.reduce((a, s) => a + slideAdvance(s), 0);
+    }
+
+    // Continuous overlapping NLE timeline:
+    // Each slide `i` starts at `nextLocalT = 0 -> TRANSITION_DUR` during slide `i-1`'s outgoing
+    // transition, then seamlessly continues at `localT = TRANSITION_DUR -> s.duration` with ZERO jump
+    // (including across the Slide 5 -> Slide 1 loop wrap!).
     function resolveTimelinePos(tRaw) {
       const total = totalDuration();
       const t = ((tRaw % total) + total) % total;
       let acc = 0;
       for (let i = 0; i < state.slides.length; i++) {
         const s = state.slides[i];
-        if (t < acc + s.duration || i === state.slides.length - 1) {
-          const localT = t - acc;
+        const adv = slideAdvance(s);
+        if (t < acc + adv || i === state.slides.length - 1) {
+          const rel = Math.max(0, t - acc);
+          const localT = TRANSITION_DUR + rel;
           const nextIdx = (i + 1) % state.slides.length;
-          const transStart = s.duration - TRANSITION_DUR;
-          const inTrans = localT > transStart;
-          const transP = inTrans ? Math.max(0, Math.min(1, (localT - transStart) / TRANSITION_DUR)) : 0.0;
-          const nextLocalT = inTrans ? (localT - transStart) : 0.0;
-          return { slideIdx: i, slide: s, localT, nextIdx, nextSlide: state.slides[nextIdx], nextLocalT, transP, globalT: t, total };
+          const transStartRel = Math.max(0, adv - TRANSITION_DUR);
+          const inTrans = rel > transStartRel;
+          const transP = inTrans ? Math.max(0, Math.min(1, (rel - transStartRel) / TRANSITION_DUR)) : 0.0;
+          const nextLocalT = inTrans ? (rel - transStartRel) : 0.0;
+          return {
+            slideIdx: i, slide: s, rel, adv, localT,
+            nextIdx, nextSlide: state.slides[nextIdx], nextLocalT,
+            transP, globalT: t, total,
+          };
         }
-        acc += s.duration;
+        acc += adv;
       }
-      return { slideIdx: 0, slide: state.slides[0], localT: 0, nextIdx: 1, nextSlide: state.slides[1], nextLocalT: 0, transP: 0, globalT: 0, total };
+      const s0 = state.slides[0];
+      return {
+        slideIdx: 0, slide: s0, rel: 0, adv: slideAdvance(s0), localT: TRANSITION_DUR,
+        nextIdx: 1, nextSlide: state.slides[1], nextLocalT: 0, transP: 0, globalT: 0, total,
+      };
     }
 
     function fitStageFrame() {
@@ -1164,8 +1182,9 @@
       strip.innerHTML = '';
       let acc = 0;
       state.slides.forEach((s, idx) => {
+        const adv = slideAdvance(s);
         const startT = acc;
-        acc += s.duration;
+        acc += adv;
         const tile = document.createElement('div');
         tile.className = 'slide-tile' + (idx === state.selectedSlide ? ' active' : '');
         const tLabel = (TRANSITION_OPTIONS.find((x) => x.id === s.transition) || {}).label || s.transition;
@@ -1175,11 +1194,11 @@
             <span class="slide-trans">${tLabel}</span>
           </div>
           <div class="slide-name">${s.name}</div>
-          <div class="slide-dur">${s.duration.toFixed(1)}s</div>
+          <div class="slide-dur">${adv.toFixed(1)}s</div>
           <div class="slide-prog" id="sprog-${idx}"></div>
         `;
         tile.addEventListener('click', () => {
-          state.globalTime = startT + 0.05;
+          state.globalTime = startT + 0.001;
           syncInspectorToSlide(idx);
         });
         strip.appendChild(tile);
@@ -1426,7 +1445,7 @@
         state.slides.forEach((s, idx) => {
           const el = document.getElementById(`sprog-${idx}`);
           if (el) {
-            const w = idx < tl.slideIdx ? 100 : idx === tl.slideIdx ? (tl.localT / s.duration) * 100 : 0;
+            const w = idx < tl.slideIdx ? 100 : idx === tl.slideIdx ? (tl.rel / tl.adv) * 100 : 0;
             el.style.width = `${Math.min(100, Math.max(0, w))}%`;
           }
         });

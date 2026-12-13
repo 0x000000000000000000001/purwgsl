@@ -214,3 +214,113 @@ export function buildSparkleMesh() {
   }
   return { verts, indices: new Uint32Array(indices) };
 }
+
+// Sculpted 3-blade tapered curved 3D meadow grass tuft (`GrassVertex`: pos, normal, bend in [0..1]).
+// 15 vertices / 9 triangles per tuft -> 4,200 instanced tufts render 12,600 swaying interactive blades in 1 draw call!
+export function buildGrassTuftMesh() {
+  const verts = [];
+  const indices = [];
+  const bladeConfigs = [
+    { ang: 0.0, lean: 0.14, h: 0.44, w: 0.058, ox: -0.04, oz: 0.02 },
+    { ang: 2.12, lean: 0.17, h: 0.39, w: 0.052, ox: 0.05, oz: -0.03 },
+    { ang: 4.22, lean: 0.12, h: 0.48, w: 0.056, ox: 0.01, oz: 0.05 },
+  ];
+  for (const cfg of bladeConfigs) {
+    const ca = Math.cos(cfg.ang);
+    const sa = Math.sin(cfg.ang);
+    const rx = ca, rz = -sa;     // blade width axis
+    const fx = sa, fz = ca;      // blade outward lean axis
+    const base = verts.length;
+
+    const addPt = (side, t) => {
+      const w = cfg.w * (1.0 - t * 0.72);
+      const y = cfg.h * t;
+      const lean = cfg.lean * t * t;
+      const px = cfg.ox + rx * (side * w) + fx * lean;
+      const py = y;
+      const pz = cfg.oz + rz * (side * w) + fz * lean;
+      const nx = fx * 0.45 + rx * side * 0.25;
+      const ny = 0.85;
+      const nz = fz * 0.45 + rz * side * 0.25;
+      const nl = Math.hypot(nx, ny, nz) || 1.0;
+      verts.push({ pos: [px, py, pz], normal: [nx / nl, ny / nl, nz / nl], bend: t });
+    };
+
+    // Root (t=0), Mid (t=0.52), Pointed Tip (t=1.0)
+    addPt(-1, 0.0);
+    addPt(1, 0.0);
+    addPt(-1, 0.52);
+    addPt(1, 0.52);
+    addPt(0, 1.0);
+
+    indices.push(
+      base + 0, base + 1, base + 2,
+      base + 1, base + 3, base + 2,
+      base + 2, base + 3, base + 4,
+    );
+  }
+  return { verts, indices: new Uint32Array(indices) };
+}
+
+// Deterministic placement of ~4,200 GPU-instanced grass tufts across World 1-1 meadows.
+// Leaves pipes, staircases, and the Castle limestone apron clean while framing the trail & boots!
+export function buildGrassInstances(worldData) {
+  const blades = [];
+  let rng = 0x51a9c3d7 >>> 0;
+  const nextRand = () => {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    return rng / 4294967296.0;
+  };
+
+  const castleX = worldData.castleX ?? 117.5;
+  const flagX = worldData.flagX ?? 110.5;
+  const pipes = worldData.pipes || [];
+  const stairs = worldData.stairs || [];
+
+  for (const g of (worldData.grounds || [])) {
+    const span = g.x1 - g.x0;
+    const count = Math.floor(span * 36);
+    for (let i = 0; i < count; i++) {
+      const x = g.x0 + 0.35 + nextRand() * Math.max(0.1, span - 0.70);
+      // Slight bias toward lush path borders + playful tufts along the center trail for boot bending!
+      const u = nextRand();
+      let z;
+      if (u < 0.36) z = -3.15 + nextRand() * 2.35;      // lush back meadow border
+      else if (u < 0.74) z = 0.65 + nextRand() * 2.25;  // lush foreground meadow edge
+      else z = -0.80 + nextRand() * 1.45;               // right under the Hero's boots!
+
+      // Keep Castle stone courtyard apron (`x in [111.0..124.2]`) & flagpole stone pedestal clear
+      if (x > castleX - 6.6 && x < castleX + 6.6 && z > -3.4 && z < 4.4) continue;
+      if (Math.abs(x - flagX) < 1.15 && Math.abs(z) < 1.15) continue;
+
+      // Skip inside warp pipes
+      let blocked = false;
+      for (const p of pipes) {
+        const dx = x - p.x;
+        if (dx * dx + z * z < (p.r + 0.42) * (p.r + 0.42)) { blocked = true; break; }
+      }
+      if (blocked) continue;
+
+      // Skip directly under ground-level stone staircase blocks
+      if (Math.abs(z) < 0.85) {
+        for (const st of stairs) {
+          if (st.y < 1.0 && Math.abs(x - st.x) < 0.62) { blocked = true; break; }
+        }
+        if (blocked) continue;
+      }
+
+      // Slightly shorter soft grass right in the hero walking path so hero boots always read crisply!
+      const onPath = Math.abs(z) < 0.68;
+      const scale = onPath ? (0.62 + nextRand() * 0.42) : (0.78 + nextRand() * 0.68);
+      blades.push({
+        pos: [x, g.y - 0.02, z],
+        scale,
+        yaw: nextRand() * Math.PI * 2.0,
+        phase: nextRand() * Math.PI * 2.0,
+        kind: nextRand(),
+        pad: 0.0,
+      });
+    }
+  }
+  return blades;
+}

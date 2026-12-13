@@ -9,19 +9,22 @@ struct WorldTheme {
   c2_0: f32,
 }
 
-// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, theme, time }
+// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, heroPos, theme, time, postMode }
 struct WorldParams {
   viewProj: mat4x4<f32>,
   invViewProj: mat4x4<f32>,
   lightViewProj: mat4x4<f32>,
   cameraPos: vec3<f32>,
+  heroPos: vec3<f32>,
   @align(16) theme: WorldTheme,
   time: f32,
+  postMode: f32,
 }
 
-// PureScript record { sunDir, sunCol, skyZenith, skyMid, skyHorizon, cloudLight, cloudShadow, ambientSky, ambientGround, fogCol, nightFactor }
-struct Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor {
+// PureScript record { sunDir, skyOrbDir, sunCol, skyZenith, skyMid, skyHorizon, cloudLight, cloudShadow, ambientSky, ambientGround, fogCol, nightFactor, lanternGlow }
+struct Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow {
   sunDir: vec3<f32>,
+  skyOrbDir: vec3<f32>,
   sunCol: vec3<f32>,
   skyZenith: vec3<f32>,
   skyMid: vec3<f32>,
@@ -32,6 +35,7 @@ struct Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambi
   ambientGround: vec3<f32>,
   fogCol: vec3<f32>,
   nightFactor: f32,
+  lanternGlow: f32,
 }
 
 // Fullscreen triangle vertex-to-fragment interpolants
@@ -51,22 +55,31 @@ fn purwgsl_normalize3(v: vec3<f32>) -> vec3<f32> {
   }
 }
 
-fn themeLight(theme: WorldTheme) -> Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor {
+fn themeLight(theme: WorldTheme) -> Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow {
   switch (theme.tag) {
     case 0u: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(0.44, 0.82, 0.36)), vec3<f32>(1.42, 1.32, 1.12), vec3<f32>(0.04, 0.34, 0.92), vec3<f32>(0.18, 0.58, 0.98), vec3<f32>(0.68, 0.88, 1.0), vec3<f32>(1.06, 1.05, 1.02), vec3<f32>(0.58, 0.74, 0.94), vec3<f32>(0.32, 0.5, 0.78), vec3<f32>(0.24, 0.3, 0.16), vec3<f32>(0.56, 0.82, 0.98), 0.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(0.44, 0.82, 0.36)), purwgsl_normalize3(vec3<f32>(0.4, 0.36, -0.84)), vec3<f32>(1.42, 1.32, 1.12), vec3<f32>(0.04, 0.34, 0.92), vec3<f32>(0.18, 0.58, 0.98), vec3<f32>(0.68, 0.88, 1.0), vec3<f32>(1.06, 1.05, 1.02), vec3<f32>(0.58, 0.74, 0.94), vec3<f32>(0.32, 0.5, 0.78), vec3<f32>(0.24, 0.3, 0.16), vec3<f32>(0.56, 0.82, 0.98), 0.0, 0.08);
     }
     case 1u: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(-0.5, 0.52, 0.69)), vec3<f32>(1.62, 0.82, 0.38), vec3<f32>(0.12, 0.12, 0.44), vec3<f32>(0.86, 0.34, 0.28), vec3<f32>(1.14, 0.64, 0.26), vec3<f32>(1.16, 0.78, 0.44), vec3<f32>(0.42, 0.24, 0.44), vec3<f32>(0.36, 0.24, 0.44), vec3<f32>(0.24, 0.16, 0.12), vec3<f32>(0.94, 0.52, 0.32), 0.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(-0.5, 0.52, 0.69)), purwgsl_normalize3(vec3<f32>(-0.44, 0.2, -0.88)), vec3<f32>(1.62, 0.82, 0.38), vec3<f32>(0.12, 0.12, 0.44), vec3<f32>(0.86, 0.34, 0.28), vec3<f32>(1.14, 0.64, 0.26), vec3<f32>(1.16, 0.78, 0.44), vec3<f32>(0.42, 0.24, 0.44), vec3<f32>(0.36, 0.24, 0.44), vec3<f32>(0.24, 0.16, 0.12), vec3<f32>(0.94, 0.52, 0.32), 0.0, 0.42);
     }
     default: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(0.36, 0.8, 0.48)), vec3<f32>(0.42, 0.56, 0.92), vec3<f32>(0.01, 0.02, 0.08), vec3<f32>(0.03, 0.07, 0.2), vec3<f32>(0.08, 0.15, 0.34), vec3<f32>(0.22, 0.3, 0.48), vec3<f32>(0.06, 0.09, 0.18), vec3<f32>(0.1, 0.16, 0.32), vec3<f32>(0.05, 0.07, 0.14), vec3<f32>(0.06, 0.11, 0.24), 1.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(0.36, 0.8, 0.48)), purwgsl_normalize3(vec3<f32>(0.34, 0.38, -0.86)), vec3<f32>(0.38, 0.52, 0.88), vec3<f32>(0.008, 0.015, 0.065), vec3<f32>(0.022, 0.055, 0.17), vec3<f32>(0.06, 0.12, 0.28), vec3<f32>(0.18, 0.26, 0.44), vec3<f32>(0.04, 0.07, 0.15), vec3<f32>(0.08, 0.13, 0.28), vec3<f32>(0.04, 0.06, 0.12), vec3<f32>(0.05, 0.09, 0.2), 1.0, 0.78);
     }
   }
 }
 
 fn acesTonemap(col: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(clamp((col.x * ((2.51 * col.x) + 0.03)) / ((col.x * ((2.43 * col.x) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.y * ((2.51 * col.y) + 0.03)) / ((col.y * ((2.43 * col.y) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.z * ((2.51 * col.z) + 0.03)) / ((col.z * ((2.43 * col.z) + 0.59)) + 0.14), 0.0, 1.0));
+}
+
+fn finishColor(postMode: f32, linearRgb: vec3<f32>, coc: f32) -> vec4<f32> {
+  if (postMode > 0.5) {
+    return vec4<f32>(linearRgb.x, linearRgb.y, linearRgb.z, coc);
+  } else {
+    let outRgb: vec3<f32> = pow(clamp(acesTonemap(linearRgb), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
+    return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, 1.0);
+  }
 }
 
 fn cloudPuff(x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> f32 {
@@ -78,13 +91,13 @@ fn cloudPuff(x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> f32 {
 fn shadeWorldSky(params: WorldParams, v: vec2<f32>) -> vec4<f32> {
   let starCellV: f32 = fract(v.y * 82.0) - 0.5;
   let rbY: f32 = (1.0 - v.y) - 0.1;
-  let lt: Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor = themeLight(params.theme);
+  let lt: Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow = themeLight(params.theme);
   let cy1: f32 = 1.0 - v.y;
   let clipFar: vec4<f32> = params.invViewProj * vec4<f32>((v.x * 2.0) - 1.0, 1.0 - (v.y * 2.0), 1.0, 1.0);
   let invW: f32 = 1.0 / max(0.0001, abs(clipFar.w));
   let rayDir: vec3<f32> = purwgsl_normalize3(vec3<f32>(clipFar.x * invW, clipFar.y * invW, clipFar.z * invW) - params.cameraPos);
   let upT: f32 = clamp((rayDir.y * 1.45) + 0.18, 0.0, 1.0);
-  let sunDot: f32 = max(0.0, dot(rayDir, lt.sunDir));
+  let sunDot: f32 = max(0.0, dot(rayDir, lt.skyOrbDir));
   let mX: f32 = (rayDir.x * 2.6) + (params.cameraPos.x * 0.022);
   let mRidge: f32 = ((0.045 + (0.082 * sin((mX * 1.15) + 0.6))) + (0.046 * cos((mX * 2.45) - 0.8))) + (0.022 * sin((mX * 4.3) + 1.2));
   let rbX: f32 = (v.x - 0.72) + (sin(params.cameraPos.x * 0.006) * 0.08);
@@ -96,14 +109,19 @@ fn shadeWorldSky(params: WorldParams, v: vec2<f32>) -> vec4<f32> {
   let starDist: f32 = sqrt((starCellU * starCellU) + (starCellV * starCellV));
   let starHash: f32 = fract(sin((floor((v.x + (params.cameraPos.x * 0.002)) * 140.0) * 127.1) + (floor(v.y * 82.0) * 311.7)) * 43758.5453);
   let twinkle: f32 = 0.65 + (0.35 * sin((params.time * 3.4) + (starHash * 28.0)));
-  var _val0: f32;
-  if ((starHash > 0.972) && (rayDir.y > 0.02)) {
-    _val0 = (((1.0 - smoothstep(0.04, 0.24, starDist)) * twinkle) * lt.nightFactor) * 1.4;
+  var _val0: vec3<f32>;
+  if (lt.nightFactor > 0.5) {
+    _val0 = vec3<f32>(0.88, 0.96, 1.25);
   } else {
-    _val0 = 0.0;
+    _val0 = vec3<f32>(1.38, 1.22, 0.88);
   }
-  let outRgb: vec3<f32> = pow(clamp(acesTonemap(mix(mix(((mix(mix(lt.skyHorizon, lt.skyMid, smoothstep(0.0, 0.48, upT)), lt.skyZenith, smoothstep(0.34, 0.96, upT)) + ((lt.sunCol * ((pow(sunDot, 14.0) * 0.36) + (pow(sunDot, 96.0) * 0.55))) + (vec3<f32>(1.15, 1.1, 0.95) * (smoothstep(0.9965, 0.9988, sunDot) * 2.2)))) + (vec3<f32>(0.94, 0.96, 1.08) * _val0)) + (vec3<f32>(0.5 + (0.5 * cos(6.283 * (rbPhase + 0.0))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.33))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.67)))) * ((((1.0 - smoothstep(0.0, 0.065, abs(rbR - 0.44))) * (1.0 - lt.nightFactor)) * smoothstep(0.0, 0.16, rayDir.y)) * 0.18)), mix(lt.cloudShadow, lt.cloudLight, 0.28 + (0.72 * smoothstep(0.54, 0.83, cy1))), clamp(max(max(max(cloudPuff(cx1, cy1, 0.28, 0.74, 0.14, 0.058), cloudPuff(cx1, cy1, 0.4, 0.79, 0.14, 0.084)), max(cloudPuff(cx1, cy1, 0.53, 0.77, 0.15, 0.076), cloudPuff(cx1, cy1, 0.66, 0.73, 0.13, 0.054))), max(max(cloudPuff(cx2, cy1, 0.24, 0.61, 0.13, 0.048), cloudPuff(cx2, cy1, 0.37, 0.66, 0.13, 0.07)), max(cloudPuff(cx2, cy1, 0.5, 0.63, 0.14, 0.062), cloudPuff(cx2, cy1, 0.61, 0.59, 0.12, 0.046)))), 0.0, 1.0) * 0.94), mix(mix(lt.fogCol * 0.66, lt.skyMid, 0.36), lt.cloudLight * 1.08, (smoothstep(mRidge - 0.042, mRidge - 0.01, rayDir.y) * smoothstep(0.085, 0.135, mRidge)) * 0.72), (1.0 - smoothstep(mRidge - 0.006, mRidge + 0.006, rayDir.y)) * 0.78)), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
-  return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, 1.0);
+  var _val1: f32;
+  if ((starHash > 0.972) && (rayDir.y > 0.02)) {
+    _val1 = (((1.0 - smoothstep(0.04, 0.24, starDist)) * twinkle) * lt.nightFactor) * 1.4;
+  } else {
+    _val1 = 0.0;
+  }
+  return finishColor(params.postMode, mix(mix(((mix(mix(lt.skyHorizon, lt.skyMid, smoothstep(0.0, 0.48, upT)), lt.skyZenith, smoothstep(0.34, 0.96, upT)) + ((lt.sunCol * ((pow(sunDot, 12.0) * 0.42) + (pow(sunDot, 84.0) * 0.68))) + (_val0 * (smoothstep(0.9962, 0.9986, sunDot) * 2.8)))) + (vec3<f32>(0.94, 0.96, 1.08) * _val1)) + (vec3<f32>(0.5 + (0.5 * cos(6.283 * (rbPhase + 0.0))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.33))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.67)))) * ((((1.0 - smoothstep(0.0, 0.065, abs(rbR - 0.44))) * (1.0 - lt.nightFactor)) * smoothstep(0.0, 0.16, rayDir.y)) * 0.18)), mix(lt.cloudShadow, lt.cloudLight, 0.28 + (0.72 * smoothstep(0.54, 0.83, cy1))), clamp(max(max(max(cloudPuff(cx1, cy1, 0.28, 0.74, 0.14, 0.058), cloudPuff(cx1, cy1, 0.4, 0.79, 0.14, 0.084)), max(cloudPuff(cx1, cy1, 0.53, 0.77, 0.15, 0.076), cloudPuff(cx1, cy1, 0.66, 0.73, 0.13, 0.054))), max(max(cloudPuff(cx2, cy1, 0.24, 0.61, 0.13, 0.048), cloudPuff(cx2, cy1, 0.37, 0.66, 0.13, 0.07)), max(cloudPuff(cx2, cy1, 0.5, 0.63, 0.14, 0.062), cloudPuff(cx2, cy1, 0.61, 0.59, 0.12, 0.046)))), 0.0, 1.0) * 0.94), mix(mix(lt.fogCol * 0.66, lt.skyMid, 0.36), lt.cloudLight * 1.08, (smoothstep(mRidge - 0.042, mRidge - 0.01, rayDir.y) * smoothstep(0.085, 0.135, mRidge)) * 0.72), (1.0 - smoothstep(mRidge - 0.006, mRidge + 0.006, rayDir.y)) * 0.78), 0.7);
 }
 
 @vertex

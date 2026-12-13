@@ -9,14 +9,16 @@ struct WorldTheme {
   c2_0: f32,
 }
 
-// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, theme, time }
+// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, heroPos, theme, time, postMode }
 struct WorldParams {
   viewProj: mat4x4<f32>,
   invViewProj: mat4x4<f32>,
   lightViewProj: mat4x4<f32>,
   cameraPos: vec3<f32>,
+  heroPos: vec3<f32>,
   @align(16) theme: WorldTheme,
   time: f32,
+  postMode: f32,
 }
 
 // PureScript sum ADT SuperWorld.SparkleKind (DustPuff | CoinStar | BrickShard | Firework)
@@ -61,9 +63,10 @@ struct Rec_color_glow {
   glow: f32,
 }
 
-// PureScript record { sunDir, sunCol, skyZenith, skyMid, skyHorizon, cloudLight, cloudShadow, ambientSky, ambientGround, fogCol, nightFactor }
-struct Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor {
+// PureScript record { sunDir, skyOrbDir, sunCol, skyZenith, skyMid, skyHorizon, cloudLight, cloudShadow, ambientSky, ambientGround, fogCol, nightFactor, lanternGlow }
+struct Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow {
   sunDir: vec3<f32>,
+  skyOrbDir: vec3<f32>,
   sunCol: vec3<f32>,
   skyZenith: vec3<f32>,
   skyMid: vec3<f32>,
@@ -74,6 +77,7 @@ struct Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambi
   ambientGround: vec3<f32>,
   fogCol: vec3<f32>,
   nightFactor: f32,
+  lanternGlow: f32,
 }
 
 // Vertex buffer input attributes derived from SparkleVertex
@@ -131,27 +135,42 @@ fn vsSparkle(params: WorldParams, iid: i32, v: SparkleVertex) -> SparkleVaryings
   return SparkleVaryings(params.viewProj * vec4<f32>(wPos.x, wPos.y, wPos.z, 1.0), wPos, purwgsl_normalize3(vec3<f32>((v.normal.x * c) - (v.normal.z * s), v.normal.y, (v.normal.x * s) + (v.normal.z * c))), styled.color, styled.glow);
 }
 
-fn acesTonemap(col: vec3<f32>) -> vec3<f32> {
-  return vec3<f32>(clamp((col.x * ((2.51 * col.x) + 0.03)) / ((col.x * ((2.43 * col.x) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.y * ((2.51 * col.y) + 0.03)) / ((col.y * ((2.43 * col.y) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.z * ((2.51 * col.z) + 0.03)) / ((col.z * ((2.43 * col.z) + 0.59)) + 0.14), 0.0, 1.0));
-}
-
-fn themeLight(theme: WorldTheme) -> Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor {
+fn themeLight(theme: WorldTheme) -> Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow {
   switch (theme.tag) {
     case 0u: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(0.44, 0.82, 0.36)), vec3<f32>(1.42, 1.32, 1.12), vec3<f32>(0.04, 0.34, 0.92), vec3<f32>(0.18, 0.58, 0.98), vec3<f32>(0.68, 0.88, 1.0), vec3<f32>(1.06, 1.05, 1.02), vec3<f32>(0.58, 0.74, 0.94), vec3<f32>(0.32, 0.5, 0.78), vec3<f32>(0.24, 0.3, 0.16), vec3<f32>(0.56, 0.82, 0.98), 0.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(0.44, 0.82, 0.36)), purwgsl_normalize3(vec3<f32>(0.4, 0.36, -0.84)), vec3<f32>(1.42, 1.32, 1.12), vec3<f32>(0.04, 0.34, 0.92), vec3<f32>(0.18, 0.58, 0.98), vec3<f32>(0.68, 0.88, 1.0), vec3<f32>(1.06, 1.05, 1.02), vec3<f32>(0.58, 0.74, 0.94), vec3<f32>(0.32, 0.5, 0.78), vec3<f32>(0.24, 0.3, 0.16), vec3<f32>(0.56, 0.82, 0.98), 0.0, 0.08);
     }
     case 1u: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(-0.5, 0.52, 0.69)), vec3<f32>(1.62, 0.82, 0.38), vec3<f32>(0.12, 0.12, 0.44), vec3<f32>(0.86, 0.34, 0.28), vec3<f32>(1.14, 0.64, 0.26), vec3<f32>(1.16, 0.78, 0.44), vec3<f32>(0.42, 0.24, 0.44), vec3<f32>(0.36, 0.24, 0.44), vec3<f32>(0.24, 0.16, 0.12), vec3<f32>(0.94, 0.52, 0.32), 0.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(-0.5, 0.52, 0.69)), purwgsl_normalize3(vec3<f32>(-0.44, 0.2, -0.88)), vec3<f32>(1.62, 0.82, 0.38), vec3<f32>(0.12, 0.12, 0.44), vec3<f32>(0.86, 0.34, 0.28), vec3<f32>(1.14, 0.64, 0.26), vec3<f32>(1.16, 0.78, 0.44), vec3<f32>(0.42, 0.24, 0.44), vec3<f32>(0.36, 0.24, 0.44), vec3<f32>(0.24, 0.16, 0.12), vec3<f32>(0.94, 0.52, 0.32), 0.0, 0.42);
     }
     default: {
-      return Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(purwgsl_normalize3(vec3<f32>(0.36, 0.8, 0.48)), vec3<f32>(0.42, 0.56, 0.92), vec3<f32>(0.01, 0.02, 0.08), vec3<f32>(0.03, 0.07, 0.2), vec3<f32>(0.08, 0.15, 0.34), vec3<f32>(0.22, 0.3, 0.48), vec3<f32>(0.06, 0.09, 0.18), vec3<f32>(0.1, 0.16, 0.32), vec3<f32>(0.05, 0.07, 0.14), vec3<f32>(0.06, 0.11, 0.24), 1.0);
+      return Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(purwgsl_normalize3(vec3<f32>(0.36, 0.8, 0.48)), purwgsl_normalize3(vec3<f32>(0.34, 0.38, -0.86)), vec3<f32>(0.38, 0.52, 0.88), vec3<f32>(0.008, 0.015, 0.065), vec3<f32>(0.022, 0.055, 0.17), vec3<f32>(0.06, 0.12, 0.28), vec3<f32>(0.18, 0.26, 0.44), vec3<f32>(0.04, 0.07, 0.15), vec3<f32>(0.08, 0.13, 0.28), vec3<f32>(0.04, 0.06, 0.12), vec3<f32>(0.05, 0.09, 0.2), 1.0, 0.78);
     }
   }
 }
 
+fn acesTonemap(col: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(clamp((col.x * ((2.51 * col.x) + 0.03)) / ((col.x * ((2.43 * col.x) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.y * ((2.51 * col.y) + 0.03)) / ((col.y * ((2.43 * col.y) + 0.59)) + 0.14), 0.0, 1.0), clamp((col.z * ((2.51 * col.z) + 0.03)) / ((col.z * ((2.43 * col.z) + 0.59)) + 0.14), 0.0, 1.0));
+}
+
+fn finishColor(postMode: f32, linearRgb: vec3<f32>, coc: f32) -> vec4<f32> {
+  if (postMode > 0.5) {
+    return vec4<f32>(linearRgb.x, linearRgb.y, linearRgb.z, coc);
+  } else {
+    let outRgb: vec3<f32> = pow(clamp(acesTonemap(linearRgb), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
+    return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, 1.0);
+  }
+}
+
+fn focusCoc(camPos: vec3<f32>, heroPos: vec3<f32>, worldPos: vec3<f32>) -> f32 {
+  let pVec: vec3<f32> = worldPos - camPos;
+  let fVec: vec3<f32> = heroPos - camPos;
+  return clamp((abs(sqrt(dot(pVec, pVec)) - sqrt(dot(fVec, fVec))) - 6.5) / 14.0, 0.0, 1.0);
+}
+
 fn fsSparkle(params: WorldParams, v: SparkleVaryings) -> vec4<f32> {
-  let outRgb: vec3<f32> = pow(clamp(acesTonemap((v.color * (0.55 + (0.55 * max(0.0, dot(purwgsl_normalize3(v.normal), themeLight(params.theme).sunDir))))) + (v.color * v.glow)), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
-  return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, 1.0);
+  let lt: Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow = themeLight(params.theme);
+  return finishColor(params.postMode, (v.color * (0.55 + (0.55 * max(0.0, dot(purwgsl_normalize3(v.normal), lt.sunDir))))) + (v.color * (v.glow * (1.15 + (0.95 * lt.lanternGlow)))), focusCoc(params.cameraPos, params.heroPos, v.worldPos));
 }
 
 @vertex

@@ -9,14 +9,16 @@ struct WorldTheme {
   c2_0: f32,
 }
 
-// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, theme, time }
+// PureScript record { viewProj, invViewProj, lightViewProj, cameraPos, heroPos, theme, time, postMode }
 struct WorldParams {
   viewProj: mat4x4<f32>,
   invViewProj: mat4x4<f32>,
   lightViewProj: mat4x4<f32>,
   cameraPos: vec3<f32>,
+  heroPos: vec3<f32>,
   @align(16) theme: WorldTheme,
   time: f32,
+  postMode: f32,
 }
 
 // PureScript record { pos, normal, uv, tint, partId }
@@ -51,14 +53,45 @@ struct PurwgslVsOut {
 
 @group(0) @binding(0) var<uniform> u_params: WorldParams;
 
-fn vsWorldShadow(params: WorldParams, v: WorldVertex) -> ShadowVaryings {
-  var _val0: f32;
+fn evalWorldWind(t: f32, postMode: f32, v: WorldVertex) -> vec3<f32> {
   if (v.partId == 4i) {
-    _val0 = v.pos.x + (sin(((params.time * 1.9) + (v.pos.x * 0.45)) + (v.pos.y * 0.35)) * 0.08);
+    return vec3<f32>((v.pos.x + (sin(((t * 2.0) + (v.pos.x * 0.45)) + (v.pos.y * 0.35)) * 0.095)) + (sin((t * 4.3) + (v.pos.z * 0.9)) * 0.025), v.pos.y, v.pos.z + (cos(((t * 1.7) + (v.pos.x * 0.38)) - (v.pos.y * 0.25)) * 0.055));
+  } else if ((v.partId == 3i) && (v.pos.x > 110.0)) {
+    if ((v.pos.y > 11.9) && ((abs(v.normal.y) < 0.05) && ((abs(v.normal.z) > 0.95) && (v.tint.y > 0.5)))) {
+      return vec3<f32>(v.pos.x, v.pos.y + (cos((t * 5.4) + (v.pos.x * 0.7)) * 0.06), v.pos.z + (sin(((t * 7.2) + (v.pos.x * 0.9)) + (v.pos.y * 0.4)) * 0.24));
+    } else if ((v.pos.x > 114.3) && ((v.pos.x < 120.7) && ((v.pos.y > 2.25) && ((v.pos.y < 4.72) && (v.pos.z > 2.42))))) {
+      let hang: f32 = clamp((4.72 - v.pos.y) / 2.45, 0.0, 1.0);
+      return vec3<f32>(v.pos.x, v.pos.y, v.pos.z + (((hang * hang) * 0.13) * sin(((t * 3.8) + (v.pos.x * 1.4)) - (v.pos.y * 2.2))));
+    } else if ((v.pos.x > 116.7) && ((v.pos.x < 118.3) && ((v.pos.y > 10.9) && ((v.pos.y < 12.35) && ((v.pos.z > -1.3) && (v.pos.z < 0.2)))))) {
+      let dy: f32 = v.pos.y - 12.35;
+      let dx: f32 = v.pos.x - 117.5;
+      var _val0: f32;
+      if (postMode > 1.5) {
+        _val0 = t * 6.8;
+      } else {
+        _val0 = t * 2.2;
+      }
+      var _val1: f32;
+      if (postMode > 1.5) {
+        _val1 = 0.38;
+      } else {
+        _val1 = 0.065;
+      }
+      let ang: f32 = sin(_val0) * _val1;
+      let ca: f32 = cos(ang);
+      let sa: f32 = sin(ang);
+      return vec3<f32>((117.5 + (dx * ca)) - (dy * sa), (12.35 + (dx * sa)) + (dy * ca), v.pos.z);
+    } else {
+      return v.pos;
+    }
   } else {
-    _val0 = v.pos.x + 0.0;
+    return v.pos;
   }
-  let clipPos: vec4<f32> = params.lightViewProj * vec4<f32>(_val0, v.pos.y, v.pos.z, 1.0);
+}
+
+fn vsWorldShadow(params: WorldParams, v: WorldVertex) -> ShadowVaryings {
+  let wPos: vec3<f32> = evalWorldWind(params.time, params.postMode, v);
+  let clipPos: vec4<f32> = params.lightViewProj * vec4<f32>(wPos.x, wPos.y, wPos.z, 1.0);
   return ShadowVaryings(clipPos, clipPos.z / max(0.0001, clipPos.w));
 }
 

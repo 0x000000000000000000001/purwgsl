@@ -14,6 +14,10 @@ module SuperWorld
   , Bone
   , HeroVertex
   , HeroVaryings
+  , GrassBlade
+  , GrassVertex
+  , GrassVaryings
+  , PostParams
   , shadeWorldSky
   , vsWorldShadow
   , vsActorShadow
@@ -25,9 +29,14 @@ module SuperWorld
   , fsActor
   , vsHero
   , fsHero
+  , vsGrass
+  , fsGrass
   , stepSparkle
   , vsSparkle
   , fsSparkle
+  , fsBloomExtract
+  , fsBloomBlur
+  , fsPost
   , module Purwgsl.Texture
   , module Purwgsl.Random
   , module Purwgsl.UInt
@@ -73,14 +82,17 @@ data SparkleKind
   | BrickShard Number
   | Firework Number
 
--- | Shared graphics uniforms for sky, real-time shadow pass, static world, actors & sparkles.
+-- | Shared graphics uniforms for sky, real-time shadow pass, static world, actors, grass & sparkles.
+-- | `postMode`: 0.0 = direct SDR sRGB (CPU fallback), 1.0 = linear HDR + CoC alpha, 2.0 = Victory Celebration HDR.
 type WorldParams =
   { viewProj :: Mat4
   , invViewProj :: Mat4
   , lightViewProj :: Mat4
   , cameraPos :: Vec3
+  , heroPos :: Vec3
   , theme :: WorldTheme
   , time :: Number
+  , postMode :: Number
   }
 
 -- | Sculpted 3D vertex format shared by the static World 1-1 diorama and all 9 actor meshes.
@@ -188,12 +200,49 @@ type HeroVaryings =
   , matId :: Int
   }
 
+-- | Static GPU-instanced 3D meadow grass tuft (`array<GrassBlade>`, 32 bytes aligned).
+type GrassBlade =
+  { pos :: Vec3
+  , scale :: Number
+  , yaw :: Number
+  , phase :: Number
+  , kind :: Number
+  , pad :: Number
+  }
+
+type GrassVertex =
+  { pos :: Vec3
+  , normal :: Vec3
+  , bend :: Number
+  }
+
+type GrassVaryings =
+  { clipPos :: Vec4
+  , worldPos :: Vec3
+  , normal :: Vec3
+  , bend :: Number
+  , kind :: Number
+  }
+
+-- | Uniforms for the 3-shader Switch Cinema HDR Post-Processing pipeline (Bloom + Bokeh DoF + God Rays).
+type PostParams =
+  { texelSize :: Vec2
+  , sunScreen :: Vec2
+  , sunVisible :: Number
+  , bloomStrength :: Number
+  , dofStrength :: Number
+  , nightFactor :: Number
+  , time :: Number
+  , victoryBoost :: Number
+  }
+
 -- =============================================================================
 -- SHARED LIGHTING, THEME PALETTE & 16-BIT EXACT-TEXEL PCF SHADOW MAP HELPERS
 -- =============================================================================
 
 type ThemeLight =
   { sunDir :: Vec3
+  , skyOrbDir :: Vec3
   , sunCol :: Vec3
   , skyZenith :: Vec3
   , skyMid :: Vec3
@@ -204,12 +253,14 @@ type ThemeLight =
   , ambientGround :: Vec3
   , fogCol :: Vec3
   , nightFactor :: Number
+  , lanternGlow :: Number
   }
 
 themeLight :: WorldTheme -> ThemeLight
 themeLight theme = case theme of
   SunnyMeadow _ ->
     { sunDir: normalize3 (vec3 0.44 0.82 0.36)
+    , skyOrbDir: normalize3 (vec3 0.40 0.36 (-0.84))
     , sunCol: vec3 1.42 1.32 1.12
     , skyZenith: vec3 0.04 0.34 0.92
     , skyMid: vec3 0.18 0.58 0.98
@@ -220,9 +271,11 @@ themeLight theme = case theme of
     , ambientGround: vec3 0.24 0.30 0.16
     , fogCol: vec3 0.56 0.82 0.98
     , nightFactor: 0.0
+    , lanternGlow: 0.08
     }
   SunsetHills _ ->
     { sunDir: normalize3 (vec3 (-0.50) 0.52 0.69)
+    , skyOrbDir: normalize3 (vec3 (-0.44) 0.20 (-0.88))
     , sunCol: vec3 1.62 0.82 0.38
     , skyZenith: vec3 0.12 0.12 0.44
     , skyMid: vec3 0.86 0.34 0.28
@@ -233,19 +286,22 @@ themeLight theme = case theme of
     , ambientGround: vec3 0.24 0.16 0.12
     , fogCol: vec3 0.94 0.52 0.32
     , nightFactor: 0.0
+    , lanternGlow: 0.42
     }
   StarlightNight _ ->
     { sunDir: normalize3 (vec3 0.36 0.80 0.48)
-    , sunCol: vec3 0.42 0.56 0.92
-    , skyZenith: vec3 0.01 0.02 0.08
-    , skyMid: vec3 0.03 0.07 0.20
-    , skyHorizon: vec3 0.08 0.15 0.34
-    , cloudLight: vec3 0.22 0.30 0.48
-    , cloudShadow: vec3 0.06 0.09 0.18
-    , ambientSky: vec3 0.10 0.16 0.32
-    , ambientGround: vec3 0.05 0.07 0.14
-    , fogCol: vec3 0.06 0.11 0.24
+    , skyOrbDir: normalize3 (vec3 0.34 0.38 (-0.86))
+    , sunCol: vec3 0.38 0.52 0.88
+    , skyZenith: vec3 0.008 0.015 0.065
+    , skyMid: vec3 0.022 0.055 0.17
+    , skyHorizon: vec3 0.06 0.12 0.28
+    , cloudLight: vec3 0.18 0.26 0.44
+    , cloudShadow: vec3 0.04 0.07 0.15
+    , ambientSky: vec3 0.08 0.13 0.28
+    , ambientGround: vec3 0.04 0.06 0.12
+    , fogCol: vec3 0.05 0.09 0.20
     , nightFactor: 1.0
+    , lanternGlow: 0.78
     }
 
 acesTonemap :: Vec3 -> Vec3
@@ -257,6 +313,96 @@ acesTonemap col =
     tm v = Math.clampF ((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)) 0.0 1.0
   in
     vec3 (tm x) (tm y) (tm z)
+
+-- | Computes per-pixel Optical Circle-of-Confusion (CoC in [0, 1]) around the Hero focus plane.
+-- | Keeps the entire gameplay strip & castle facade razor-sharp (`coc = 0`) while softly bokeh-ing distant hills & sky.
+focusCoc :: Vec3 -> Vec3 -> Vec3 -> Number
+focusCoc camPos heroPos worldPos =
+  let
+    fVec = sub3 heroPos camPos
+    pVec = sub3 worldPos camPos
+    fDist = Math.sqrt (dot3 fVec fVec)
+    pDist = Math.sqrt (dot3 pVec pVec)
+    delta = Math.abs (pDist - fDist)
+  in
+    Math.clampF ((delta - 6.5) / 14.0) 0.0 1.0
+
+-- | Unified HDR / SDR output encoder:
+-- | When `postMode > 0.5` (WebGPU HDR pipeline), outputs raw linear HDR in `.rgb` and optical CoC in `.a`.
+-- | Otherwise (CPU JS fallback / raw SDR), applies ACES tonemapping + sRGB gamma directly.
+finishColor :: Number -> Vec3 -> Number -> Vec4
+finishColor postMode linearRgb coc =
+  if postMode > 0.5 then
+    vec4
+      (case linearRgb of Vec3 r _ _ -> r)
+      (case linearRgb of Vec3 _ g _ -> g)
+      (case linearRgb of Vec3 _ _ b -> b)
+      coc
+  else
+    let
+      mapped = acesTonemap linearRgb
+      outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+    in
+      vec4
+        (case outRgb of Vec3 r _ _ -> r)
+        (case outRgb of Vec3 _ g _ -> g)
+        (case outRgb of Vec3 _ _ b -> b)
+        1.0
+
+-- | Analytical smooth-falloff point light with stylized Nintendo Switch wrap diffuse.
+pointLight :: Vec3 -> Vec3 -> Vec3 -> Vec3 -> Number -> Number -> Vec3
+pointLight worldPos normal lightPos lightCol radius intensity =
+  let
+    toL = sub3 lightPos worldPos
+    d2 = dot3 toL toL
+    invR2 = 1.0 / (radius * radius)
+    fall = Math.maxF 0.0 (1.0 - d2 * invR2)
+    atten = fall * fall * intensity
+    invD = 1.0 / Math.maxF 0.06 (Math.sqrt d2)
+    lDir = scale3 invD toL
+    ndotl = Math.clampF ((dot3 normal lDir + 0.35) / 1.35) 0.0 1.0
+  in
+    scale3 (atten * ndotl) lightCol
+
+-- | 5-light Royal Palace illumination cluster: cozy warm pools from torches, courtyard lanterns & rose-window jewel wash!
+computeCastleLights :: ThemeLight -> Number -> Number -> Vec3 -> Vec3 -> Vec3
+computeCastleLights lt t postMode worldPos normal =
+  let
+    kVic = if postMode > 1.5 then 1.18 else 1.0
+    kL = lt.lanternGlow * kVic
+    f1 = (0.92 + 0.08 * Math.sin (t * 6.4 + 0.5)) * kL
+    f2 = (0.92 + 0.08 * Math.sin (t * 5.8 + 2.3)) * kL
+    amber = vec3 1.42 0.62 0.14
+    roseCol = vec3 1.15 0.38 0.88
+    l1 = pointLight worldPos normal (vec3 115.68 3.00 2.68) amber 4.2 (0.68 * f1)
+    l2 = pointLight worldPos normal (vec3 119.32 3.00 2.68) amber 4.2 (0.68 * f2)
+    l3 = pointLight worldPos normal (vec3 114.35 1.42 3.35) amber 3.8 (0.58 * f2)
+    l4 = pointLight worldPos normal (vec3 120.65 1.42 3.35) amber 3.8 (0.58 * f1)
+    l5 = pointLight worldPos normal (vec3 117.50 7.80 2.15) roseCol 4.8 (0.46 * kL)
+  in
+    add3 (add3 l1 l2) (add3 (add3 l3 l4) l5)
+
+-- | Fast dynamic local lighting across World 1-1: nearest glowing trail lantern + night hero bounce + Castle cluster!
+computeLocalLights :: ThemeLight -> Number -> Number -> Vec3 -> Vec3 -> Vec3 -> Vec3
+computeLocalLights lt t postMode heroPos worldPos normal =
+  let
+    wx = case worldPos of Vec3 x _ _ -> x
+    flicker = (0.93 + 0.07 * Math.sin (t * 5.9 + wx * 0.4)) * lt.lanternGlow
+    amber = vec3 1.42 0.66 0.16
+    lampPos =
+      if wx < 18.0 then vec3 1.44 1.98 (-2.05)
+      else if wx < 38.0 then vec3 35.64 1.98 (-2.05)
+      else if wx < 52.0 then vec3 40.94 1.98 (-2.05)
+      else if wx < 68.5 then vec3 63.24 3.48 (-2.05)
+      else if wx < 79.0 then vec3 73.64 3.48 (-2.05)
+      else if wx < 96.0 then vec3 84.24 1.98 (-2.05)
+      else vec3 108.04 1.98 (-2.05)
+    trailLight = pointLight worldPos normal lampPos amber 5.6 (0.78 * flicker)
+    heroLightPos = add3 heroPos (vec3 0.0 1.05 0.55)
+    heroBounce = pointLight worldPos normal heroLightPos (vec3 1.05 0.88 0.68) 4.2 (0.26 * lt.nightFactor)
+    castleGlow = if wx > 109.0 then computeCastleLights lt t postMode worldPos normal else vec3 0.0 0.0 0.0
+  in
+    add3 (add3 trailLight heroBounce) castleGlow
 
 -- | Exact-texel-center 16-bit RG depth sample from the 1024x1024 real-time shadow map.
 -- | Snapping to `(floor(u * 1024) + 0.5) / 1024` reads the exact stored texel even through
@@ -345,11 +491,12 @@ shadeWorldSky params (Vec2 u v) =
     skyLo = mix3 lt.skyHorizon lt.skyMid (Math.smoothstep 0.0 0.48 upT)
     skyBase = mix3 skyLo lt.skyZenith (Math.smoothstep 0.34 0.96 upT)
 
-    -- Sun / Moon disc + golden Nintendo bloom halo
-    sunDot = Math.maxF 0.0 (dot3 rayDir lt.sunDir)
-    sunDisc = Math.smoothstep 0.9965 0.9988 sunDot
-    sunHalo = Math.pow sunDot 14.0 * 0.36 + Math.pow sunDot 96.0 * 0.55
-    sunCol = add3 (scale3 sunHalo lt.sunCol) (scale3 (sunDisc * 2.2) (vec3 1.15 1.10 0.95))
+    -- Visible Sky Sun / Full Moon disc + golden HDR bloom halo (drives silky God Rays in fsPost!)
+    sunDot = Math.maxF 0.0 (dot3 rayDir lt.skyOrbDir)
+    sunDisc = Math.smoothstep 0.9962 0.9986 sunDot
+    sunHalo = Math.pow sunDot 12.0 * 0.42 + Math.pow sunDot 84.0 * 0.68
+    orbTint = if lt.nightFactor > 0.5 then vec3 0.88 0.96 1.25 else vec3 1.38 1.22 0.88
+    sunCol = add3 (scale3 sunHalo lt.sunCol) (scale3 (sunDisc * 2.8) orbTint)
 
     -- Starlight Night twinkling constellation stars (zero cost in day via nightFactor)
     starU = Math.floor ((u + camX * 0.002) * 140.0)
@@ -409,10 +556,8 @@ shadeWorldSky params (Vec2 u v) =
     c2 = add3 c1 (scale3 (rbBand * 0.18) rbCol)
     c3 = mix3 c2 cloudColor (cloudAlpha * 0.94)
     c4 = mix3 c3 mCol (mMask * 0.78)
-    mapped = acesTonemap c4
-    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
   in
-    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+    finishColor params.postMode c4 0.70
 
 -- =============================================================================
 -- SHARED ARTICULATED ACTOR DEFORMATION (Used by BOTH Shadow Pass & Main Pass!)
@@ -599,18 +744,66 @@ deformActorVertex params a v =
     }
 
 -- =============================================================================
+-- LIVING WORLD WIND & ROYAL BELFRY BELL ANIMATION (Shared by Shadow & Main Pass)
+-- =============================================================================
+
+evalWorldWind :: Number -> Number -> WorldVertex -> Vec3
+evalWorldWind t postMode v =
+  let
+    wx0 = case v.pos of Vec3 x _ _ -> x
+    wy0 = case v.pos of Vec3 _ y _ -> y
+    wz0 = case v.pos of Vec3 _ _ z -> z
+    ny0 = case v.normal of Vec3 _ y _ -> y
+    nz0 = case v.normal of Vec3 _ _ z -> z
+    tg = case v.tint of Vec3 _ g _ -> g
+  in
+    if v.partId == 4 then
+      let
+        swX = Math.sin (t * 2.0 + wx0 * 0.45 + wy0 * 0.35) * 0.095 + Math.sin (t * 4.3 + wz0 * 0.9) * 0.025
+        swZ = Math.cos (t * 1.7 + wx0 * 0.38 - wy0 * 0.25) * 0.055
+      in
+        vec3 (wx0 + swX) wy0 (wz0 + swZ)
+    else if v.partId == 3 && wx0 > 110.0 then
+      if wy0 > 11.9 && Math.abs ny0 < 0.05 && Math.abs nz0 > 0.95 && tg > 0.5 then
+        let
+          flapZ = Math.sin (t * 7.2 + wx0 * 0.9 + wy0 * 0.4) * 0.24
+          flapY = Math.cos (t * 5.4 + wx0 * 0.7) * 0.06
+        in
+          vec3 wx0 (wy0 + flapY) (wz0 + flapZ)
+      else if wx0 > 114.3 && wx0 < 120.7 && wy0 > 2.25 && wy0 < 4.72 && wz0 > 2.42 then
+        let
+          hang = Math.clampF ((4.72 - wy0) / 2.45) 0.0 1.0
+          wave = hang * hang * 0.13 * Math.sin (t * 3.8 + wx0 * 1.4 - wy0 * 2.2)
+        in
+          vec3 wx0 wy0 (wz0 + wave)
+      else if wx0 > 116.7 && wx0 < 118.3 && wy0 > 10.9 && wy0 < 12.35 && wz0 > -1.3 && wz0 < 0.2 then
+        let
+          bellAmp = if postMode > 1.5 then 0.38 else 0.065
+          bellFreq = if postMode > 1.5 then 6.8 else 2.2
+          ang = Math.sin (t * bellFreq) * bellAmp
+          dy = wy0 - 12.35
+          dx = wx0 - 117.5
+          ca = Math.cos ang
+          sa = Math.sin ang
+        in
+          vec3 (117.5 + dx * ca - dy * sa) (12.35 + dx * sa + dy * ca) wz0
+      else
+        v.pos
+    else
+      v.pos
+
+-- =============================================================================
 -- SHADERS 2 & 3: REAL-TIME SHADOW MAP DEPTH PASS (Static World + Articulated Actors)
 -- =============================================================================
 
 vsWorldShadow :: WorldParams -> WorldVertex -> ShadowVaryings
 vsWorldShadow params v =
   let
-    wx0 = case v.pos of Vec3 x _ _ -> x
-    wy0 = case v.pos of Vec3 _ y _ -> y
-    wz0 = case v.pos of Vec3 _ _ z -> z
-    -- Gentle breeze sway on CC0 tree leaves (`partId == 4`)
-    sway = if v.partId == 4 then Math.sin (params.time * 1.9 + wx0 * 0.45 + wy0 * 0.35) * 0.08 else 0.0
-    clipPos = mulMat4Vec4 params.lightViewProj (vec4 (wx0 + sway) wy0 wz0 1.0)
+    wPos = evalWorldWind params.time params.postMode v
+    wx = case wPos of Vec3 x _ _ -> x
+    wy = case wPos of Vec3 _ y _ -> y
+    wz = case wPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.lightViewProj (vec4 wx wy wz 1.0)
     cz = case clipPos of Vec4 _ _ z _ -> z
     cw = case clipPos of Vec4 _ _ _ w -> w
   in
@@ -647,15 +840,14 @@ fsShadow _ sv =
 vsWorld :: WorldParams -> WorldVertex -> WorldVaryings
 vsWorld params v =
   let
-    wx0 = case v.pos of Vec3 x _ _ -> x
-    wy0 = case v.pos of Vec3 _ y _ -> y
-    wz0 = case v.pos of Vec3 _ _ z -> z
-    sway = if v.partId == 4 then Math.sin (params.time * 1.9 + wx0 * 0.45 + wy0 * 0.35) * 0.08 else 0.0
-    wx = wx0 + sway
-    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy0 wz0 1.0)
+    wPos = evalWorldWind params.time params.postMode v
+    wx = case wPos of Vec3 x _ _ -> x
+    wy = case wPos of Vec3 _ y _ -> y
+    wz = case wPos of Vec3 _ _ z -> z
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy wz 1.0)
   in
     { clipPos
-    , worldPos: vec3 wx wy0 wz0
+    , worldPos: wPos
     , normal: normalize3 v.normal
     , uv: v.uv
     , tint: v.tint
@@ -817,27 +1009,33 @@ fsWorld params atlasTex shadowTex smp v =
       5 ->
         shadeMeadowRiver lt params.time v.worldPos viewDir rawShadow
 
-      -- 6: Radiant Castle Stained-Glass Rose Window, Arched Windows & Cozy Glowing Lanterns!
+      -- 6: Radiant Castle Stained-Glass Rose Window, Arched Windows & Cozy Glowing Lanterns (HDR Bloom Drivers!)
       6 ->
         let
-          flicker = 0.94 + 0.08 * Math.sin (params.time * 3.4 + wx * 1.7 + wy * 0.9)
-          boost = (1.08 + 1.15 * lt.nightFactor) * flicker
-          glassCol = mul3 tintLin (vec3 1.15 1.12 1.08)
+          flicker = 0.94 + 0.08 * Math.sin (params.time * 3.8 + wx * 1.7 + wy * 0.9)
+          vicPulse = if params.postMode > 1.5 then 1.18 + 0.12 * Math.sin (params.time * 6.5 + wy * 0.8) else 1.0
+          -- Rich saturated jewel glow (bright enough to bloom crisply without washing stained-glass colors to white!)
+          boost = (1.15 + 1.05 * lt.lanternGlow) * flicker * vicPulse
+          glassCol = mul3 tintLin (vec3 1.12 1.06 1.02)
         in
-          add3 (scale3 boost glassCol) (scale3 (rim * 0.28) lt.sunCol)
+          add3 (scale3 boost glassCol) (scale3 (rim * 0.22) lt.sunCol)
 
       -- 7: Iconic Stylized Nintendo Switch Rolling Background Hills!
       _ ->
         shadeRollingHill lt v.worldPos amb v.tint wrapDiff rim
 
+    -- Warm dynamic local point lights (Castle portal torches, courtyard lanterns, rose window wash & trail lanterns!)
+    localLight =
+      if v.partId == 6 || v.partId == 7 then vec3 0.0 0.0 0.0
+      else scale3 0.72 (mul3 (mix3 texLin tintLin 0.45) (computeLocalLights lt params.time params.postMode params.heroPos v.worldPos n))
+    litWorld = add3 shaded localLight
+
     -- Gentle Switch aerial perspective haze for distant hills & trees (keeps foreground & castle razor-crisp!)
     depthDist = Math.maxF 0.0 (negate wz - 5.5)
     fogAmt = Math.clampF (1.0 - Math.exp (negate depthDist * 0.020)) 0.0 0.56
-    hazeCol = mix3 shaded lt.fogCol fogAmt
-    mapped = acesTonemap hazeCol
-    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+    hazeCol = mix3 litWorld lt.fogCol fogAmt
   in
-    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+    finishColor params.postMode hazeCol (focusCoc params.cameraPos params.heroPos v.worldPos)
 
 -- =============================================================================
 -- SHADER 5: INSTANCED ARTICULATED ACTORS (Hero, Goombas, Blocks, Coins, Mushrooms)
@@ -930,10 +1128,10 @@ fsActor params atlasTex shadowTex smp v =
         in
           lit
 
-    mapped = acesTonemap shaded
-    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+    localLight = scale3 0.65 (mul3 tintLin (computeLocalLights lt params.time params.postMode params.heroPos v.worldPos n))
+    litActor = add3 shaded localLight
   in
-    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+    finishColor params.postMode litActor (focusCoc params.cameraPos params.heroPos v.worldPos)
 
 -- =============================================================================
 -- SHADER 6: GPU `@compute` PARTICLE BURSTS (PCG32 `Purwgsl.Random` + `switch` ADT)
@@ -1112,11 +1310,11 @@ fsSparkle params v =
     lt = themeLight params.theme
     n = normalize3 v.normal
     ndotl = Math.maxF 0.0 (dot3 n lt.sunDir)
-    lit = add3 (scale3 (0.55 + 0.55 * ndotl) v.color) (scale3 v.glow v.color)
-    mapped = acesTonemap lit
-    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+    -- Boost glowing fireflies & fireworks in HDR so they radiate silky bloom halos!
+    glowBoost = v.glow * (1.15 + 0.95 * lt.lanternGlow)
+    lit = add3 (scale3 (0.55 + 0.55 * ndotl) v.color) (scale3 glowBoost v.color)
   in
-    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+    finishColor params.postMode lit (focusCoc params.cameraPos params.heroPos v.worldPos)
 
 -- =============================================================================
 -- SHADERS 8 & 9: 14-BONE GPU SKELETAL SKINNING HERO + SWITCH PBR & PCF SHADOWS
@@ -1322,8 +1520,253 @@ fsHero params heroTex shadowTex smp v =
         in
           lit
 
-    -- Bright joyful Nintendo exposure lift so hero always reads clearly against sunlit sky & grass
-    mapped = acesTonemap (scale3 1.18 shaded)
-    outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+    -- Warm local lantern & stained-glass reflections on the Hero's face, overalls & buttons!
+    localLight = scale3 0.55 (mul3 alb (computeLocalLights lt params.time params.postMode params.heroPos v.worldPos n))
+    litHero = scale3 1.18 (add3 shaded localLight)
   in
-    vec4 (case outRgb of Vec3 r _ _ -> r) (case outRgb of Vec3 _ g _ -> g) (case outRgb of Vec3 _ _ b -> b) 1.0
+    finishColor params.postMode litHero (focusCoc params.cameraPos params.heroPos v.worldPos)
+
+-- =============================================================================
+-- SHADER 10: GPU-INSTANCED INTERACTIVE 3D MEADOW GRASS (Wind Waves + Hero Footstep Bending!)
+-- =============================================================================
+
+vsGrass :: WorldParams -> Array GrassBlade -> Int -> GrassVertex -> GrassVaryings
+vsGrass params blades iid v =
+  let
+    g = Buffer.index blades iid
+    bx = case g.pos of Vec3 x _ _ -> x
+    by = case g.pos of Vec3 _ y _ -> y
+    bz = case g.pos of Vec3 _ _ z -> z
+    lx = (case v.pos of Vec3 x _ _ -> x) * g.scale
+    ly = (case v.pos of Vec3 _ y _ -> y) * g.scale
+    lz = (case v.pos of Vec3 _ _ z -> z) * g.scale
+    cy = Math.cos g.yaw
+    sy = Math.sin g.yaw
+    rx = lx * cy + lz * sy
+    rz = negate lx * sy + lz * cy
+    nx0 = case v.normal of Vec3 x _ _ -> x
+    ny0 = case v.normal of Vec3 _ y _ -> y
+    nz0 = case v.normal of Vec3 _ _ z -> z
+    rnx = nx0 * cy + nz0 * sy
+    rnz = negate nx0 * sy + nz0 * cy
+
+    -- Rolling 2-octave wind waves rippling across the Switch meadow!
+    bend2 = v.bend * v.bend
+    gust1 = Math.sin (params.time * 2.3 + bx * 0.42 + bz * 0.35 + g.phase) * 0.17
+    gust2 = Math.sin (params.time * 4.8 + bx * 1.15 - bz * 0.85) * 0.055
+    windX = (gust1 + gust2) * bend2 * g.scale
+    windZ = Math.cos (params.time * 1.9 + bx * 0.36 + g.phase) * 0.08 * bend2 * g.scale
+
+    -- Real-time Hero footstep repulsion: blades physically part & bow around the running/jumping Hero!
+    hx = case params.heroPos of Vec3 x _ _ -> x
+    hy = case params.heroPos of Vec3 _ y _ -> y
+    hz = case params.heroPos of Vec3 _ _ z -> z
+    dx = bx - hx
+    dy = by - hy
+    dz = bz - hz
+    d3 = Math.sqrt (dx * dx + dz * dz + dy * dy * 1.35)
+    push = Math.clampF (1.0 - d3 / 1.85) 0.0 1.0
+    push2 = push * push * v.bend
+    invHoriz = 1.0 / Math.maxF 0.14 (Math.sqrt (dx * dx + dz * dz))
+    pushX = dx * invHoriz * push2 * 0.62
+    pushZ = dz * invHoriz * push2 * 0.62
+    pushY = negate push2 * 0.25 * g.scale
+
+    wx = bx + rx + windX + pushX
+    wy = by + ly + pushY
+    wz = bz + rz + windZ + pushZ
+    clipPos = mulMat4Vec4 params.viewProj (vec4 wx wy wz 1.0)
+  in
+    { clipPos
+    , worldPos: vec3 wx wy wz
+    , normal: normalize3 (vec3 (rnx + windX * 0.5 + pushX * 0.8) (ny0 + 0.65) (rnz + windZ * 0.5 + pushZ * 0.8))
+    , bend: v.bend
+    , kind: g.kind
+    }
+
+fsGrass :: WorldParams -> Texture2D -> Sampler -> GrassVaryings -> Vec4
+fsGrass params shadowTex smp v =
+  let
+    lt = themeLight params.theme
+    n = normalize3 v.normal
+    viewDir = normalize3 (sub3 params.cameraPos v.worldPos)
+    rawShadow = computeSoftShadow params.lightViewProj shadowTex smp v.worldPos n lt.sunDir
+    shadowVis = 0.30 + 0.70 * rawShadow
+
+    -- Lush Nintendo Switch root-to-tip emerald-to-sunlit-lime gradient + meadow clover accents!
+    rootCol = vec3 0.025 0.16 0.035
+    tipGreen = vec3 0.18 0.58 0.08
+    tipClover = vec3 0.92 0.84 0.20
+    tipCol = if v.kind > 0.88 then mix3 tipGreen tipClover (Math.smoothstep 0.58 1.0 v.bend) else tipGreen
+    baseCol = mix3 rootCol tipCol (Math.smoothstep 0.0 0.95 v.bend)
+
+    ndotl = Math.clampF ((dot3 n lt.sunDir + 0.38) / 1.38) 0.0 1.0
+    amb = mix3 lt.ambientGround lt.ambientSky (0.35 + 0.55 * v.bend)
+    -- Sunlit subsurface blade translucency when grazed by sunlight
+    backLit = Math.pow (Math.maxF 0.0 (dot3 (scale3 (-1.0) viewDir) lt.sunDir)) 3.0 * v.bend * 0.42 * rawShadow
+    sss = scale3 backLit (mul3 (vec3 0.58 0.92 0.22) lt.sunCol)
+    localLight = scale3 0.60 (mul3 baseCol (computeLocalLights lt params.time params.postMode params.heroPos v.worldPos n))
+    lit = add3 (mul3 baseCol (add3 (scale3 (0.85 + 0.35 * v.bend) amb) (scale3 (ndotl * shadowVis) lt.sunCol))) (add3 sss localLight)
+  in
+    finishColor params.postMode lit (focusCoc params.cameraPos params.heroPos v.worldPos)
+
+-- =============================================================================
+-- SHADERS 11, 12 & 13: SWITCH CINEMA HDR POST-PROCESSING (Bloom + Bokeh DoF + God Rays)
+-- =============================================================================
+
+sampleHdrRgb :: Texture2D -> Sampler -> Number -> Number -> Vec3
+sampleHdrRgb tex smp u v =
+  let
+    s = sample2D tex smp (vec2 (Math.clampF u 0.001 0.999) (Math.clampF v 0.001 0.999))
+  in
+    vec3 (case s of Vec4 r _ _ _ -> r) (case s of Vec4 _ g _ _ -> g) (case s of Vec4 _ _ b _ -> b)
+
+-- | Shader 11 (`@fragment`): 4-tap tent downsample + soft-knee HDR bright-pass extractor.
+fsBloomExtract :: PostParams -> Texture2D -> Sampler -> Vec2 -> Vec4
+fsBloomExtract params sceneTex smp uv =
+  let
+    u = case uv of Vec2 x _ -> x
+    v = case uv of Vec2 _ y -> y
+    dx = (case params.texelSize of Vec2 x _ -> x) * 0.5
+    dy = (case params.texelSize of Vec2 _ y -> y) * 0.5
+    c0 = sampleHdrRgb sceneTex smp (u - dx) (v - dy)
+    c1 = sampleHdrRgb sceneTex smp (u + dx) (v - dy)
+    c2 = sampleHdrRgb sceneTex smp (u - dx) (v + dy)
+    c3 = sampleHdrRgb sceneTex smp (u + dx) (v + dy)
+    avg = scale3 0.25 (add3 (add3 c0 c1) (add3 c2 c3))
+    r = case avg of Vec3 x _ _ -> x
+    g = case avg of Vec3 _ y _ -> y
+    b = case avg of Vec3 _ _ z -> z
+    luma = Math.maxF r (Math.maxF g b)
+    thresh = 1.24 - 0.10 * params.nightFactor
+    knee = 0.38
+    soft = Math.clampF (luma - thresh + knee) 0.0 (2.0 * knee)
+    softContrib = (soft * soft) / (4.0 * knee + 0.0001)
+    contrib = Math.maxF softContrib (luma - thresh) / Math.maxF 0.0001 luma
+    bloomRgb = clamp3 (scale3 contrib avg) (vec3 0.0 0.0 0.0) (vec3 3.5 3.5 3.5)
+  in
+    vec4
+      (case bloomRgb of Vec3 x _ _ -> x)
+      (case bloomRgb of Vec3 _ y _ -> y)
+      (case bloomRgb of Vec3 _ _ z -> z)
+      1.0
+
+-- | Shader 12 (`@fragment`): Separable 9-tap Gaussian bloom blur (dispatched H then V at dual radii).
+fsBloomBlur :: PostParams -> Texture2D -> Sampler -> Vec2 -> Vec4
+fsBloomBlur params srcTex smp uv =
+  let
+    u = case uv of Vec2 x _ -> x
+    v = case uv of Vec2 _ y -> y
+    sx = case params.texelSize of Vec2 x _ -> x
+    sy = case params.texelSize of Vec2 _ y -> y
+    c0 = scale3 0.227027 (sampleHdrRgb srcTex smp u v)
+    c1 = scale3 0.194595 (add3 (sampleHdrRgb srcTex smp (u + sx) (v + sy)) (sampleHdrRgb srcTex smp (u - sx) (v - sy)))
+    c2 = scale3 0.121622 (add3 (sampleHdrRgb srcTex smp (u + sx * 2.0) (v + sy * 2.0)) (sampleHdrRgb srcTex smp (u - sx * 2.0) (v - sy * 2.0)))
+    c3 = scale3 0.054054 (add3 (sampleHdrRgb srcTex smp (u + sx * 3.0) (v + sy * 3.0)) (sampleHdrRgb srcTex smp (u - sx * 3.0) (v - sy * 3.0)))
+    c4 = scale3 0.016216 (add3 (sampleHdrRgb srcTex smp (u + sx * 4.0) (v + sy * 4.0)) (sampleHdrRgb srcTex smp (u - sx * 4.0) (v - sy * 4.0)))
+    acc = add3 (add3 (add3 c0 c1) (add3 c2 c3)) c4
+  in
+    vec4
+      (case acc of Vec3 x _ _ -> x)
+      (case acc of Vec3 _ y _ -> y)
+      (case acc of Vec3 _ _ z -> z)
+      1.0
+
+dofTap :: Texture2D -> Sampler -> Number -> Number -> Number -> Number -> { rgb :: Vec3, w :: Number }
+dofTap sceneTex smp u v ox oy =
+  let
+    s = sample2D sceneTex smp (vec2 (Math.clampF (u + ox) 0.001 0.999) (Math.clampF (v + oy) 0.001 0.999))
+    tapCoc = case s of Vec4 _ _ _ a -> a
+    w = Math.smoothstep 0.0 0.22 (tapCoc + 0.06)
+    col = vec3 (case s of Vec4 r _ _ _ -> r) (case s of Vec4 _ g _ _ -> g) (case s of Vec4 _ _ b _ -> b)
+  in
+    { rgb: scale3 w col, w }
+
+-- | CoC-aware 8-tap Golden-Ring Bokeh Depth-of-Field gather (prevents sharp foreground bleed!).
+gatherDioramaDof :: Texture2D -> Sampler -> Vec2 -> Vec2 -> Number -> Vec4 -> Vec3
+gatherDioramaDof sceneTex smp uv texelSize dofStrength centerS =
+  let
+    u = case uv of Vec2 x _ -> x
+    v = case uv of Vec2 _ y -> y
+    cRgb = vec3 (case centerS of Vec4 r _ _ _ -> r) (case centerS of Vec4 _ g _ _ -> g) (case centerS of Vec4 _ _ b _ -> b)
+    cCoc = case centerS of Vec4 _ _ _ a -> a
+    edgeTilt = Math.smoothstep 0.37 0.50 (Math.abs (v - 0.5)) * 0.22
+    coc = Math.clampF (Math.maxF cCoc edgeTilt * dofStrength) 0.0 1.0
+  in
+    if coc < 0.025 then
+      cRgb
+    else
+      let
+        radX = (case texelSize of Vec2 x _ -> x) * coc * 3.8
+        radY = (case texelSize of Vec2 _ y -> y) * coc * 3.8
+        dX = radX * 0.7071
+        dY = radY * 0.7071
+        t0 = dofTap sceneTex smp u v radX 0.0
+        t1 = dofTap sceneTex smp u v (negate radX) 0.0
+        t2 = dofTap sceneTex smp u v 0.0 radY
+        t3 = dofTap sceneTex smp u v 0.0 (negate radY)
+        t4 = dofTap sceneTex smp u v dX dY
+        t5 = dofTap sceneTex smp u v (negate dX) dY
+        t6 = dofTap sceneTex smp u v dX (negate dY)
+        t7 = dofTap sceneTex smp u v (negate dX) (negate dY)
+        sumRgb = add3 (add3 (add3 t0.rgb t1.rgb) (add3 t2.rgb t3.rgb)) (add3 (add3 t4.rgb t5.rgb) (add3 t6.rgb t7.rgb))
+        sumW = t0.w + t1.w + t2.w + t3.w + t4.w + t5.w + t6.w + t7.w
+        blurCol = scale3 (1.0 / (1.0 + sumW)) (add3 cRgb sumRgb)
+      in
+        mix3 cRgb blurCol (Math.smoothstep 0.025 0.35 coc)
+
+-- | Silky 6-tap volumetric sun shafts radiating from the sky Sun/Moon disc via pre-filtered HDR bloom!
+gatherGodRays :: Texture2D -> Sampler -> Vec2 -> Vec2 -> Number -> Number -> Vec3
+gatherGodRays bloomTex smp uv sunScreen sunVisible nightFactor =
+  if sunVisible < 0.01 then
+    vec3 0.0 0.0 0.0
+  else
+    let
+      u = case uv of Vec2 x _ -> x
+      v = case uv of Vec2 _ y -> y
+      su = case sunScreen of Vec2 x _ -> x
+      sv = case sunScreen of Vec2 _ y -> y
+      du = (su - u) * 0.13
+      dv = (sv - v) * 0.13
+      dist = Math.sqrt ((su - u) * (su - u) + (sv - v) * (sv - v))
+      prox = Math.clampF (1.0 - dist * 0.85) 0.0 1.0
+      r1 = scale3 0.30 (sampleHdrRgb bloomTex smp (u + du) (v + dv))
+      r2 = scale3 0.24 (sampleHdrRgb bloomTex smp (u + du * 2.0) (v + dv * 2.0))
+      r3 = scale3 0.18 (sampleHdrRgb bloomTex smp (u + du * 3.0) (v + dv * 3.0))
+      r4 = scale3 0.13 (sampleHdrRgb bloomTex smp (u + du * 4.0) (v + dv * 4.0))
+      r5 = scale3 0.09 (sampleHdrRgb bloomTex smp (u + du * 5.0) (v + dv * 5.0))
+      r6 = scale3 0.06 (sampleHdrRgb bloomTex smp (u + du * 6.0) (v + dv * 6.0))
+      rays = add3 (add3 (add3 r1 r2) (add3 r3 r4)) (add3 r5 r6)
+      rayTint = if nightFactor > 0.5 then vec3 0.72 0.86 1.18 else vec3 1.16 1.02 0.76
+      strength = sunVisible * prox * (0.26 - 0.10 * nightFactor)
+    in
+      scale3 strength (mul3 rays rayTint)
+
+-- | Shader 13 (`@fragment`): Final Nintendo Switch Cinema Composite (Bokeh DoF + HDR Bloom + God Rays + ACES + Vibrance).
+fsPost :: PostParams -> Texture2D -> Texture2D -> Sampler -> Vec2 -> Vec4
+fsPost params sceneTex bloomTex smp uv =
+  let
+    u = case uv of Vec2 x _ -> x
+    v = case uv of Vec2 _ y -> y
+    centerS = sample2D sceneTex smp uv
+    dofRgb = gatherDioramaDof sceneTex smp uv params.texelSize params.dofStrength centerS
+    bloomRgb = sampleHdrRgb bloomTex smp u v
+    godRays = gatherGodRays bloomTex smp uv params.sunScreen params.sunVisible params.nightFactor
+    bloomScale = params.bloomStrength * (1.0 + 0.18 * params.victoryBoost)
+    hdr = add3 dofRgb (add3 (scale3 bloomScale bloomRgb) godRays)
+
+    -- Filmic ACES tonemapping + Switch joyful vibrance polish + subtle warm edge vignette!
+    mapped = acesTonemap hdr
+    luma = dot3 mapped (vec3 0.2126 0.7152 0.0722)
+    vivid = clamp3 (mix3 (vec3 luma luma luma) mapped 1.09) (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)
+    vx = u * 2.0 - 1.0
+    vy = v * 2.0 - 1.0
+    vign = 1.0 - (vx * vx * 0.58 + vy * vy * 0.82) * 0.14
+    finalLin = scale3 vign vivid
+    outRgb = pow3 (clamp3 finalLin (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
+  in
+    vec4
+      (case outRgb of Vec3 r _ _ -> r)
+      (case outRgb of Vec3 _ g _ -> g)
+      (case outRgb of Vec3 _ _ b -> b)
+      1.0

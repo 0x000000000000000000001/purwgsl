@@ -1698,9 +1698,9 @@ if (hasWgpuVerify) {
 }
 
 // ---------------------------------------------------------------------------
-// 12. Super PureScript Kingdom (14-Bone GPU Skeletal Skinning + 2-Pass PCF Shadows + 9-Shader Metal Parity)
+// 12. Super PureScript Kingdom (14-Bone GPU Skinning + HDR Cinema Post-Process + Interactive Grass + 13-Shader Metal Parity)
 // ---------------------------------------------------------------------------
-console.log('=== [12/16] Super PureScript Kingdom (14-Bone GPU Skinning + PCF Shadows + 9-Shader Metal Parity) ===');
+console.log('=== [12/16] Super PureScript Kingdom (14-Bone GPU Skinning + HDR Post-Process + 13-Shader Metal Parity) ===');
 const swDist = path.join(repoRoot, 'demo/super-world/dist');
 const swSkyWgsl = path.join(swDist, 'sw-sky.wgsl');
 const swShWorldWgsl = path.join(swDist, 'sw-shadow-world.wgsl');
@@ -1709,20 +1709,32 @@ const swShHeroWgsl = path.join(swDist, 'sw-shadow-hero.wgsl');
 const swWorldWgsl = path.join(swDist, 'sw-world.wgsl');
 const swActorWgsl = path.join(swDist, 'sw-actor.wgsl');
 const swHeroWgsl = path.join(swDist, 'sw-hero.wgsl');
+const swGrassWgsl = path.join(swDist, 'sw-grass.wgsl');
 const swSpCompWgsl = path.join(swDist, 'sw-sparkles-compute.wgsl');
 const swSpRendWgsl = path.join(swDist, 'sw-sparkles.wgsl');
-const swAllWgsl = [swSkyWgsl, swShWorldWgsl, swShActorWgsl, swShHeroWgsl, swWorldWgsl, swActorWgsl, swHeroWgsl, swSpCompWgsl, swSpRendWgsl];
+const swBloomExtWgsl = path.join(swDist, 'sw-bloom-extract.wgsl');
+const swBloomBlurWgsl = path.join(swDist, 'sw-bloom-blur.wgsl');
+const swPostWgsl = path.join(swDist, 'sw-post.wgsl');
+const swAllWgsl = [
+  swSkyWgsl, swShWorldWgsl, swShActorWgsl, swShHeroWgsl,
+  swWorldWgsl, swActorWgsl, swHeroWgsl, swGrassWgsl,
+  swSpCompWgsl, swSpRendWgsl, swBloomExtWgsl, swBloomBlurWgsl, swPostWgsl,
+];
 for (const p of swAllWgsl) {
   assert.ok(fs.existsSync(p), `${p} missing (run npm run demo:build)`);
 }
 const swWorldText = fs.readFileSync(swWorldWgsl, 'utf8');
 const swActorText = fs.readFileSync(swActorWgsl, 'utf8');
 const swHeroText = fs.readFileSync(swHeroWgsl, 'utf8');
+const swGrassText = fs.readFileSync(swGrassWgsl, 'utf8');
+const swPostText = fs.readFileSync(swPostWgsl, 'utf8');
 const swSpCompText = fs.readFileSync(swSpCompWgsl, 'utf8');
 assert.ok(swWorldText.includes('var tex_0: texture_2d<f32>') && swWorldText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-world.wgsl');
 assert.ok(swActorText.includes('var tex_0: texture_2d<f32>') && swActorText.includes('var tex_1: texture_2d<f32>'), 'Expected dual Texture2D tex_0 + tex_1 in sw-actor.wgsl');
 assert.ok(swActorText.includes('@builtin(instance_index)'), 'Expected GPU instancing in sw-actor.wgsl');
 assert.ok(swHeroText.includes('array<Bone>') && swHeroText.includes('unpack4x8unorm('), 'Expected 14-bone GPU skeletal skinning with unpack4x8unorm in sw-hero.wgsl');
+assert.ok(swGrassText.includes('array<GrassBlade>') && swGrassText.includes('@builtin(instance_index)'), 'Expected GPU-instanced interactive 3D grass in sw-grass.wgsl');
+assert.ok(swPostText.includes('var tex_0: texture_2d<f32>') && swPostText.includes('var tex_1: texture_2d<f32>'), 'Expected dual HDR scene + bloom Texture2D in sw-post.wgsl');
 assert.ok(swSpCompText.includes('switch (sp.kind.tag)'), 'Expected native WGSL switch (sp.kind.tag) in sw-sparkles-compute.wgsl');
 assert.ok(swSpCompText.includes('bitcast<u32>') && swSpCompText.includes('^'), 'Expected PCG32 bitwise ops in sw-sparkles-compute.wgsl');
 
@@ -1730,11 +1742,13 @@ const SwPS = await import(pathToFileURL(path.join(swDist, 'superworld.cpu.js')).
 const SwWorldLayout = await import(pathToFileURL(path.join(swDist, 'sw-world.layout.js')).href);
 const SwActorLayout = await import(pathToFileURL(path.join(swDist, 'sw-actor.layout.js')).href);
 const SwHeroLayout = await import(pathToFileURL(path.join(swDist, 'sw-hero.layout.js')).href);
+const SwGrassLayout = await import(pathToFileURL(path.join(swDist, 'sw-grass.layout.js')).href);
+const SwPostLayout = await import(pathToFileURL(path.join(swDist, 'sw-post.layout.js')).href);
 const SwSpCompLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles-compute.layout.js')).href);
 const SwSpRendLayout = await import(pathToFileURL(path.join(swDist, 'sw-sparkles.layout.js')).href);
 const SwMesh = await import(pathToFileURL(path.join(swDist, 'mesh.js')).href);
 
-// Verify multi-Texture2D layout metadata, 14-bone skeletal HeroVertex layout, and zero-copy Sparkle stride match
+// Verify multi-Texture2D layout metadata, 14-bone skeletal HeroVertex layout, GrassBlade & PostParams layouts
 assert.deepEqual(SwWorldLayout.SHADER.textureBindings, [1, 2]);
 assert.equal(SwWorldLayout.SHADER.samplerBinding, 3);
 assert.equal(SwActorLayout.SHADER.instanced, true);
@@ -1742,6 +1756,8 @@ assert.deepEqual(SwActorLayout.SHADER.textureBindings, [2, 3]);
 assert.equal(SwActorLayout.SHADER.samplerBinding, 4);
 assert.equal(SwHeroLayout.LAYOUT.Bone.stride, 64);
 assert.equal(SwHeroLayout.VERTEX_LAYOUT.arrayStride, 44);
+assert.equal(SwGrassLayout.LAYOUT.GrassBlade.stride, 32);
+assert.deepEqual(SwPostLayout.SHADER.textureBindings, [1, 2]);
 assert.equal(SwSpCompLayout.LAYOUT.Sparkle.stride, SwSpRendLayout.LAYOUT.Sparkle.stride);
 
 if (hasWgpuVerify) {
@@ -1818,7 +1834,7 @@ if (hasWgpuVerify) {
   const swPBuf = new ArrayBuffer(SwWorldLayout.LAYOUT.WorldParams.size);
   SwWorldLayout.packWorldParams({
     viewProj: swVP, invViewProj: mat4Invert(swVP), lightViewProj: swLVP,
-    cameraPos: swEye, theme: SwPS.SunnyMeadow.create(1.0), time: 1.5,
+    cameraPos: swEye, heroPos: [7.2, 0.0, 0.0], theme: SwPS.SunnyMeadow.create(1.0), time: 1.5, postMode: 0.0,
   }, new DataView(swPBuf), 0);
   const fSwP = path.join(tmpDir, 'sw_params.bin');
   fs.writeFileSync(fSwP, Buffer.from(swPBuf));
@@ -1879,6 +1895,49 @@ if (hasWgpuVerify) {
   for (let i = 0; i < 16; i++) { swA4[i * 4] = 95; swA4[i * 4 + 1] = 195; swA4[i * 4 + 2] = 72; swA4[i * 4 + 3] = 255; }
   fs.writeFileSync(fSwAtlas, swA4);
 
+  // Also pack 3D interactive meadow grass + 6 PostParams buffers to verify full 13-shader HDR Bloom + Bokeh DoF + God Rays on Metal!
+  const swGrassMesh = SwMesh.buildGrassTuftMesh();
+  const swGrassStride = SwGrassLayout.VERTEX_LAYOUT.arrayStride;
+  const swGrassVb = new ArrayBuffer(swGrassMesh.verts.length * swGrassStride);
+  const swGrassDv = new DataView(swGrassVb);
+  swGrassMesh.verts.forEach((v, i) => SwGrassLayout.packVertexInput(v, swGrassDv, i * swGrassStride));
+  const fGrassV = path.join(tmpDir, 'sw_grass_v.bin'), fGrassI = path.join(tmpDir, 'sw_grass_i.bin');
+  fs.writeFileSync(fGrassV, Buffer.from(swGrassVb));
+  fs.writeFileSync(fGrassI, Buffer.from(swGrassMesh.indices.buffer, swGrassMesh.indices.byteOffset, swGrassMesh.indices.byteLength));
+  const swGrassInsts = SwMesh.buildGrassInstances({ grounds: [{ x0: 0, x1: 20, y: 0 }], pipes: [], stairs: [], castleX: 117.5, flagX: 110.5 });
+  const swGBladeStride = SwGrassLayout.LAYOUT.GrassBlade.stride;
+  const swGInstBuf = new ArrayBuffer(swGrassInsts.length * swGBladeStride);
+  const swGInstDv = new DataView(swGInstBuf);
+  swGrassInsts.forEach((g, i) => SwGrassLayout.packGrassBlade(g, swGInstDv, i * swGBladeStride));
+  const fGrassInst = path.join(tmpDir, 'sw_grass_inst.bin');
+  fs.writeFileSync(fGrassInst, Buffer.from(swGInstBuf));
+  const grassAttrSpec = SwGrassLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.shaderLocation}:${a.offset}:${a.format}`).join(',');
+
+  // Re-pack WorldParams with postMode = 1.0 (Linear HDR + optical CoC alpha) for the 13-shader HDR Post-Process test!
+  SwWorldLayout.packWorldParams({
+    viewProj: swVP, invViewProj: mat4Invert(swVP), lightViewProj: swLVP,
+    cameraPos: swEye, heroPos: [7.2, 0.0, 0.0], theme: SwPS.SunnyMeadow.create(1.0), time: 1.5, postMode: 1.0,
+  }, new DataView(swPBuf), 0);
+  fs.writeFileSync(fSwP, Buffer.from(swPBuf));
+
+  const swBW = Math.max(1, Math.floor(swW / 4)), swBH = Math.max(1, Math.floor(swH / 4));
+  const writeSwPP = (tag, ts, bs, dof, sv) => {
+    const ab = new ArrayBuffer(SwPostLayout.LAYOUT.PostParams.stride);
+    SwPostLayout.packPostParams({
+      texelSize: ts, sunScreen: [0.72, 0.24], sunVisible: sv,
+      bloomStrength: bs, dofStrength: dof, nightFactor: 0.0, time: 1.5, victoryBoost: 0.0,
+    }, new DataView(ab), 0);
+    const fp = path.join(tmpDir, `sw_pp_${tag}.bin`);
+    fs.writeFileSync(fp, Buffer.from(ab));
+    return fp;
+  };
+  const fPPExt = writeSwPP('ext', [1 / swW, 1 / swH], 0, 0, 0);
+  const fPPH1 = writeSwPP('h1', [1.15 / swBW, 0], 0, 0, 0);
+  const fPPV1 = writeSwPP('v1', [0, 1.15 / swBH], 0, 0, 0);
+  const fPPH2 = writeSwPP('h2', [2.35 / swBW, 0], 0, 0, 0);
+  const fPPV2 = writeSwPP('v2', [0, 2.35 / swBH], 0, 0, 0);
+  const fPPComp = writeSwPP('comp', [1 / swW, 1 / swH], 0.32, 0.85, 0.85);
+
   const fSwRgba = path.join(tmpDir, 'sw_frame.rgba');
   const swAttrSpec = SwWorldLayout.VERTEX_LAYOUT.attributes.map((a) => `${a.shaderLocation}:${a.offset}:${a.format}`).join(',');
   const swRender = JSON.parse(
@@ -1889,14 +1948,16 @@ if (hasWgpuVerify) {
       mGoomba.fv, mGoomba.fi, fGoombaI, '1',
       mQBlock.fv, mQBlock.fi, fQBlockI, '1',
       '--hero', swShHeroWgsl, swHeroWgsl, fSwAtlas, '4', '4', fHeroV, fHeroIB, String(heroStride), heroAttrSpec, fHeroBones,
+      '--grass', swGrassWgsl, fGrassV, fGrassI, String(swGrassStride), grassAttrSpec, fGrassInst, String(swGrassInsts.length),
+      '--post', swBloomExtWgsl, swBloomBlurWgsl, swPostWgsl, fPPExt, fPPH1, fPPV1, fPPH2, fPPV2, fPPComp,
     ]).trim(),
   );
   const swPix = fs.readFileSync(fSwRgba);
   assert.equal(swPix.length, swW * swH * 4);
   let swLit = 0;
   for (let i = 0; i < swPix.length; i += 4) if (swPix[i] + swPix[i + 1] + swPix[i + 2] > 40) swLit++;
-  assert.ok(swLit > swW * swH * 0.95, 'Expected bright sunlit 2-pass PCF shadowed SuperWorld frame');
-  console.log(`  PASS SuperWorld 2-Pass 1024x1024 PCF Shadowed Render (${swW}x${swH}, ${(swMeshes.world.indices.length / 3).toFixed(0)} tris + 16k-tri 14-bone GPU-skinned PBR Hero) on ${swRender.adapter} (${swRender.gpuMs.toFixed(2)} ms)`);
+  assert.ok(swLit > swW * swH * 0.95, 'Expected bright sunlit 13-shader HDR Bloom + Bokeh DoF + PCF Shadowed SuperWorld frame');
+  console.log(`  PASS SuperWorld 13-Shader HDR Cinema Render (${swW}x${swH}, ${(swMeshes.world.indices.length / 3).toFixed(0)} tris + 16k-tri Hero + ${swGrassInsts.length * 3} grass blades + Bloom/DoF/GodRays) on ${swRender.adapter} (${swRender.gpuMs.toFixed(2)} ms)`);
 }
 
 // ---------------------------------------------------------------------------

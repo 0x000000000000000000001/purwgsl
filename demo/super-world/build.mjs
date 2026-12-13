@@ -174,6 +174,42 @@ compileShader('sw-hero.wgsl (14-bone GPU skeletal skinning + Switch PBR hero)', 
   '--layout', path.join(distDir, 'sw-hero.layout.js'),
 ]);
 
+// 10. Main Pass 2d: GPU-Instanced Interactive 3D Meadow Grass (wind waves + Hero footstep bending + PCF shadows)
+compileShader('sw-grass.wgsl (instanced interactive 3D grass + PCF shadows)', [
+  '--vertex', 'vsGrass',
+  '--fragment', 'fsGrass',
+  '--params-name', 'WorldParams',
+  '--instance-name', 'GrassBlade',
+  '--vertex-name', 'GrassVertex',
+  '--varyings-name', 'GrassVaryings',
+  '--out', path.join(distDir, 'sw-grass.wgsl'),
+  '--layout', path.join(distDir, 'sw-grass.layout.js'),
+]);
+
+// 11. Switch Cinema Post-Process Pass 3a: 4-tap Soft-Knee HDR Bloom Bright-Pass Extractor (@fragment)
+compileShader('sw-bloom-extract.wgsl (HDR soft-knee bloom extractor)', [
+  '--fragment', 'fsBloomExtract',
+  '--params-name', 'PostParams',
+  '--out', path.join(distDir, 'sw-bloom-extract.wgsl'),
+  '--layout', path.join(distDir, 'sw-bloom-extract.layout.js'),
+]);
+
+// 12. Switch Cinema Post-Process Pass 3b: Separable 9-tap Gaussian Bloom Blur (@fragment)
+compileShader('sw-bloom-blur.wgsl (separable 9-tap Gaussian bloom blur)', [
+  '--fragment', 'fsBloomBlur',
+  '--params-name', 'PostParams',
+  '--out', path.join(distDir, 'sw-bloom-blur.wgsl'),
+  '--layout', path.join(distDir, 'sw-bloom-blur.layout.js'),
+]);
+
+// 13. Switch Cinema Post-Process Pass 3c: CoC-Aware Bokeh DoF + Volumetric God Rays + HDR Bloom + ACES Composite (@fragment)
+compileShader('sw-post.wgsl (Bokeh DoF + God Rays + HDR Bloom + ACES composite)', [
+  '--fragment', 'fsPost',
+  '--params-name', 'PostParams',
+  '--out', path.join(distDir, 'sw-post.wgsl'),
+  '--layout', path.join(distDir, 'sw-post.layout.js'),
+]);
+
 const cpuEntry = `
 export * from './output/SuperWorld/index.js';
 export { Vec2, Vec3, Vec4, Vec2i, Vec3i, vec2, vec3, vec4, vec3i } from './output/Purwgsl.Vec/index.js';

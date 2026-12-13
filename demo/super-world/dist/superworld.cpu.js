@@ -1,10 +1,10 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
-// demo/super-world/output/Purwgsl.Buffer/foreign.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Buffer/foreign.js
 var index = /* @__PURE__ */ __name((arr) => (i) => arr[i], "index");
 
-// demo/super-world/output/Data.Eq/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Eq/foreign.js
 var refEq = /* @__PURE__ */ __name(function(r1) {
   return function(r2) {
     return r1 === r2;
@@ -12,12 +12,12 @@ var refEq = /* @__PURE__ */ __name(function(r1) {
 }, "refEq");
 var eqIntImpl = refEq;
 
-// demo/super-world/output/Data.Eq/index.js
+// ../purwgsl/demo/super-world/output/Data.Eq/index.js
 var eqInt = {
   eq: eqIntImpl
 };
 
-// demo/super-world/output/Data.Int/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Int/foreign.js
 var fromNumberImpl = /* @__PURE__ */ __name(function(just) {
   return function(nothing) {
     return function(n) {
@@ -29,7 +29,7 @@ var toNumber = /* @__PURE__ */ __name(function(n) {
   return n;
 }, "toNumber");
 
-// demo/super-world/output/Control.Semigroupoid/index.js
+// ../purwgsl/demo/super-world/output/Control.Semigroupoid/index.js
 var semigroupoidFn = {
   compose: /* @__PURE__ */ __name(function(f) {
     return function(g) {
@@ -40,7 +40,7 @@ var semigroupoidFn = {
   }, "compose")
 };
 
-// demo/super-world/output/Control.Category/index.js
+// ../purwgsl/demo/super-world/output/Control.Category/index.js
 var identity = /* @__PURE__ */ __name(function(dict) {
   return dict.identity;
 }, "identity");
@@ -53,10 +53,10 @@ var categoryFn = {
   }, "Semigroupoid0")
 };
 
-// demo/super-world/output/Data.Boolean/index.js
+// ../purwgsl/demo/super-world/output/Data.Boolean/index.js
 var otherwise = true;
 
-// demo/super-world/output/Data.Bounded/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Bounded/foreign.js
 var topInt = 2147483647;
 var bottomInt = -2147483648;
 var topChar = String.fromCharCode(65535);
@@ -64,7 +64,7 @@ var bottomChar = String.fromCharCode(0);
 var topNumber = Number.POSITIVE_INFINITY;
 var bottomNumber = Number.NEGATIVE_INFINITY;
 
-// demo/super-world/output/Data.Ord/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Ord/foreign.js
 var unsafeCompareImpl = /* @__PURE__ */ __name(function(lt) {
   return function(eq2) {
     return function(gt) {
@@ -78,7 +78,7 @@ var unsafeCompareImpl = /* @__PURE__ */ __name(function(lt) {
 }, "unsafeCompareImpl");
 var ordIntImpl = unsafeCompareImpl;
 
-// demo/super-world/output/Data.Ordering/index.js
+// ../purwgsl/demo/super-world/output/Data.Ordering/index.js
 var LT = /* @__PURE__ */ (function() {
   function LT2() {
   }
@@ -104,14 +104,14 @@ var EQ = /* @__PURE__ */ (function() {
   return EQ2;
 })();
 
-// demo/super-world/output/Data.Ring/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Ring/foreign.js
 var intSub = /* @__PURE__ */ __name(function(x) {
   return function(y) {
     return x - y | 0;
   };
 }, "intSub");
 
-// demo/super-world/output/Data.Semiring/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Semiring/foreign.js
 var intAdd = /* @__PURE__ */ __name(function(x) {
   return function(y) {
     return x + y | 0;
@@ -123,7 +123,7 @@ var intMul = /* @__PURE__ */ __name(function(x) {
   };
 }, "intMul");
 
-// demo/super-world/output/Data.Semiring/index.js
+// ../purwgsl/demo/super-world/output/Data.Semiring/index.js
 var semiringInt = {
   add: intAdd,
   zero: 0,
@@ -131,7 +131,7 @@ var semiringInt = {
   one: 1
 };
 
-// demo/super-world/output/Data.Ring/index.js
+// ../purwgsl/demo/super-world/output/Data.Ring/index.js
 var ringInt = {
   sub: intSub,
   Semiring0: /* @__PURE__ */ __name(function() {
@@ -139,7 +139,7 @@ var ringInt = {
   }, "Semiring0")
 };
 
-// demo/super-world/output/Data.Ord/index.js
+// ../purwgsl/demo/super-world/output/Data.Ord/index.js
 var ordInt = /* @__PURE__ */ (function() {
   return {
     compare: ordIntImpl(LT.value)(EQ.value)(GT.value),
@@ -149,7 +149,7 @@ var ordInt = /* @__PURE__ */ (function() {
   };
 })();
 
-// demo/super-world/output/Data.Bounded/index.js
+// ../purwgsl/demo/super-world/output/Data.Bounded/index.js
 var top = /* @__PURE__ */ __name(function(dict) {
   return dict.top;
 }, "top");
@@ -164,7 +164,7 @@ var bottom = /* @__PURE__ */ __name(function(dict) {
   return dict.bottom;
 }, "bottom");
 
-// demo/super-world/output/Data.Maybe/index.js
+// ../purwgsl/demo/super-world/output/Data.Maybe/index.js
 var identity1 = /* @__PURE__ */ identity(categoryFn);
 var Nothing = /* @__PURE__ */ (function() {
   function Nothing2() {
@@ -204,7 +204,7 @@ var fromMaybe = /* @__PURE__ */ __name(function(a) {
   return maybe(a)(identity1);
 }, "fromMaybe");
 
-// demo/super-world/output/Data.Number/foreign.js
+// ../purwgsl/demo/super-world/output/Data.Number/foreign.js
 var isFiniteImpl = isFinite;
 var abs = Math.abs;
 var cos = Math.cos;
@@ -218,7 +218,7 @@ var pow = /* @__PURE__ */ __name(function(n) {
 var sin = Math.sin;
 var sqrt = Math.sqrt;
 
-// demo/super-world/output/Data.Int/index.js
+// ../purwgsl/demo/super-world/output/Data.Int/index.js
 var top2 = /* @__PURE__ */ top(boundedInt);
 var bottom2 = /* @__PURE__ */ bottom(boundedInt);
 var fromNumber = /* @__PURE__ */ (function() {
@@ -247,7 +247,7 @@ var floor2 = /* @__PURE__ */ __name(function($29) {
   return unsafeClamp(floor($29));
 }, "floor");
 
-// demo/super-world/output/Purwgsl.Math/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Math/index.js
 var sqrt2 = sqrt;
 var sin2 = sin;
 var pow3 = pow;
@@ -294,7 +294,7 @@ var smoothstep = /* @__PURE__ */ __name(function(edge0) {
 }, "smoothstep");
 var abs2 = abs;
 
-// demo/super-world/output/Purwgsl.Vec/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Vec/index.js
 var Vec4 = /* @__PURE__ */ (function() {
   function Vec42(value0, value1, value2, value3) {
     this.value0 = value0;
@@ -520,7 +520,7 @@ var add3 = /* @__PURE__ */ __name(function(v) {
   };
 }, "add3");
 
-// demo/super-world/output/Purwgsl.Mat/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Mat/index.js
 var Mat4 = /* @__PURE__ */ (function() {
   function Mat42(value0, value1, value2, value3) {
     this.value0 = value0;
@@ -570,13 +570,13 @@ var mat3 = /* @__PURE__ */ (function() {
   return Mat3.create;
 })();
 
-// demo/super-world/output/Purwgsl.Random/foreign.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Random/foreign.js
 var imul = /* @__PURE__ */ __name((a) => (b) => Math.imul(a, b), "imul");
 var _buf = new ArrayBuffer(4);
 var _i32 = new Int32Array(_buf);
 var _f32 = new Float32Array(_buf);
 
-// demo/super-world/output/Purwgsl.Random/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Random/index.js
 var pcgHash = /* @__PURE__ */ __name(function(x) {
   var h0 = imul(x + 123456789 | 0)(747796405) + (-1403630843 | 0) | 0;
   var h1 = h0 ^ h0 >>> 16;
@@ -607,7 +607,7 @@ var hash2i = /* @__PURE__ */ __name(function(v) {
   return pcgHash(imul(v.value0)(374761393) ^ imul(v.value1)(668265263));
 }, "hash2i");
 
-// demo/super-world/output/Data.EuclideanRing/foreign.js
+// ../purwgsl/demo/super-world/output/Data.EuclideanRing/foreign.js
 var intDegree = /* @__PURE__ */ __name(function(x) {
   return Math.min(Math.abs(x), 2147483647);
 }, "intDegree");
@@ -625,14 +625,14 @@ var intMod = /* @__PURE__ */ __name(function(x) {
   };
 }, "intMod");
 
-// demo/super-world/output/Data.CommutativeRing/index.js
+// ../purwgsl/demo/super-world/output/Data.CommutativeRing/index.js
 var commutativeRingInt = {
   Ring0: /* @__PURE__ */ __name(function() {
     return ringInt;
   }, "Ring0")
 };
 
-// demo/super-world/output/Data.EuclideanRing/index.js
+// ../purwgsl/demo/super-world/output/Data.EuclideanRing/index.js
 var mod = /* @__PURE__ */ __name(function(dict) {
   return dict.mod;
 }, "mod");
@@ -645,7 +645,7 @@ var euclideanRingInt = {
   }, "CommutativeRing0")
 };
 
-// demo/super-world/output/Purwgsl.Texture/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.Texture/index.js
 var Texture3D = /* @__PURE__ */ (function() {
   function Texture3D2(value0, value1, value2, value3) {
     this.value0 = value0;
@@ -803,7 +803,7 @@ var sample2D = /* @__PURE__ */ __name(function(v) {
   };
 }, "sample2D");
 
-// demo/super-world/output/Purwgsl.UInt/foreign.js
+// ../purwgsl/demo/super-world/output/Purwgsl.UInt/foreign.js
 var fromInt = /* @__PURE__ */ __name((x) => x >>> 0, "fromInt");
 var toInt = /* @__PURE__ */ __name((u) => u | 0, "toInt");
 var andU = /* @__PURE__ */ __name((a) => (b) => (a >>> 0 & b >>> 0) >>> 0, "andU");
@@ -814,10 +814,10 @@ var unpack4x8unormImpl = /* @__PURE__ */ __name((mkVec4) => (u) => {
   return mkVec4(dec(0))(dec(8))(dec(16))(dec(24));
 }, "unpack4x8unormImpl");
 
-// demo/super-world/output/Purwgsl.UInt/index.js
+// ../purwgsl/demo/super-world/output/Purwgsl.UInt/index.js
 var unpack4x8unorm = /* @__PURE__ */ unpack4x8unormImpl(vec4);
 
-// demo/super-world/output/SuperWorld/index.js
+// ../purwgsl/demo/super-world/output/SuperWorld/index.js
 var SunnyMeadow = /* @__PURE__ */ (function() {
   function SunnyMeadow2(value0) {
     this.value0 = value0;
@@ -895,45 +895,6 @@ var Firework = /* @__PURE__ */ (function() {
   };
   return Firework2;
 })();
-var vsWorldShadow = /* @__PURE__ */ __name(function(params) {
-  return function(v) {
-    var sway = (function() {
-      var $14 = v.partId === 4;
-      if ($14) {
-        return sin2(params.time * 1.9 + v.pos.value0 * 0.45 + v.pos.value1 * 0.35) * 0.08;
-      }
-      ;
-      return 0;
-    })();
-    var clipPos = mulMat4Vec4(params.lightViewProj)(vec4(v.pos.value0 + sway)(v.pos.value1)(v.pos.value2)(1));
-    return {
-      clipPos,
-      depth: clipPos.value2 / maxF(1e-4)(clipPos.value3)
-    };
-  };
-}, "vsWorldShadow");
-var vsWorld = /* @__PURE__ */ __name(function(params) {
-  return function(v) {
-    var sway = (function() {
-      var $37 = v.partId === 4;
-      if ($37) {
-        return sin2(params.time * 1.9 + v.pos.value0 * 0.45 + v.pos.value1 * 0.35) * 0.08;
-      }
-      ;
-      return 0;
-    })();
-    var wx = v.pos.value0 + sway;
-    var clipPos = mulMat4Vec4(params.viewProj)(vec4(wx)(v.pos.value1)(v.pos.value2)(1));
-    return {
-      clipPos,
-      worldPos: vec3(wx)(v.pos.value1)(v.pos.value2),
-      normal: normalize3(v.normal),
-      uv: v.uv,
-      tint: v.tint,
-      partId: v.partId
-    };
-  };
-}, "vsWorld");
 var vsSparkle = /* @__PURE__ */ __name(function(params) {
   return function(sparkles) {
     return function(iid) {
@@ -941,8 +902,8 @@ var vsSparkle = /* @__PURE__ */ __name(function(params) {
         var sp = index(sparkles)(iid);
         var styled = (function() {
           if (sp.kind instanceof DustPuff) {
-            var $39 = sp.kind.value0 > 0.5;
-            if ($39) {
+            var $3 = sp.kind.value0 > 0.5;
+            if ($3) {
               return {
                 color: vec3(1.15)(1.12)(1.04),
                 glow: 0.25
@@ -979,7 +940,7 @@ var vsSparkle = /* @__PURE__ */ __name(function(params) {
             };
           }
           ;
-          throw new Error("Failed pattern match at SuperWorld (line 1081, column 14 - line 1095, column 68): " + [sp.kind.constructor.name]);
+          throw new Error("Failed pattern match at SuperWorld (line 1279, column 14 - line 1293, column 68): " + [sp.kind.constructor.name]);
         })();
         var tLife = clampF(sp.life / maxF(0.05)(sp.maxLife))(0)(1);
         var s = sin2(sp.phase);
@@ -1002,10 +963,55 @@ var vsSparkle = /* @__PURE__ */ __name(function(params) {
     };
   };
 }, "vsSparkle");
+var vsGrass = /* @__PURE__ */ __name(function(params) {
+  return function(blades) {
+    return function(iid) {
+      return function(v) {
+        var g = index(blades)(iid);
+        var lx = v.pos.value0 * g.scale;
+        var ly = v.pos.value1 * g.scale;
+        var lz = v.pos.value2 * g.scale;
+        var sy = sin2(g.yaw);
+        var cy = cos2(g.yaw);
+        var rnx = v.normal.value0 * cy + v.normal.value2 * sy;
+        var rnz = -v.normal.value0 * sy + v.normal.value2 * cy;
+        var rx = lx * cy + lz * sy;
+        var rz = -lx * sy + lz * cy;
+        var dz = g.pos.value2 - params.heroPos.value2;
+        var dy = g.pos.value1 - params.heroPos.value1;
+        var dx = g.pos.value0 - params.heroPos.value0;
+        var d3 = sqrt2(dx * dx + dz * dz + dy * dy * 1.35);
+        var push = clampF(1 - d3 / 1.85)(0)(1);
+        var push2 = push * push * v.bend;
+        var pushY = -push2 * 0.25 * g.scale;
+        var wy = g.pos.value1 + ly + pushY;
+        var invHoriz = 1 / maxF(0.14)(sqrt2(dx * dx + dz * dz));
+        var pushZ = dz * invHoriz * push2 * 0.62;
+        var pushX = dx * invHoriz * push2 * 0.62;
+        var gust1 = sin2(params.time * 2.3 + g.pos.value0 * 0.42 + g.pos.value2 * 0.35 + g.phase) * 0.17;
+        var gust2 = sin2(params.time * 4.8 + g.pos.value0 * 1.15 - g.pos.value2 * 0.85) * 0.055;
+        var bend2 = v.bend * v.bend;
+        var windX = (gust1 + gust2) * bend2 * g.scale;
+        var wx = g.pos.value0 + rx + windX + pushX;
+        var windZ = cos2(params.time * 1.9 + g.pos.value0 * 0.36 + g.phase) * 0.08 * bend2 * g.scale;
+        var wz = g.pos.value2 + rz + windZ + pushZ;
+        var clipPos = mulMat4Vec4(params.viewProj)(vec4(wx)(wy)(wz)(1));
+        return {
+          clipPos,
+          worldPos: vec3(wx)(wy)(wz),
+          normal: normalize3(vec3(rnx + windX * 0.5 + pushX * 0.8)(v.normal.value1 + 0.65)(rnz + windZ * 0.5 + pushZ * 0.8)),
+          bend: v.bend,
+          kind: g.kind
+        };
+      };
+    };
+  };
+}, "vsGrass");
 var themeLight = /* @__PURE__ */ __name(function(theme) {
   if (theme instanceof SunnyMeadow) {
     return {
       sunDir: normalize3(vec3(0.44)(0.82)(0.36)),
+      skyOrbDir: normalize3(vec3(0.4)(0.36)(-0.84)),
       sunCol: vec3(1.42)(1.32)(1.12),
       skyZenith: vec3(0.04)(0.34)(0.92),
       skyMid: vec3(0.18)(0.58)(0.98),
@@ -1015,13 +1021,15 @@ var themeLight = /* @__PURE__ */ __name(function(theme) {
       ambientSky: vec3(0.32)(0.5)(0.78),
       ambientGround: vec3(0.24)(0.3)(0.16),
       fogCol: vec3(0.56)(0.82)(0.98),
-      nightFactor: 0
+      nightFactor: 0,
+      lanternGlow: 0.08
     };
   }
   ;
   if (theme instanceof SunsetHills) {
     return {
       sunDir: normalize3(vec3(-0.5)(0.52)(0.69)),
+      skyOrbDir: normalize3(vec3(-0.44)(0.2)(-0.88)),
       sunCol: vec3(1.62)(0.82)(0.38),
       skyZenith: vec3(0.12)(0.12)(0.44),
       skyMid: vec3(0.86)(0.34)(0.28),
@@ -1031,35 +1039,38 @@ var themeLight = /* @__PURE__ */ __name(function(theme) {
       ambientSky: vec3(0.36)(0.24)(0.44),
       ambientGround: vec3(0.24)(0.16)(0.12),
       fogCol: vec3(0.94)(0.52)(0.32),
-      nightFactor: 0
+      nightFactor: 0,
+      lanternGlow: 0.42
     };
   }
   ;
   if (theme instanceof StarlightNight) {
     return {
       sunDir: normalize3(vec3(0.36)(0.8)(0.48)),
-      sunCol: vec3(0.42)(0.56)(0.92),
-      skyZenith: vec3(0.01)(0.02)(0.08),
-      skyMid: vec3(0.03)(0.07)(0.2),
-      skyHorizon: vec3(0.08)(0.15)(0.34),
-      cloudLight: vec3(0.22)(0.3)(0.48),
-      cloudShadow: vec3(0.06)(0.09)(0.18),
-      ambientSky: vec3(0.1)(0.16)(0.32),
-      ambientGround: vec3(0.05)(0.07)(0.14),
-      fogCol: vec3(0.06)(0.11)(0.24),
-      nightFactor: 1
+      skyOrbDir: normalize3(vec3(0.34)(0.38)(-0.86)),
+      sunCol: vec3(0.38)(0.52)(0.88),
+      skyZenith: vec3(8e-3)(0.015)(0.065),
+      skyMid: vec3(0.022)(0.055)(0.17),
+      skyHorizon: vec3(0.06)(0.12)(0.28),
+      cloudLight: vec3(0.18)(0.26)(0.44),
+      cloudShadow: vec3(0.04)(0.07)(0.15),
+      ambientSky: vec3(0.08)(0.13)(0.28),
+      ambientGround: vec3(0.04)(0.06)(0.12),
+      fogCol: vec3(0.05)(0.09)(0.2),
+      nightFactor: 1,
+      lanternGlow: 0.78
     };
   }
   ;
-  throw new Error("Failed pattern match at SuperWorld (line 210, column 20 - line 249, column 6): " + [theme.constructor.name]);
+  throw new Error("Failed pattern match at SuperWorld (line 260, column 20 - line 305, column 6): " + [theme.constructor.name]);
 }, "themeLight");
 var stepSparkle = /* @__PURE__ */ __name(function(params) {
   return function(sp) {
     var nextLife = sp.life - params.dt;
-    var $92 = nextLife <= 0;
-    if ($92) {
-      var $93 = params.burstActive > 0;
-      if ($93) {
+    var $104 = nextLife <= 0;
+    if ($104) {
+      var $105 = params.burstActive > 0;
+      if ($105) {
         var h0 = pcgHash((sp.seed + (params.burstSeed * 37 | 0) | 0) + 101 | 0);
         var h1 = pcgHash(h0 + 17 | 0);
         var h2 = pcgHash(h1 + 31 | 0);
@@ -1143,8 +1154,8 @@ var stepSparkle = /* @__PURE__ */ __name(function(params) {
     ;
     var nextVel = (function() {
       if (sp.kind instanceof DustPuff) {
-        var $108 = sp.kind.value0 > 0.5;
-        if ($108) {
+        var $120 = sp.kind.value0 > 0.5;
+        if ($120) {
           return vec3(sp.vel.value0 * 0.94)(sp.vel.value1 * 0.94 + 0.6 * params.dt)(sp.vel.value2 * 0.94);
         }
         ;
@@ -1163,7 +1174,7 @@ var stepSparkle = /* @__PURE__ */ __name(function(params) {
         return vec3(sp.vel.value0 * 0.95)(sp.vel.value1 - 5.2 * params.dt)(sp.vel.value2 * 0.95);
       }
       ;
-      throw new Error("Failed pattern match at SuperWorld (line 1036, column 19 - line 1047, column 64): " + [sp.kind.constructor.name]);
+      throw new Error("Failed pattern match at SuperWorld (line 1234, column 19 - line 1245, column 64): " + [sp.kind.constructor.name]);
     })();
     var nextPos = add3(sp.pos)(scale3(params.dt)(nextVel));
     return {
@@ -1187,8 +1198,8 @@ var shadowTap = /* @__PURE__ */ __name(function(shadowTex) {
           var tu = (floor3(u * 1024) + 0.5) / 1024;
           var enc = sample2D(shadowTex)(smp)(vec2(tu)(tv));
           var zMap = enc.value0 + enc.value1 / 255;
-          var $123 = compareZ <= zMap;
-          if ($123) {
+          var $135 = compareZ <= zMap;
+          if ($135) {
             return 1;
           }
           ;
@@ -1315,6 +1326,16 @@ var shadeCastleEnamel = /* @__PURE__ */ __name(function(lt) {
     };
   };
 }, "shadeCastleEnamel");
+var sampleHdrRgb = /* @__PURE__ */ __name(function(tex) {
+  return function(smp) {
+    return function(u) {
+      return function(v) {
+        var s = sample2D(tex)(smp)(vec2(clampF(u)(1e-3)(0.999))(clampF(v)(1e-3)(0.999)));
+        return vec3(s.value0)(s.value1)(s.value2);
+      };
+    };
+  };
+}, "sampleHdrRgb");
 var rotZ = /* @__PURE__ */ __name(function(x) {
   return function(y) {
     return function(px) {
@@ -1345,6 +1366,65 @@ var rotNormZ = /* @__PURE__ */ __name(function(nx) {
     };
   };
 }, "rotNormZ");
+var pointLight = /* @__PURE__ */ __name(function(worldPos) {
+  return function(normal) {
+    return function(lightPos) {
+      return function(lightCol) {
+        return function(radius) {
+          return function(intensity) {
+            var toL = sub3(lightPos)(worldPos);
+            var invR2 = 1 / (radius * radius);
+            var d2 = dot3(toL)(toL);
+            var fall = maxF(0)(1 - d2 * invR2);
+            var invD = 1 / maxF(0.06)(sqrt2(d2));
+            var lDir = scale3(invD)(toL);
+            var ndotl = clampF((dot3(normal)(lDir) + 0.35) / 1.35)(0)(1);
+            var atten = fall * fall * intensity;
+            return scale3(atten * ndotl)(lightCol);
+          };
+        };
+      };
+    };
+  };
+}, "pointLight");
+var gatherGodRays = /* @__PURE__ */ __name(function(bloomTex) {
+  return function(smp) {
+    return function(uv) {
+      return function(sunScreen) {
+        return function(sunVisible) {
+          return function(nightFactor) {
+            var $192 = sunVisible < 0.01;
+            if ($192) {
+              return vec3(0)(0)(0);
+            }
+            ;
+            var rayTint = (function() {
+              var $205 = nightFactor > 0.5;
+              if ($205) {
+                return vec3(0.72)(0.86)(1.18);
+              }
+              ;
+              return vec3(1.16)(1.02)(0.76);
+            })();
+            var dv = (sunScreen.value1 - uv.value1) * 0.13;
+            var du = (sunScreen.value0 - uv.value0) * 0.13;
+            var r1 = scale3(0.3)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du)(uv.value1 + dv));
+            var r2 = scale3(0.24)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du * 2)(uv.value1 + dv * 2));
+            var r3 = scale3(0.18)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du * 3)(uv.value1 + dv * 3));
+            var r4 = scale3(0.13)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du * 4)(uv.value1 + dv * 4));
+            var r5 = scale3(0.09)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du * 5)(uv.value1 + dv * 5));
+            var r6 = scale3(0.06)(sampleHdrRgb(bloomTex)(smp)(uv.value0 + du * 6)(uv.value1 + dv * 6));
+            var rays = add3(add3(add3(r1)(r2))(add3(r3)(r4)))(add3(r5)(r6));
+            var dist = sqrt2((sunScreen.value0 - uv.value0) * (sunScreen.value0 - uv.value0) + (sunScreen.value1 - uv.value1) * (sunScreen.value1 - uv.value1));
+            var prox = clampF(1 - dist * 0.85)(0)(1);
+            var strength = sunVisible * prox * (0.26 - 0.1 * nightFactor);
+            return scale3(strength)(mul3(rays)(rayTint));
+          };
+        };
+      };
+    };
+  };
+}, "gatherGodRays");
 var fsShadow = /* @__PURE__ */ __name(function(v) {
   return function(sv) {
     var z = clampF(sv.depth)(0)(1);
@@ -1354,12 +1434,199 @@ var fsShadow = /* @__PURE__ */ __name(function(v) {
     return vec4(hi / 255)(lo)(0)(1);
   };
 }, "fsShadow");
+var fsBloomExtract = /* @__PURE__ */ __name(function(params) {
+  return function(sceneTex) {
+    return function(smp) {
+      return function(uv) {
+        var thresh = 1.24 - 0.1 * params.nightFactor;
+        var dy = params.texelSize.value1 * 0.5;
+        var dx = params.texelSize.value0 * 0.5;
+        var c3 = sampleHdrRgb(sceneTex)(smp)(uv.value0 + dx)(uv.value1 + dy);
+        var c2 = sampleHdrRgb(sceneTex)(smp)(uv.value0 - dx)(uv.value1 + dy);
+        var c1 = sampleHdrRgb(sceneTex)(smp)(uv.value0 + dx)(uv.value1 - dy);
+        var c0 = sampleHdrRgb(sceneTex)(smp)(uv.value0 - dx)(uv.value1 - dy);
+        var avg = scale3(0.25)(add3(add3(c0)(c1))(add3(c2)(c3)));
+        var luma = maxF(avg.value0)(maxF(avg.value1)(avg.value2));
+        var soft = clampF(luma - thresh + 0.38)(0)(2 * 0.38);
+        var softContrib = soft * soft / (4 * 0.38 + 1e-4);
+        var contrib = maxF(softContrib)(luma - thresh) / maxF(1e-4)(luma);
+        var bloomRgb = clamp3(scale3(contrib)(avg))(vec3(0)(0)(0))(vec3(3.5)(3.5)(3.5));
+        return vec4(bloomRgb.value0)(bloomRgb.value1)(bloomRgb.value2)(1);
+      };
+    };
+  };
+}, "fsBloomExtract");
+var fsBloomBlur = /* @__PURE__ */ __name(function(params) {
+  return function(srcTex) {
+    return function(smp) {
+      return function(uv) {
+        var c4 = scale3(0.016216)(add3(sampleHdrRgb(srcTex)(smp)(uv.value0 + params.texelSize.value0 * 4)(uv.value1 + params.texelSize.value1 * 4))(sampleHdrRgb(srcTex)(smp)(uv.value0 - params.texelSize.value0 * 4)(uv.value1 - params.texelSize.value1 * 4)));
+        var c3 = scale3(0.054054)(add3(sampleHdrRgb(srcTex)(smp)(uv.value0 + params.texelSize.value0 * 3)(uv.value1 + params.texelSize.value1 * 3))(sampleHdrRgb(srcTex)(smp)(uv.value0 - params.texelSize.value0 * 3)(uv.value1 - params.texelSize.value1 * 3)));
+        var c2 = scale3(0.121622)(add3(sampleHdrRgb(srcTex)(smp)(uv.value0 + params.texelSize.value0 * 2)(uv.value1 + params.texelSize.value1 * 2))(sampleHdrRgb(srcTex)(smp)(uv.value0 - params.texelSize.value0 * 2)(uv.value1 - params.texelSize.value1 * 2)));
+        var c1 = scale3(0.194595)(add3(sampleHdrRgb(srcTex)(smp)(uv.value0 + params.texelSize.value0)(uv.value1 + params.texelSize.value1))(sampleHdrRgb(srcTex)(smp)(uv.value0 - params.texelSize.value0)(uv.value1 - params.texelSize.value1)));
+        var c0 = scale3(0.227027)(sampleHdrRgb(srcTex)(smp)(uv.value0)(uv.value1));
+        var acc = add3(add3(add3(c0)(c1))(add3(c2)(c3)))(c4);
+        return vec4(acc.value0)(acc.value1)(acc.value2)(1);
+      };
+    };
+  };
+}, "fsBloomBlur");
+var focusCoc = /* @__PURE__ */ __name(function(camPos) {
+  return function(heroPos) {
+    return function(worldPos) {
+      var pVec = sub3(worldPos)(camPos);
+      var pDist = sqrt2(dot3(pVec)(pVec));
+      var fVec = sub3(heroPos)(camPos);
+      var fDist = sqrt2(dot3(fVec)(fVec));
+      var delta = abs2(pDist - fDist);
+      return clampF((delta - 6.5) / 14)(0)(1);
+    };
+  };
+}, "focusCoc");
+var evalWorldWind = /* @__PURE__ */ __name(function(t) {
+  return function(postMode) {
+    return function(v) {
+      var $290 = v.partId === 4;
+      if ($290) {
+        var swZ = cos2(t * 1.7 + v.pos.value0 * 0.38 - v.pos.value1 * 0.25) * 0.055;
+        var swX = sin2(t * 2 + v.pos.value0 * 0.45 + v.pos.value1 * 0.35) * 0.095 + sin2(t * 4.3 + v.pos.value2 * 0.9) * 0.025;
+        return vec3(v.pos.value0 + swX)(v.pos.value1)(v.pos.value2 + swZ);
+      }
+      ;
+      var $291 = v.partId === 3 && v.pos.value0 > 110;
+      if ($291) {
+        var $292 = v.pos.value1 > 11.9 && (abs2(v.normal.value1) < 0.05 && (abs2(v.normal.value2) > 0.95 && v.tint.value1 > 0.5));
+        if ($292) {
+          var flapZ = sin2(t * 7.2 + v.pos.value0 * 0.9 + v.pos.value1 * 0.4) * 0.24;
+          var flapY = cos2(t * 5.4 + v.pos.value0 * 0.7) * 0.06;
+          return vec3(v.pos.value0)(v.pos.value1 + flapY)(v.pos.value2 + flapZ);
+        }
+        ;
+        var $293 = v.pos.value0 > 114.3 && (v.pos.value0 < 120.7 && (v.pos.value1 > 2.25 && (v.pos.value1 < 4.72 && v.pos.value2 > 2.42)));
+        if ($293) {
+          var hang = clampF((4.72 - v.pos.value1) / 2.45)(0)(1);
+          var wave = hang * hang * 0.13 * sin2(t * 3.8 + v.pos.value0 * 1.4 - v.pos.value1 * 2.2);
+          return vec3(v.pos.value0)(v.pos.value1)(v.pos.value2 + wave);
+        }
+        ;
+        var $294 = v.pos.value0 > 116.7 && (v.pos.value0 < 118.3 && (v.pos.value1 > 10.9 && (v.pos.value1 < 12.35 && (v.pos.value2 > -1.3 && v.pos.value2 < 0.2))));
+        if ($294) {
+          var dy = v.pos.value1 - 12.35;
+          var dx = v.pos.value0 - 117.5;
+          var bellFreq = (function() {
+            var $295 = postMode > 1.5;
+            if ($295) {
+              return 6.8;
+            }
+            ;
+            return 2.2;
+          })();
+          var bellAmp = (function() {
+            var $296 = postMode > 1.5;
+            if ($296) {
+              return 0.38;
+            }
+            ;
+            return 0.065;
+          })();
+          var ang = sin2(t * bellFreq) * bellAmp;
+          var ca = cos2(ang);
+          var sa = sin2(ang);
+          return vec3(117.5 + dx * ca - dy * sa)(12.35 + dx * sa + dy * ca)(v.pos.value2);
+        }
+        ;
+        return v.pos;
+      }
+      ;
+      return v.pos;
+    };
+  };
+}, "evalWorldWind");
+var vsWorld = /* @__PURE__ */ __name(function(params) {
+  return function(v) {
+    var wPos = evalWorldWind(params.time)(params.postMode)(v);
+    var clipPos = mulMat4Vec4(params.viewProj)(vec4(wPos.value0)(wPos.value1)(wPos.value2)(1));
+    return {
+      clipPos,
+      worldPos: wPos,
+      normal: normalize3(v.normal),
+      uv: v.uv,
+      tint: v.tint,
+      partId: v.partId
+    };
+  };
+}, "vsWorld");
+var vsWorldShadow = /* @__PURE__ */ __name(function(params) {
+  return function(v) {
+    var wPos = evalWorldWind(params.time)(params.postMode)(v);
+    var clipPos = mulMat4Vec4(params.lightViewProj)(vec4(wPos.value0)(wPos.value1)(wPos.value2)(1));
+    return {
+      clipPos,
+      depth: clipPos.value2 / maxF(1e-4)(clipPos.value3)
+    };
+  };
+}, "vsWorldShadow");
+var dofTap = /* @__PURE__ */ __name(function(sceneTex) {
+  return function(smp) {
+    return function(u) {
+      return function(v) {
+        return function(ox) {
+          return function(oy) {
+            var s = sample2D(sceneTex)(smp)(vec2(clampF(u + ox)(1e-3)(0.999))(clampF(v + oy)(1e-3)(0.999)));
+            var w = smoothstep(0)(0.22)(s.value3 + 0.06);
+            var col = vec3(s.value0)(s.value1)(s.value2);
+            return {
+              rgb: scale3(w)(col),
+              w
+            };
+          };
+        };
+      };
+    };
+  };
+}, "dofTap");
+var gatherDioramaDof = /* @__PURE__ */ __name(function(sceneTex) {
+  return function(smp) {
+    return function(uv) {
+      return function(texelSize) {
+        return function(dofStrength) {
+          return function(centerS) {
+            var edgeTilt = smoothstep(0.37)(0.5)(abs2(uv.value1 - 0.5)) * 0.22;
+            var cRgb = vec3(centerS.value0)(centerS.value1)(centerS.value2);
+            var coc = clampF(maxF(centerS.value3)(edgeTilt) * dofStrength)(0)(1);
+            var $377 = coc < 0.025;
+            if ($377) {
+              return cRgb;
+            }
+            ;
+            var radY = texelSize.value1 * coc * 3.8;
+            var t2 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(0)(radY);
+            var t3 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(0)(-radY);
+            var radX = texelSize.value0 * coc * 3.8;
+            var t0 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(radX)(0);
+            var t1 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(-radX)(0);
+            var dY = radY * 0.7071;
+            var dX = radX * 0.7071;
+            var t4 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(dX)(dY);
+            var t5 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(-dX)(dY);
+            var t6 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(dX)(-dY);
+            var t7 = dofTap(sceneTex)(smp)(uv.value0)(uv.value1)(-dX)(-dY);
+            var sumRgb = add3(add3(add3(t0.rgb)(t1.rgb))(add3(t2.rgb)(t3.rgb)))(add3(add3(t4.rgb)(t5.rgb))(add3(t6.rgb)(t7.rgb)));
+            var sumW = t0.w + t1.w + t2.w + t3.w + t4.w + t5.w + t6.w + t7.w;
+            var blurCol = scale3(1 / (1 + sumW))(add3(cRgb)(sumRgb));
+            return mix3(cRgb)(blurCol)(smoothstep(0.025)(0.35)(coc));
+          };
+        };
+      };
+    };
+  };
+}, "gatherDioramaDof");
 var deformActorVertex = /* @__PURE__ */ __name(function(params) {
   return function(a) {
     return function(v) {
       var spinYaw = (function() {
-        var $177 = a.animMode === 3;
-        if ($177) {
+        var $396 = a.animMode === 3;
+        if ($396) {
           return a.yaw + a.animPhase;
         }
         ;
@@ -1369,8 +1636,8 @@ var deformActorVertex = /* @__PURE__ */ __name(function(params) {
       var localAnim = (function() {
         if (a.animMode === 1) {
           var runBlend = (function() {
-            var $203 = a.state < 1.5;
-            if ($203) {
+            var $422 = a.state < 1.5;
+            if ($422) {
               return clampF(a.state)(0)(1);
             }
             ;
@@ -1596,13 +1863,13 @@ var vsActor = /* @__PURE__ */ __name(function(params) {
         var def = deformActorVertex(params)(a)(v);
         var clipPos = mulMat4Vec4(params.viewProj)(vec4(def.worldPos.value0)(def.worldPos.value1)(def.worldPos.value2)(1));
         var glow = (function() {
-          var $239 = a.kind === 1;
-          if ($239) {
+          var $458 = a.kind === 1;
+          if ($458) {
             return 0.22 + 0.14 * sin2(params.time * 4.2 + def.worldPos.value0 * 0.8);
           }
           ;
-          var $240 = a.kind === 2;
-          if ($240) {
+          var $459 = a.kind === 2;
+          if ($459) {
             return 0.25;
           }
           ;
@@ -1651,8 +1918,8 @@ var computeSoftShadow = /* @__PURE__ */ __name(function(lightVP) {
             var sz = lp.value2 * invW;
             var bias = 24e-4 + 38e-4 * (1 - ndotl);
             var cmp = sz - bias;
-            var $307 = su > 0.01 && (su < 0.99 && (sv > 0.01 && (sv < 0.99 && (sz > 0 && sz < 0.998))));
-            if ($307) {
+            var $526 = su > 0.01 && (su < 0.99 && (sv > 0.01 && (sv < 0.99 && (sz > 0 && sz < 0.998))));
+            if ($526) {
               var s4 = shadowTap(shadowTex)(smp)(su + stepUV)(sv + stepUV)(cmp);
               var s3 = shadowTap(shadowTex)(smp)(su - stepUV)(sv + stepUV)(cmp);
               var s2 = shadowTap(shadowTex)(smp)(su + stepUV)(sv - stepUV)(cmp);
@@ -1668,6 +1935,94 @@ var computeSoftShadow = /* @__PURE__ */ __name(function(lightVP) {
     };
   };
 }, "computeSoftShadow");
+var computeCastleLights = /* @__PURE__ */ __name(function(lt) {
+  return function(t) {
+    return function(postMode) {
+      return function(worldPos) {
+        return function(normal) {
+          var roseCol = vec3(1.15)(0.38)(0.88);
+          var kVic = (function() {
+            var $527 = postMode > 1.5;
+            if ($527) {
+              return 1.18;
+            }
+            ;
+            return 1;
+          })();
+          var kL = lt.lanternGlow * kVic;
+          var l5 = pointLight(worldPos)(normal)(vec3(117.5)(7.8)(2.15))(roseCol)(4.8)(0.46 * kL);
+          var f2 = (0.92 + 0.08 * sin2(t * 5.8 + 2.3)) * kL;
+          var f1 = (0.92 + 0.08 * sin2(t * 6.4 + 0.5)) * kL;
+          var amber = vec3(1.42)(0.62)(0.14);
+          var l1 = pointLight(worldPos)(normal)(vec3(115.68)(3)(2.68))(amber)(4.2)(0.68 * f1);
+          var l2 = pointLight(worldPos)(normal)(vec3(119.32)(3)(2.68))(amber)(4.2)(0.68 * f2);
+          var l3 = pointLight(worldPos)(normal)(vec3(114.35)(1.42)(3.35))(amber)(3.8)(0.58 * f2);
+          var l4 = pointLight(worldPos)(normal)(vec3(120.65)(1.42)(3.35))(amber)(3.8)(0.58 * f1);
+          return add3(add3(l1)(l2))(add3(add3(l3)(l4))(l5));
+        };
+      };
+    };
+  };
+}, "computeCastleLights");
+var computeLocalLights = /* @__PURE__ */ __name(function(lt) {
+  return function(t) {
+    return function(postMode) {
+      return function(heroPos) {
+        return function(worldPos) {
+          return function(normal) {
+            var lampPos = (function() {
+              var $532 = worldPos.value0 < 18;
+              if ($532) {
+                return vec3(1.44)(1.98)(-2.05);
+              }
+              ;
+              var $533 = worldPos.value0 < 38;
+              if ($533) {
+                return vec3(35.64)(1.98)(-2.05);
+              }
+              ;
+              var $534 = worldPos.value0 < 52;
+              if ($534) {
+                return vec3(40.94)(1.98)(-2.05);
+              }
+              ;
+              var $535 = worldPos.value0 < 68.5;
+              if ($535) {
+                return vec3(63.24)(3.48)(-2.05);
+              }
+              ;
+              var $536 = worldPos.value0 < 79;
+              if ($536) {
+                return vec3(73.64)(3.48)(-2.05);
+              }
+              ;
+              var $537 = worldPos.value0 < 96;
+              if ($537) {
+                return vec3(84.24)(1.98)(-2.05);
+              }
+              ;
+              return vec3(108.04)(1.98)(-2.05);
+            })();
+            var heroLightPos = add3(heroPos)(vec3(0)(1.05)(0.55));
+            var heroBounce = pointLight(worldPos)(normal)(heroLightPos)(vec3(1.05)(0.88)(0.68))(4.2)(0.26 * lt.nightFactor);
+            var flicker = (0.93 + 0.07 * sin2(t * 5.9 + worldPos.value0 * 0.4)) * lt.lanternGlow;
+            var castleGlow = (function() {
+              var $538 = worldPos.value0 > 109;
+              if ($538) {
+                return computeCastleLights(lt)(t)(postMode)(worldPos)(normal);
+              }
+              ;
+              return vec3(0)(0)(0);
+            })();
+            var amber = vec3(1.42)(0.66)(0.16);
+            var trailLight = pointLight(worldPos)(normal)(lampPos)(amber)(5.6)(0.78 * flicker);
+            return add3(add3(trailLight)(heroBounce))(castleGlow);
+          };
+        };
+      };
+    };
+  };
+}, "computeLocalLights");
 var cloudPuff = /* @__PURE__ */ __name(function(x) {
   return function(y) {
     return function(cx) {
@@ -1775,6 +2130,20 @@ var acesTonemap = /* @__PURE__ */ __name(function(col) {
   }, "tm");
   return vec3(tm(col.value0))(tm(col.value1))(tm(col.value2));
 }, "acesTonemap");
+var finishColor = /* @__PURE__ */ __name(function(postMode) {
+  return function(linearRgb) {
+    return function(coc) {
+      var $749 = postMode > 0.5;
+      if ($749) {
+        return vec4(linearRgb.value0)(linearRgb.value1)(linearRgb.value2)(coc);
+      }
+      ;
+      var mapped = acesTonemap(linearRgb);
+      var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+      return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+    };
+  };
+}, "finishColor");
 var fsActor = /* @__PURE__ */ __name(function(params) {
   return function(atlasTex) {
     return function(shadowTex) {
@@ -1788,6 +2157,7 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
           var wrapDiff = clampF((ndotl + 0.28) / 1.28)(0)(1);
           var rawShadow = computeSoftShadow(params.lightViewProj)(shadowTex)(smp)(v.worldPos)(n)(lt.sunDir);
           var shadowVis = 0.28 + 0.72 * rawShadow;
+          var localLight = scale3(0.65)(mul3(tintLin)(computeLocalLights(lt)(params.time)(params.postMode)(params.heroPos)(v.worldPos)(n)));
           var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
           var halfDir = normalize3(add3(lt.sunDir)(viewDir));
           var fres = pow3(1 - maxF(0)(dot3(n)(viewDir)))(2.8);
@@ -1820,14 +2190,45 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
             var lit = add3(mul3(tintLin)(add3(scale3(1.08)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(specSoft + specGloss)(lt.sunCol))(scale3(rim * 0.36)(add3(scale3(0.45)(lt.sunCol))(vec3(0.55)(0.55)(0.55)))));
             return lit;
           })();
-          var mapped = acesTonemap(shaded);
-          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
-          return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+          var litActor = add3(shaded)(localLight);
+          return finishColor(params.postMode)(litActor)(focusCoc(params.cameraPos)(params.heroPos)(v.worldPos));
         };
       };
     };
   };
 }, "fsActor");
+var fsGrass = /* @__PURE__ */ __name(function(params) {
+  return function(shadowTex) {
+    return function(smp) {
+      return function(v) {
+        var viewDir = normalize3(sub3(params.cameraPos)(v.worldPos));
+        var tipGreen = vec3(0.18)(0.58)(0.08);
+        var tipClover = vec3(0.92)(0.84)(0.2);
+        var tipCol = (function() {
+          var $798 = v.kind > 0.88;
+          if ($798) {
+            return mix3(tipGreen)(tipClover)(smoothstep(0.58)(1)(v.bend));
+          }
+          ;
+          return tipGreen;
+        })();
+        var rootCol = vec3(0.025)(0.16)(0.035);
+        var n = normalize3(v.normal);
+        var lt = themeLight(params.theme);
+        var ndotl = clampF((dot3(n)(lt.sunDir) + 0.38) / 1.38)(0)(1);
+        var rawShadow = computeSoftShadow(params.lightViewProj)(shadowTex)(smp)(v.worldPos)(n)(lt.sunDir);
+        var shadowVis = 0.3 + 0.7 * rawShadow;
+        var baseCol = mix3(rootCol)(tipCol)(smoothstep(0)(0.95)(v.bend));
+        var localLight = scale3(0.6)(mul3(baseCol)(computeLocalLights(lt)(params.time)(params.postMode)(params.heroPos)(v.worldPos)(n)));
+        var backLit = pow3(maxF(0)(dot3(scale3(-1)(viewDir))(lt.sunDir)))(3) * v.bend * 0.42 * rawShadow;
+        var sss = scale3(backLit)(mul3(vec3(0.58)(0.92)(0.22))(lt.sunCol));
+        var amb = mix3(lt.ambientGround)(lt.ambientSky)(0.35 + 0.55 * v.bend);
+        var lit = add3(mul3(baseCol)(add3(scale3(0.85 + 0.35 * v.bend)(amb))(scale3(ndotl * shadowVis)(lt.sunCol))))(add3(sss)(localLight));
+        return finishColor(params.postMode)(lit)(focusCoc(params.cameraPos)(params.heroPos)(v.worldPos));
+      };
+    };
+  };
+}, "fsGrass");
 var fsHero = /* @__PURE__ */ __name(function(params) {
   return function(heroTex) {
     return function(shadowTex) {
@@ -1848,6 +2249,7 @@ var fsHero = /* @__PURE__ */ __name(function(params) {
           var rim = fres * (0.45 + 0.55 * maxF(0)(ndotl + 0.35));
           var amb = scale3(1.25)(mix3(lt.ambientGround)(lt.ambientSky)(hemi));
           var alb = pow32(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
+          var localLight = scale3(0.55)(mul3(alb)(computeLocalLights(lt)(params.time)(params.postMode)(params.heroPos)(v.worldPos)(n)));
           var shaded = (function() {
             if (v.matId === 0) {
               var wrapSkin = clampF((ndotl + 0.42) / 1.42)(0)(1);
@@ -1901,9 +2303,8 @@ var fsHero = /* @__PURE__ */ __name(function(params) {
             var lit = add3(mul3(alb)(add3(scale3(1.12)(amb))(scale3(wrapL * shadowVis)(lt.sunCol))))(scale3(specSoft + specSharp + rim * 0.24)(lt.sunCol));
             return lit;
           })();
-          var mapped = acesTonemap(scale3(1.18)(shaded));
-          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
-          return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+          var litHero = scale3(1.18)(add3(shaded)(localLight));
+          return finishColor(params.postMode)(litHero)(focusCoc(params.cameraPos)(params.heroPos)(v.worldPos));
         };
       };
     };
@@ -1914,10 +2315,9 @@ var fsSparkle = /* @__PURE__ */ __name(function(params) {
     var n = normalize3(v.normal);
     var lt = themeLight(params.theme);
     var ndotl = maxF(0)(dot3(n)(lt.sunDir));
-    var lit = add3(scale3(0.55 + 0.55 * ndotl)(v.color))(scale3(v.glow)(v.color));
-    var mapped = acesTonemap(lit);
-    var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
-    return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+    var glowBoost = v.glow * (1.15 + 0.95 * lt.lanternGlow);
+    var lit = add3(scale3(0.55 + 0.55 * ndotl)(v.color))(scale3(glowBoost)(v.color));
+    return finishColor(params.postMode)(lit)(focusCoc(params.cameraPos)(params.heroPos)(v.worldPos));
   };
 }, "fsSparkle");
 var fsWorld = /* @__PURE__ */ __name(function(params) {
@@ -1936,6 +2336,14 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
           var wrapDiff = clampF((ndotl + 0.18) / 1.18)(0)(1);
           var rawShadow = computeSoftShadow(params.lightViewProj)(shadowTex)(smp)(v.worldPos)(n)(lt.sunDir);
           var shadowVis = 0.22 + 0.78 * rawShadow;
+          var localLight = (function() {
+            var $850 = v.partId === 6 || v.partId === 7;
+            if ($850) {
+              return vec3(0)(0)(0);
+            }
+            ;
+            return scale3(0.72)(mul3(mix3(texLin)(tintLin)(0.45))(computeLocalLights(lt)(params.time)(params.postMode)(params.heroPos)(v.worldPos)(n)));
+          })();
           var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
           var halfDir = normalize3(add3(lt.sunDir)(viewDir));
           var ndoth = maxF(0)(dot3(n)(halfDir));
@@ -1958,8 +2366,8 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
               var strata = 0.88 + 0.16 * sin2(v.worldPos.value1 * 3.4 + sin2(v.worldPos.value0 * 0.52) * 0.85);
               var spec = pow3(ndoth)(28) * 0.16 * rawShadow;
               var cliffMod = (function() {
-                var $630 = v.worldPos.value1 < -0.15;
-                if ($630) {
+                var $852 = v.worldPos.value1 < -0.15;
+                if ($852) {
                   return strata * (1 - topsoilAO * 0.32);
                 }
                 ;
@@ -1994,18 +2402,25 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
             }
             ;
             if (v.partId === 6) {
-              var glassCol = mul3(tintLin)(vec3(1.15)(1.12)(1.08));
-              var flicker = 0.94 + 0.08 * sin2(params.time * 3.4 + v.worldPos.value0 * 1.7 + v.worldPos.value1 * 0.9);
-              var boost = (1.08 + 1.15 * lt.nightFactor) * flicker;
-              return add3(scale3(boost)(glassCol))(scale3(rim * 0.28)(lt.sunCol));
+              var vicPulse = (function() {
+                var $857 = params.postMode > 1.5;
+                if ($857) {
+                  return 1.18 + 0.12 * sin2(params.time * 6.5 + v.worldPos.value1 * 0.8);
+                }
+                ;
+                return 1;
+              })();
+              var glassCol = mul3(tintLin)(vec3(1.12)(1.06)(1.02));
+              var flicker = 0.94 + 0.08 * sin2(params.time * 3.8 + v.worldPos.value0 * 1.7 + v.worldPos.value1 * 0.9);
+              var boost = (1.15 + 1.05 * lt.lanternGlow) * flicker * vicPulse;
+              return add3(scale3(boost)(glassCol))(scale3(rim * 0.22)(lt.sunCol));
             }
             ;
             return shadeRollingHill(lt)(v.worldPos)(amb)(v.tint)(wrapDiff)(rim);
           })();
-          var hazeCol = mix3(shaded)(lt.fogCol)(fogAmt);
-          var mapped = acesTonemap(hazeCol);
-          var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
-          return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+          var litWorld = add3(shaded)(localLight);
+          var hazeCol = mix3(litWorld)(lt.fogCol)(fogAmt);
+          return finishColor(params.postMode)(hazeCol)(focusCoc(params.cameraPos)(params.heroPos)(v.worldPos));
         };
       };
     };
@@ -2020,6 +2435,14 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var ndcX = v.value0 * 2 - 1;
     var lt = themeLight(params.theme);
     var mSlope = mix3(scale3(0.66)(lt.fogCol))(lt.skyMid)(0.36);
+    var orbTint = (function() {
+      var $860 = lt.nightFactor > 0.5;
+      if ($860) {
+        return vec3(0.88)(0.96)(1.25);
+      }
+      ;
+      return vec3(1.38)(1.22)(0.88);
+    })();
     var cy1 = 1 - v.value1;
     var cloudTopShade = smoothstep(0.54)(0.83)(cy1);
     var cloudColor = mix3(lt.cloudShadow)(lt.cloudLight)(0.28 + 0.72 * cloudTopShade);
@@ -2032,10 +2455,10 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var upT = clampF(rayDir.value1 * 1.45 + 0.18)(0)(1);
     var skyLo = mix3(lt.skyHorizon)(lt.skyMid)(smoothstep(0)(0.48)(upT));
     var skyBase = mix3(skyLo)(lt.skyZenith)(smoothstep(0.34)(0.96)(upT));
-    var sunDot = maxF(0)(dot3(rayDir)(lt.sunDir));
-    var sunDisc = smoothstep(0.9965)(0.9988)(sunDot);
-    var sunHalo = pow3(sunDot)(14) * 0.36 + pow3(sunDot)(96) * 0.55;
-    var sunCol = add3(scale3(sunHalo)(lt.sunCol))(scale3(sunDisc * 2.2)(vec3(1.15)(1.1)(0.95)));
+    var sunDot = maxF(0)(dot3(rayDir)(lt.skyOrbDir));
+    var sunDisc = smoothstep(0.9962)(0.9986)(sunDot);
+    var sunHalo = pow3(sunDot)(12) * 0.42 + pow3(sunDot)(84) * 0.68;
+    var sunCol = add3(scale3(sunHalo)(lt.sunCol))(scale3(sunDisc * 2.8)(orbTint));
     var mX = rayDir.value0 * 2.6 + params.cameraPos.value0 * 0.022;
     var mRidge = 0.045 + 0.082 * sin2(mX * 1.15 + 0.6) + 0.046 * cos2(mX * 2.45 - 0.8) + 0.022 * sin2(mX * 4.3 + 1.2);
     var mMask = 1 - smoothstep(mRidge - 6e-3)(mRidge + 6e-3)(rayDir.value1);
@@ -2063,8 +2486,8 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var starHash = fract(sin2(starU * 127.1 + starV * 311.7) * 43758.5453);
     var twinkle = 0.65 + 0.35 * sin2(params.time * 3.4 + starHash * 28);
     var starMask = (function() {
-      var $681 = starHash > 0.972 && rayDir.value1 > 0.02;
-      if ($681) {
+      var $893 = starHash > 0.972 && rayDir.value1 > 0.02;
+      if ($893) {
         return (1 - smoothstep(0.04)(0.24)(starDist)) * twinkle * lt.nightFactor;
       }
       ;
@@ -2075,11 +2498,34 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var c2 = add3(c1)(scale3(rbBand * 0.18)(rbCol));
     var c3 = mix3(c2)(cloudColor)(cloudAlpha * 0.94);
     var c4 = mix3(c3)(mCol)(mMask * 0.78);
-    var mapped = acesTonemap(c4);
-    var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
-    return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+    return finishColor(params.postMode)(c4)(0.7);
   };
 }, "shadeWorldSky");
+var fsPost = /* @__PURE__ */ __name(function(params) {
+  return function(sceneTex) {
+    return function(bloomTex) {
+      return function(smp) {
+        return function(uv) {
+          var vy = uv.value1 * 2 - 1;
+          var vx = uv.value0 * 2 - 1;
+          var vign = 1 - (vx * vx * 0.58 + vy * vy * 0.82) * 0.14;
+          var godRays = gatherGodRays(bloomTex)(smp)(uv)(params.sunScreen)(params.sunVisible)(params.nightFactor);
+          var centerS = sample2D(sceneTex)(smp)(uv);
+          var dofRgb = gatherDioramaDof(sceneTex)(smp)(uv)(params.texelSize)(params.dofStrength)(centerS);
+          var bloomScale = params.bloomStrength * (1 + 0.18 * params.victoryBoost);
+          var bloomRgb = sampleHdrRgb(bloomTex)(smp)(uv.value0)(uv.value1);
+          var hdr = add3(dofRgb)(add3(scale3(bloomScale)(bloomRgb))(godRays));
+          var mapped = acesTonemap(hdr);
+          var luma = dot3(mapped)(vec3(0.2126)(0.7152)(0.0722));
+          var vivid = clamp3(mix3(vec3(luma)(luma)(luma))(mapped)(1.09))(vec3(0)(0)(0))(vec3(1)(1)(1));
+          var finalLin = scale3(vign)(vivid);
+          var outRgb = pow32(clamp3(finalLin)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
+          return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);
+        };
+      };
+    };
+  };
+}, "fsPost");
 export {
   BrickShard,
   CoinStar,
@@ -2102,7 +2548,11 @@ export {
   andU,
   fromInt,
   fsActor,
+  fsBloomBlur,
+  fsBloomExtract,
+  fsGrass,
   fsHero,
+  fsPost,
   fsShadow,
   fsSparkle,
   fsWorld,
@@ -2127,6 +2577,7 @@ export {
   vec4,
   vsActor,
   vsActorShadow,
+  vsGrass,
   vsHero,
   vsHeroShadow,
   vsSparkle,

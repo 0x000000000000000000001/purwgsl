@@ -2409,6 +2409,8 @@ fn run_render_shadowed(
     rgba_out_path: &str,
     actor_groups: &[(&str, &str, &str, u32)],
     hero_opt: Option<(&str, &str, &str, u32, u32, &str, &str, u64, &str, &str)>,
+    grass_opt: Option<(&str, &str, &str, u64, &str, &str, u32)>,
+    post_opt: Option<(&str, &str, &str, &str, &str, &str, &str, &str, &str)>,
 ) -> Result<(), String> {
     let sky_src = validate_wgsl(sky_wgsl)?;
     let sh_world_src = validate_wgsl(shadow_world_wgsl)?;
@@ -2482,8 +2484,14 @@ fn run_render_shadowed(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         });
-        let color_target = [Some(wgpu::ColorTargetState {
+        let shadow_color_target = [Some(wgpu::ColorTargetState {
             format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: Some(wgpu::BlendState::REPLACE),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let main_fmt = if post_opt.is_some() { wgpu::TextureFormat::Rgba16Float } else { wgpu::TextureFormat::Rgba8Unorm };
+        let main_color_target = [Some(wgpu::ColorTargetState {
+            format: main_fmt,
             blend: Some(wgpu::BlendState::REPLACE),
             write_mask: wgpu::ColorWrites::ALL,
         })];
@@ -2509,14 +2517,14 @@ fn run_render_shadowed(
             fragment: Some(wgpu::FragmentState {
                 module: &sky_mod,
                 entry_point: Some("fs_main"),
-                targets: &color_target,
+                targets: &main_color_target,
                 compilation_options: Default::default(),
             }),
             multiview: None,
             cache: None,
         });
 
-        let make_mesh_pipe = |label, module: &wgpu::ShaderModule, cull: Option<wgpu::Face>| {
+        let make_mesh_pipe = |label, module: &wgpu::ShaderModule, cull: Option<wgpu::Face>, target: &[Option<wgpu::ColorTargetState>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: None,
@@ -2537,17 +2545,17 @@ fn run_render_shadowed(
                 fragment: Some(wgpu::FragmentState {
                     module,
                     entry_point: Some("fs_main"),
-                    targets: &color_target,
+                    targets: target,
                     compilation_options: Default::default(),
                 }),
                 multiview: None,
                 cache: None,
             })
         };
-        let sh_world_pipe = make_mesh_pipe("sw-sh-world-pipe", &sh_world_mod, None);
-        let sh_actor_pipe = make_mesh_pipe("sw-sh-actor-pipe", &sh_actor_mod, None);
-        let world_pipe = make_mesh_pipe("sw-world-pipe", &world_mod, None);
-        let actor_pipe = make_mesh_pipe("sw-actor-pipe", &actor_mod, None);
+        let sh_world_pipe = make_mesh_pipe("sw-sh-world-pipe", &sh_world_mod, None, &shadow_color_target);
+        let sh_actor_pipe = make_mesh_pipe("sw-sh-actor-pipe", &sh_actor_mod, None, &shadow_color_target);
+        let world_pipe = make_mesh_pipe("sw-world-pipe", &world_mod, None, &main_color_target);
+        let actor_pipe = make_mesh_pipe("sw-actor-pipe", &actor_mod, None, &main_color_target);
 
         let pbuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("u_params"),
@@ -2736,7 +2744,7 @@ fn run_render_shadowed(
             };
             let h_sh_mod = make_mod("sw-sh-hero", h_sh_src);
             let h_mod = make_mod("sw-hero", h_src);
-            let make_h_pipe = |label, module: &wgpu::ShaderModule| {
+            let make_h_pipe = |label, module: &wgpu::ShaderModule, target: &[Option<wgpu::ColorTargetState>]| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: None,
@@ -2757,15 +2765,15 @@ fn run_render_shadowed(
                     fragment: Some(wgpu::FragmentState {
                         module,
                         entry_point: Some("fs_main"),
-                        targets: &color_target,
+                        targets: target,
                         compilation_options: Default::default(),
                     }),
                     multiview: None,
                     cache: None,
                 })
             };
-            let sh_hero_pipe = make_h_pipe("sw-sh-hero-pipe", &h_sh_mod);
-            let hero_pipe = make_h_pipe("sw-hero-pipe", &h_mod);
+            let sh_hero_pipe = make_h_pipe("sw-sh-hero-pipe", &h_sh_mod, &shadow_color_target);
+            let hero_pipe = make_h_pipe("sw-hero-pipe", &h_mod, &main_color_target);
             let h_vb = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("hero-vb"), size: h_vb_bytes.len() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
@@ -2817,6 +2825,174 @@ fn run_render_shadowed(
                 ],
             });
             Some((sh_hero_pipe, hero_pipe, sh_hero_bg, hero_bg, h_vb, h_ib, (h_ib_bytes.len() / 4) as u32))
+        } else {
+            None
+        };
+
+        // Optional GPU-instanced interactive 3D meadow grass pass
+        let grass_gpu = if let Some((g_wgsl, g_vp, g_ip, g_stride, g_attr_s, g_inst_p, g_cnt)) = grass_opt {
+            let g_src = validate_wgsl(g_wgsl)?;
+            let g_vb_bytes = fs::read(g_vp).map_err(|e| format!("Failed to read grass vb: {e}"))?;
+            let g_ib_bytes = fs::read(g_ip).map_err(|e| format!("Failed to read grass ib: {e}"))?;
+            let g_inst_bytes = fs::read(g_inst_p).map_err(|e| format!("Failed to read grass inst: {e}"))?;
+            let mut g_attrs = Vec::new();
+            for entry in g_attr_s.split(',').filter(|s| !s.is_empty()) {
+                let parts: Vec<&str> = entry.split(':').collect();
+                let shader_location: u32 = parts[0].parse().map_err(|_| format!("Bad gloc: {}", parts[0]))?;
+                let offset: u64 = parts[1].parse().map_err(|_| format!("Bad goff: {}", parts[1]))?;
+                let format = parse_vertex_format(parts[2])?;
+                g_attrs.push(wgpu::VertexAttribute { format, offset, shader_location });
+            }
+            let g_vlayout = wgpu::VertexBufferLayout {
+                array_stride: g_stride,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &g_attrs,
+            };
+            let g_mod = make_mod("sw-grass", g_src);
+            let grass_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sw-grass-pipe"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &g_mod,
+                    entry_point: Some("vs_main"),
+                    buffers: std::slice::from_ref(&g_vlayout),
+                    compilation_options: Default::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    ..Default::default()
+                },
+                depth_stencil: depth_state.clone(),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &g_mod,
+                    entry_point: Some("fs_main"),
+                    targets: &main_color_target,
+                    compilation_options: Default::default(),
+                }),
+                multiview: None,
+                cache: None,
+            });
+            let g_vb = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass-vb"), size: g_vb_bytes.len() as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&g_vb, 0, &g_vb_bytes);
+            let g_ib = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass-ib"), size: g_ib_bytes.len() as u64,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&g_ib, 0, &g_ib_bytes);
+            let g_inst = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass-inst"), size: g_inst_bytes.len() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+            });
+            queue.write_buffer(&g_inst, 0, &g_inst_bytes);
+            let grass_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("grass-bg"),
+                layout: &grass_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: g_inst.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&smp) },
+                ],
+            });
+            Some((grass_pipe, grass_bg, g_vb, g_ib, (g_ib_bytes.len() / 4) as u32, g_cnt))
+        } else {
+            None
+        };
+
+        // Optional Switch Cinema HDR Post-Processing pipeline (Rgba16Float scene -> Bloom Extract -> 4x Blur -> Bokeh DoF + God Rays + ACES!)
+        let post_gpu = if let Some((ext_wgsl, blur_wgsl, post_wgsl, p_ext, p_h1, p_v1, p_h2, p_v2, p_comp)) = post_opt {
+            let ext_mod = make_mod("sw-bloom-ext", validate_wgsl(ext_wgsl)?);
+            let blur_mod = make_mod("sw-bloom-blur", validate_wgsl(blur_wgsl)?);
+            let post_mod = make_mod("sw-post", validate_wgsl(post_wgsl)?);
+            let hdr_target = [Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })];
+            let mk_fs_pipe = |label, module: &wgpu::ShaderModule, target: &[Option<wgpu::ColorTargetState>]| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: None,
+                    vertex: wgpu::VertexState { module, entry_point: Some("vs_main"), buffers: &[], compilation_options: Default::default() },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState { module, entry_point: Some("fs_main"), targets: target, compilation_options: Default::default() }),
+                    multiview: None,
+                    cache: None,
+                })
+            };
+            let ext_pipe = mk_fs_pipe("sw-ext-pipe", &ext_mod, &hdr_target);
+            let blur_pipe = mk_fs_pipe("sw-blur-pipe", &blur_mod, &hdr_target);
+            let post_pipe = mk_fs_pipe("sw-post-pipe", &post_mod, &shadow_color_target);
+
+            let bw = (width / 4).max(1);
+            let bh = (height / 4).max(1);
+            let mk_hdr_tex = |label, tw, th| device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let hdr_tex = mk_hdr_tex("sw-scene-hdr", width, height);
+            let bloom_a = mk_hdr_tex("sw-bloom-a", bw, bh);
+            let bloom_b = mk_hdr_tex("sw-bloom-b", bw, bh);
+            let hdr_view = hdr_tex.create_view(&wgpu::TextureViewDescriptor::default());
+            let ba_view = bloom_a.create_view(&wgpu::TextureViewDescriptor::default());
+            let bb_view = bloom_b.create_view(&wgpu::TextureViewDescriptor::default());
+
+            let mk_ubuf = |path: &str| -> Result<wgpu::Buffer, String> {
+                let bytes = fs::read(path).map_err(|e| format!("Failed to read post params {path}: {e}"))?;
+                let b = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("post-ubuf"), size: bytes.len() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+                });
+                queue.write_buffer(&b, 0, &bytes);
+                Ok(b)
+            };
+            let u_ext = mk_ubuf(p_ext)?;
+            let u_h1 = mk_ubuf(p_h1)?;
+            let u_v1 = mk_ubuf(p_v1)?;
+            let u_h2 = mk_ubuf(p_h2)?;
+            let u_v2 = mk_ubuf(p_v2)?;
+            let u_comp = mk_ubuf(p_comp)?;
+
+            let mk_bg1 = |pipe: &wgpu::RenderPipeline, u: &wgpu::Buffer, tv: &wgpu::TextureView| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("post-bg1"),
+                    layout: &pipe.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: u.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(tv) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&smp) },
+                    ],
+                })
+            };
+            let bg_ext = mk_bg1(&ext_pipe, &u_ext, &hdr_view);
+            let bg_h1 = mk_bg1(&blur_pipe, &u_h1, &ba_view);
+            let bg_v1 = mk_bg1(&blur_pipe, &u_v1, &bb_view);
+            let bg_h2 = mk_bg1(&blur_pipe, &u_h2, &ba_view);
+            let bg_v2 = mk_bg1(&blur_pipe, &u_v2, &bb_view);
+            let bg_comp = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("post-bg-comp"),
+                layout: &post_pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: u_comp.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&hdr_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&ba_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&smp) },
+                ],
+            });
+            Some((ext_pipe, blur_pipe, post_pipe, hdr_view, ba_view, bb_view, bg_ext, bg_h1, bg_v1, bg_h2, bg_v2, bg_comp))
         } else {
             None
         };
@@ -2875,15 +3051,19 @@ fn run_render_shadowed(
                 pass.draw_indexed(0..h_icnt, 0, 0..1);
             }
         }
-        // PASS 2: Render Sky + Shadowed Static World + Shadowed Articulated Actors
+        // PASS 2: Render Sky + Shadowed Static World + Grass + Shadowed Articulated Actors + Hero
         {
+            let pass2_view = match post_gpu {
+                Some((_, _, _, ref hdr_view, _, _, _, _, _, _, _, _)) => hdr_view,
+                None => &color_view,
+            };
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sw-main-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
+                    view: pass2_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.2, g: 0.5, b: 0.9, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.35, b: 0.85, a: 0.70 }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -2904,6 +3084,14 @@ fn run_render_shadowed(
             pass.set_index_buffer(world_ib.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..world_i_count, 0, 0..1);
 
+            if let Some((ref grass_pipe, ref grass_bg, ref g_vb, ref g_ib, g_icnt, g_cnt)) = grass_gpu {
+                pass.set_pipeline(grass_pipe);
+                pass.set_bind_group(0, grass_bg, &[]);
+                pass.set_vertex_buffer(0, g_vb.slice(..));
+                pass.set_index_buffer(g_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..g_icnt, 0, 0..g_cnt);
+            }
+
             pass.set_pipeline(&actor_pipe);
             for (vb, ib, icnt, inst_cnt, _, bg) in &actor_gpu_groups {
                 if *inst_cnt > 0 {
@@ -2920,6 +3108,30 @@ fn run_render_shadowed(
                 pass.set_index_buffer(h_ib.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..h_icnt, 0, 0..1);
             }
+        }
+        // PASS 3: Optional Switch Cinema HDR Post-Processing (Bloom Extract -> 4x Gaussian Blur -> Composite)
+        if let Some((ref ext_pipe, ref blur_pipe, ref post_pipe, _, ref ba_view, ref bb_view, ref bg_ext, ref bg_h1, ref bg_v1, ref bg_h2, ref bg_v2, ref bg_comp)) = post_gpu {
+            let mut run_fs = |view: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup| {
+                let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("sw-post-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    ..Default::default()
+                });
+                rp.set_pipeline(pipe);
+                rp.set_bind_group(0, bg, &[]);
+                rp.draw(0..3, 0..1);
+            };
+            run_fs(ba_view, ext_pipe, bg_ext);
+            run_fs(bb_view, blur_pipe, bg_h1);
+            run_fs(ba_view, blur_pipe, bg_v1);
+            run_fs(bb_view, blur_pipe, bg_h2);
+            run_fs(ba_view, blur_pipe, bg_v2);
+            run_fs(&color_view, post_pipe, bg_comp);
         }
         queue.submit(Some(enc.finish()));
         let _ = device.poll(wgpu::PollType::Wait);
@@ -3674,6 +3886,8 @@ fn main() {
                 let stride: u64 = args[15].parse().unwrap_or(0);
                 let mut groups: Vec<(&str, &str, &str, u32)> = Vec::new();
                 let mut hero_opt = None;
+                let mut grass_opt = None;
+                let mut post_opt = None;
                 let mut i = 18;
                 while i < args.len() {
                     if args[i] == "--hero" && i + 10 < args.len() {
@@ -3686,6 +3900,21 @@ fn main() {
                             args[i + 9].as_str(), args[i + 10].as_str(),
                         ));
                         i += 11;
+                    } else if args[i] == "--grass" && i + 7 < args.len() {
+                        let gstride: u64 = args[i + 4].parse().unwrap_or(0);
+                        let gcnt: u32 = args[i + 7].parse().unwrap_or(0);
+                        grass_opt = Some((
+                            args[i + 1].as_str(), args[i + 2].as_str(), args[i + 3].as_str(),
+                            gstride, args[i + 5].as_str(), args[i + 6].as_str(), gcnt,
+                        ));
+                        i += 8;
+                    } else if args[i] == "--post" && i + 9 < args.len() {
+                        post_opt = Some((
+                            args[i + 1].as_str(), args[i + 2].as_str(), args[i + 3].as_str(),
+                            args[i + 4].as_str(), args[i + 5].as_str(), args[i + 6].as_str(),
+                            args[i + 7].as_str(), args[i + 8].as_str(), args[i + 9].as_str(),
+                        ));
+                        i += 10;
                     } else if i + 3 < args.len() {
                         let cnt: u32 = args[i + 3].parse().unwrap_or(0);
                         groups.push((args[i].as_str(), args[i + 1].as_str(), args[i + 2].as_str(), cnt));
@@ -3697,7 +3926,7 @@ fn main() {
                 run_render_shadowed(
                     w, h, &args[4], &args[5], &args[6], &args[7], &args[8], &args[9],
                     &args[10], aw, ah, &args[13], &args[14], stride, &args[16], &args[17],
-                    &groups, hero_opt,
+                    &groups, hero_opt, grass_opt, post_opt,
                 )
             }
         }

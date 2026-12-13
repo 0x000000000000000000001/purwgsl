@@ -535,7 +535,7 @@
         <div class="tile-preview">
           <canvas id="preview-superworld" width="480" height="270"></canvas>
           <span class="tile-index">POC #09</span>
-          <span class="tile-stage">GPU Skinning + PCF Shadows</span>
+          <span class="tile-stage">HDR Post + Skinning + PCF</span>
         </div>
         <div class="tile-body">
           <div class="tile-title-row">
@@ -543,14 +543,14 @@
             <span class="tile-cta">Play →</span>
           </div>
           <p class="tile-desc">
-            Playable Switch-style 2.5D platformer with <strong>14-bone GPU Skeletal Skinning</strong> (4-bone LBS + <code>unpack4x8unorm</code> weights on a 16k-tri PBR PureScript mascot hero), a <strong>5-spire fairytale royal palace</strong> (stained-glass rose window, belfry bell, glowing lanterns), <strong>2-pass 5-tap PCF soft shadows</strong>, crystal foam river, stylized hills, grumpy Goombas, bouncy <code>?</code> blocks, <strong>9 PureScript WGSL shaders</strong>, and Web Audio music.
+            Playable Switch-style 2.5D platformer with <strong>HDR Cinema Post-Processing</strong> (soft-knee Bloom, CoC-aware Bokeh DoF &amp; Volumetric God Rays), <strong>11,000+ GPU-instanced interactive 3D grass blades</strong> bending underfoot, <strong>14-bone GPU Skeletal Skinning</strong> on a 16k-tri PBR PureScript mascot, a <strong>5-spire fairytale royal palace</strong> lit by dynamic flickering torches &amp; rose window, <strong>5-tap PCF soft shadows</strong>, drag-orbit Photo Mode, and <strong>13 PureScript WGSL shaders</strong>.
           </p>
           <div class="cap-list">
+            <span class="cap-badge">HDR Bloom + Bokeh DoF</span>
             <span class="cap-badge">14-Bone GPU Skinning</span>
+            <span class="cap-badge">11k Interactive Grass</span>
+            <span class="cap-badge">13-Shader Pipeline</span>
             <span class="cap-badge">2-Pass PCF Shadows</span>
-            <span class="cap-badge">9-Shader Pipeline</span>
-            <span class="cap-badge">16k-Tri PBR Hero</span>
-            <span class="cap-badge">Playable 2.5D</span>
           </div>
           <div class="tile-sig">vsHero :: WorldParams -&gt; Array Bone -&gt; Int -&gt; HeroVertex -&gt; HeroVaryings</div>
         </div>

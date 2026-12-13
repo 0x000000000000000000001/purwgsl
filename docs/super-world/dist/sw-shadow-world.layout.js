@@ -15,17 +15,19 @@ export const LAYOUT = {
     ]
   },
   WorldParams: {
-    size: 240,
+    size: 256,
     align: 16,
-    stride: 240,
+    stride: 256,
     addressSpace: "uniform",
     fields: [
       { name: "viewProj", psName: "viewProj", type: "mat4x4<f32>", offset: 0, size: 64, align: 16 },
       { name: "invViewProj", psName: "invViewProj", type: "mat4x4<f32>", offset: 64, size: 64, align: 16 },
       { name: "lightViewProj", psName: "lightViewProj", type: "mat4x4<f32>", offset: 128, size: 64, align: 16 },
       { name: "cameraPos", psName: "cameraPos", type: "vec3<f32>", offset: 192, size: 12, align: 16 },
-      { name: "theme", psName: "theme", type: "WorldTheme", offset: 208, size: 16, align: 16 },
-      { name: "time", psName: "time", type: "f32", offset: 224, size: 4, align: 4 }
+      { name: "heroPos", psName: "heroPos", type: "vec3<f32>", offset: 208, size: 12, align: 16 },
+      { name: "theme", psName: "theme", type: "WorldTheme", offset: 224, size: 16, align: 16 },
+      { name: "time", psName: "time", type: "f32", offset: 240, size: 4, align: 4 },
+      { name: "postMode", psName: "postMode", type: "f32", offset: 244, size: 4, align: 4 }
     ]
   },
   WorldVertex: {
@@ -194,8 +196,10 @@ export function packWorldParams(val, view, base = 0) {
   { const _m = readMat4(val.invViewProj); for (let _c = 0; _c < 4; _c++) { const _co = base + 64 + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }
   { const _m = readMat4(val.lightViewProj); for (let _c = 0; _c < 4; _c++) { const _co = base + 128 + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }
   { const _v = readVec3(val.cameraPos); view.setFloat32(base + 192, _v[0], true); view.setFloat32(base + 192 + 4, _v[1], true); view.setFloat32(base + 192 + 8, _v[2], true); }
-  packWorldTheme(val.theme, view, base + 208);
-  view.setFloat32(base + 224, val.time, true);
+  { const _v = readVec3(val.heroPos); view.setFloat32(base + 208, _v[0], true); view.setFloat32(base + 208 + 4, _v[1], true); view.setFloat32(base + 208 + 8, _v[2], true); }
+  packWorldTheme(val.theme, view, base + 224);
+  view.setFloat32(base + 240, val.time, true);
+  view.setFloat32(base + 244, val.postMode, true);
 }
 export function unpackWorldParams(view, base = 0) {
   return {
@@ -203,8 +207,10 @@ export function unpackWorldParams(view, base = 0) {
     invViewProj: { value0: { value0: view.getFloat32(base + 64, true), value1: view.getFloat32(base + 64 + 4, true), value2: view.getFloat32(base + 64 + 8, true), value3: view.getFloat32(base + 64 + 12, true) }, value1: { value0: view.getFloat32(base + 64 + 16, true), value1: view.getFloat32(base + 64 + 20, true), value2: view.getFloat32(base + 64 + 24, true), value3: view.getFloat32(base + 64 + 28, true) }, value2: { value0: view.getFloat32(base + 64 + 32, true), value1: view.getFloat32(base + 64 + 36, true), value2: view.getFloat32(base + 64 + 40, true), value3: view.getFloat32(base + 64 + 44, true) }, value3: { value0: view.getFloat32(base + 64 + 48, true), value1: view.getFloat32(base + 64 + 52, true), value2: view.getFloat32(base + 64 + 56, true), value3: view.getFloat32(base + 64 + 60, true) } },
     lightViewProj: { value0: { value0: view.getFloat32(base + 128, true), value1: view.getFloat32(base + 128 + 4, true), value2: view.getFloat32(base + 128 + 8, true), value3: view.getFloat32(base + 128 + 12, true) }, value1: { value0: view.getFloat32(base + 128 + 16, true), value1: view.getFloat32(base + 128 + 20, true), value2: view.getFloat32(base + 128 + 24, true), value3: view.getFloat32(base + 128 + 28, true) }, value2: { value0: view.getFloat32(base + 128 + 32, true), value1: view.getFloat32(base + 128 + 36, true), value2: view.getFloat32(base + 128 + 40, true), value3: view.getFloat32(base + 128 + 44, true) }, value3: { value0: view.getFloat32(base + 128 + 48, true), value1: view.getFloat32(base + 128 + 52, true), value2: view.getFloat32(base + 128 + 56, true), value3: view.getFloat32(base + 128 + 60, true) } },
     cameraPos: { value0: view.getFloat32(base + 192, true), value1: view.getFloat32(base + 192 + 4, true), value2: view.getFloat32(base + 192 + 8, true) },
-    theme: unpackWorldTheme(view, base + 208),
-    time: view.getFloat32(base + 224, true)
+    heroPos: { value0: view.getFloat32(base + 208, true), value1: view.getFloat32(base + 208 + 4, true), value2: view.getFloat32(base + 208 + 8, true) },
+    theme: unpackWorldTheme(view, base + 224),
+    time: view.getFloat32(base + 240, true),
+    postMode: view.getFloat32(base + 244, true)
   };
 }
 

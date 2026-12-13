@@ -15,17 +15,19 @@ export const LAYOUT = {
     ]
   },
   WorldParams: {
-    size: 240,
+    size: 256,
     align: 16,
-    stride: 240,
+    stride: 256,
     addressSpace: "uniform",
     fields: [
       { name: "viewProj", psName: "viewProj", type: "mat4x4<f32>", offset: 0, size: 64, align: 16 },
       { name: "invViewProj", psName: "invViewProj", type: "mat4x4<f32>", offset: 64, size: 64, align: 16 },
       { name: "lightViewProj", psName: "lightViewProj", type: "mat4x4<f32>", offset: 128, size: 64, align: 16 },
       { name: "cameraPos", psName: "cameraPos", type: "vec3<f32>", offset: 192, size: 12, align: 16 },
-      { name: "theme", psName: "theme", type: "WorldTheme", offset: 208, size: 16, align: 16 },
-      { name: "time", psName: "time", type: "f32", offset: 224, size: 4, align: 4 }
+      { name: "heroPos", psName: "heroPos", type: "vec3<f32>", offset: 208, size: 12, align: 16 },
+      { name: "theme", psName: "theme", type: "WorldTheme", offset: 224, size: 16, align: 16 },
+      { name: "time", psName: "time", type: "f32", offset: 240, size: 4, align: 4 },
+      { name: "postMode", psName: "postMode", type: "f32", offset: 244, size: 4, align: 4 }
     ]
   },
   WorldVertex: {
@@ -55,23 +57,25 @@ export const LAYOUT = {
       { name: "partId", psName: "partId", type: "i32", offset: 76, size: 4, align: 4 }
     ]
   },
-  Rec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor: {
-    size: 160,
+  Rec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow: {
+    size: 192,
     align: 16,
-    stride: 160,
+    stride: 192,
     addressSpace: "storage",
     fields: [
       { name: "sunDir", psName: "sunDir", type: "vec3<f32>", offset: 0, size: 12, align: 16 },
-      { name: "sunCol", psName: "sunCol", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
-      { name: "skyZenith", psName: "skyZenith", type: "vec3<f32>", offset: 32, size: 12, align: 16 },
-      { name: "skyMid", psName: "skyMid", type: "vec3<f32>", offset: 48, size: 12, align: 16 },
-      { name: "skyHorizon", psName: "skyHorizon", type: "vec3<f32>", offset: 64, size: 12, align: 16 },
-      { name: "cloudLight", psName: "cloudLight", type: "vec3<f32>", offset: 80, size: 12, align: 16 },
-      { name: "cloudShadow", psName: "cloudShadow", type: "vec3<f32>", offset: 96, size: 12, align: 16 },
-      { name: "ambientSky", psName: "ambientSky", type: "vec3<f32>", offset: 112, size: 12, align: 16 },
-      { name: "ambientGround", psName: "ambientGround", type: "vec3<f32>", offset: 128, size: 12, align: 16 },
-      { name: "fogCol", psName: "fogCol", type: "vec3<f32>", offset: 144, size: 12, align: 16 },
-      { name: "nightFactor", psName: "nightFactor", type: "f32", offset: 156, size: 4, align: 4 }
+      { name: "skyOrbDir", psName: "skyOrbDir", type: "vec3<f32>", offset: 16, size: 12, align: 16 },
+      { name: "sunCol", psName: "sunCol", type: "vec3<f32>", offset: 32, size: 12, align: 16 },
+      { name: "skyZenith", psName: "skyZenith", type: "vec3<f32>", offset: 48, size: 12, align: 16 },
+      { name: "skyMid", psName: "skyMid", type: "vec3<f32>", offset: 64, size: 12, align: 16 },
+      { name: "skyHorizon", psName: "skyHorizon", type: "vec3<f32>", offset: 80, size: 12, align: 16 },
+      { name: "cloudLight", psName: "cloudLight", type: "vec3<f32>", offset: 96, size: 12, align: 16 },
+      { name: "cloudShadow", psName: "cloudShadow", type: "vec3<f32>", offset: 112, size: 12, align: 16 },
+      { name: "ambientSky", psName: "ambientSky", type: "vec3<f32>", offset: 128, size: 12, align: 16 },
+      { name: "ambientGround", psName: "ambientGround", type: "vec3<f32>", offset: 144, size: 12, align: 16 },
+      { name: "fogCol", psName: "fogCol", type: "vec3<f32>", offset: 160, size: 12, align: 16 },
+      { name: "nightFactor", psName: "nightFactor", type: "f32", offset: 172, size: 4, align: 4 },
+      { name: "lanternGlow", psName: "lanternGlow", type: "f32", offset: 176, size: 4, align: 4 }
     ]
   }
 };
@@ -220,8 +224,10 @@ export function packWorldParams(val, view, base = 0) {
   { const _m = readMat4(val.invViewProj); for (let _c = 0; _c < 4; _c++) { const _co = base + 64 + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }
   { const _m = readMat4(val.lightViewProj); for (let _c = 0; _c < 4; _c++) { const _co = base + 128 + _c * 16; view.setFloat32(_co, _m[_c][0], true); view.setFloat32(_co + 4, _m[_c][1], true); view.setFloat32(_co + 8, _m[_c][2], true); view.setFloat32(_co + 12, _m[_c][3], true); } }
   { const _v = readVec3(val.cameraPos); view.setFloat32(base + 192, _v[0], true); view.setFloat32(base + 192 + 4, _v[1], true); view.setFloat32(base + 192 + 8, _v[2], true); }
-  packWorldTheme(val.theme, view, base + 208);
-  view.setFloat32(base + 224, val.time, true);
+  { const _v = readVec3(val.heroPos); view.setFloat32(base + 208, _v[0], true); view.setFloat32(base + 208 + 4, _v[1], true); view.setFloat32(base + 208 + 8, _v[2], true); }
+  packWorldTheme(val.theme, view, base + 224);
+  view.setFloat32(base + 240, val.time, true);
+  view.setFloat32(base + 244, val.postMode, true);
 }
 export function unpackWorldParams(view, base = 0) {
   return {
@@ -229,8 +235,10 @@ export function unpackWorldParams(view, base = 0) {
     invViewProj: { value0: { value0: view.getFloat32(base + 64, true), value1: view.getFloat32(base + 64 + 4, true), value2: view.getFloat32(base + 64 + 8, true), value3: view.getFloat32(base + 64 + 12, true) }, value1: { value0: view.getFloat32(base + 64 + 16, true), value1: view.getFloat32(base + 64 + 20, true), value2: view.getFloat32(base + 64 + 24, true), value3: view.getFloat32(base + 64 + 28, true) }, value2: { value0: view.getFloat32(base + 64 + 32, true), value1: view.getFloat32(base + 64 + 36, true), value2: view.getFloat32(base + 64 + 40, true), value3: view.getFloat32(base + 64 + 44, true) }, value3: { value0: view.getFloat32(base + 64 + 48, true), value1: view.getFloat32(base + 64 + 52, true), value2: view.getFloat32(base + 64 + 56, true), value3: view.getFloat32(base + 64 + 60, true) } },
     lightViewProj: { value0: { value0: view.getFloat32(base + 128, true), value1: view.getFloat32(base + 128 + 4, true), value2: view.getFloat32(base + 128 + 8, true), value3: view.getFloat32(base + 128 + 12, true) }, value1: { value0: view.getFloat32(base + 128 + 16, true), value1: view.getFloat32(base + 128 + 20, true), value2: view.getFloat32(base + 128 + 24, true), value3: view.getFloat32(base + 128 + 28, true) }, value2: { value0: view.getFloat32(base + 128 + 32, true), value1: view.getFloat32(base + 128 + 36, true), value2: view.getFloat32(base + 128 + 40, true), value3: view.getFloat32(base + 128 + 44, true) }, value3: { value0: view.getFloat32(base + 128 + 48, true), value1: view.getFloat32(base + 128 + 52, true), value2: view.getFloat32(base + 128 + 56, true), value3: view.getFloat32(base + 128 + 60, true) } },
     cameraPos: { value0: view.getFloat32(base + 192, true), value1: view.getFloat32(base + 192 + 4, true), value2: view.getFloat32(base + 192 + 8, true) },
-    theme: unpackWorldTheme(view, base + 208),
-    time: view.getFloat32(base + 224, true)
+    heroPos: { value0: view.getFloat32(base + 208, true), value1: view.getFloat32(base + 208 + 4, true), value2: view.getFloat32(base + 208 + 8, true) },
+    theme: unpackWorldTheme(view, base + 224),
+    time: view.getFloat32(base + 240, true),
+    postMode: view.getFloat32(base + 244, true)
   };
 }
 
@@ -270,32 +278,36 @@ export function unpackWorldVaryings(view, base = 0) {
   };
 }
 
-export function packRec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(val, view, base = 0) {
+export function packRec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(val, view, base = 0) {
   { const _v = readVec3(val.sunDir); view.setFloat32(base + 0, _v[0], true); view.setFloat32(base + 0 + 4, _v[1], true); view.setFloat32(base + 0 + 8, _v[2], true); }
-  { const _v = readVec3(val.sunCol); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
-  { const _v = readVec3(val.skyZenith); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
-  { const _v = readVec3(val.skyMid); view.setFloat32(base + 48, _v[0], true); view.setFloat32(base + 48 + 4, _v[1], true); view.setFloat32(base + 48 + 8, _v[2], true); }
-  { const _v = readVec3(val.skyHorizon); view.setFloat32(base + 64, _v[0], true); view.setFloat32(base + 64 + 4, _v[1], true); view.setFloat32(base + 64 + 8, _v[2], true); }
-  { const _v = readVec3(val.cloudLight); view.setFloat32(base + 80, _v[0], true); view.setFloat32(base + 80 + 4, _v[1], true); view.setFloat32(base + 80 + 8, _v[2], true); }
-  { const _v = readVec3(val.cloudShadow); view.setFloat32(base + 96, _v[0], true); view.setFloat32(base + 96 + 4, _v[1], true); view.setFloat32(base + 96 + 8, _v[2], true); }
-  { const _v = readVec3(val.ambientSky); view.setFloat32(base + 112, _v[0], true); view.setFloat32(base + 112 + 4, _v[1], true); view.setFloat32(base + 112 + 8, _v[2], true); }
-  { const _v = readVec3(val.ambientGround); view.setFloat32(base + 128, _v[0], true); view.setFloat32(base + 128 + 4, _v[1], true); view.setFloat32(base + 128 + 8, _v[2], true); }
-  { const _v = readVec3(val.fogCol); view.setFloat32(base + 144, _v[0], true); view.setFloat32(base + 144 + 4, _v[1], true); view.setFloat32(base + 144 + 8, _v[2], true); }
-  view.setFloat32(base + 156, val.nightFactor, true);
+  { const _v = readVec3(val.skyOrbDir); view.setFloat32(base + 16, _v[0], true); view.setFloat32(base + 16 + 4, _v[1], true); view.setFloat32(base + 16 + 8, _v[2], true); }
+  { const _v = readVec3(val.sunCol); view.setFloat32(base + 32, _v[0], true); view.setFloat32(base + 32 + 4, _v[1], true); view.setFloat32(base + 32 + 8, _v[2], true); }
+  { const _v = readVec3(val.skyZenith); view.setFloat32(base + 48, _v[0], true); view.setFloat32(base + 48 + 4, _v[1], true); view.setFloat32(base + 48 + 8, _v[2], true); }
+  { const _v = readVec3(val.skyMid); view.setFloat32(base + 64, _v[0], true); view.setFloat32(base + 64 + 4, _v[1], true); view.setFloat32(base + 64 + 8, _v[2], true); }
+  { const _v = readVec3(val.skyHorizon); view.setFloat32(base + 80, _v[0], true); view.setFloat32(base + 80 + 4, _v[1], true); view.setFloat32(base + 80 + 8, _v[2], true); }
+  { const _v = readVec3(val.cloudLight); view.setFloat32(base + 96, _v[0], true); view.setFloat32(base + 96 + 4, _v[1], true); view.setFloat32(base + 96 + 8, _v[2], true); }
+  { const _v = readVec3(val.cloudShadow); view.setFloat32(base + 112, _v[0], true); view.setFloat32(base + 112 + 4, _v[1], true); view.setFloat32(base + 112 + 8, _v[2], true); }
+  { const _v = readVec3(val.ambientSky); view.setFloat32(base + 128, _v[0], true); view.setFloat32(base + 128 + 4, _v[1], true); view.setFloat32(base + 128 + 8, _v[2], true); }
+  { const _v = readVec3(val.ambientGround); view.setFloat32(base + 144, _v[0], true); view.setFloat32(base + 144 + 4, _v[1], true); view.setFloat32(base + 144 + 8, _v[2], true); }
+  { const _v = readVec3(val.fogCol); view.setFloat32(base + 160, _v[0], true); view.setFloat32(base + 160 + 4, _v[1], true); view.setFloat32(base + 160 + 8, _v[2], true); }
+  view.setFloat32(base + 172, val.nightFactor, true);
+  view.setFloat32(base + 176, val.lanternGlow, true);
 }
-export function unpackRec_sunDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor(view, base = 0) {
+export function unpackRec_sunDir_skyOrbDir_sunCol_skyZenith_skyMid_skyHorizon_cloudLight_cloudShadow_ambientSky_ambientGround_fogCol_nightFactor_lanternGlow(view, base = 0) {
   return {
     sunDir: { value0: view.getFloat32(base + 0, true), value1: view.getFloat32(base + 0 + 4, true), value2: view.getFloat32(base + 0 + 8, true) },
-    sunCol: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
-    skyZenith: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) },
-    skyMid: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true), value2: view.getFloat32(base + 48 + 8, true) },
-    skyHorizon: { value0: view.getFloat32(base + 64, true), value1: view.getFloat32(base + 64 + 4, true), value2: view.getFloat32(base + 64 + 8, true) },
-    cloudLight: { value0: view.getFloat32(base + 80, true), value1: view.getFloat32(base + 80 + 4, true), value2: view.getFloat32(base + 80 + 8, true) },
-    cloudShadow: { value0: view.getFloat32(base + 96, true), value1: view.getFloat32(base + 96 + 4, true), value2: view.getFloat32(base + 96 + 8, true) },
-    ambientSky: { value0: view.getFloat32(base + 112, true), value1: view.getFloat32(base + 112 + 4, true), value2: view.getFloat32(base + 112 + 8, true) },
-    ambientGround: { value0: view.getFloat32(base + 128, true), value1: view.getFloat32(base + 128 + 4, true), value2: view.getFloat32(base + 128 + 8, true) },
-    fogCol: { value0: view.getFloat32(base + 144, true), value1: view.getFloat32(base + 144 + 4, true), value2: view.getFloat32(base + 144 + 8, true) },
-    nightFactor: view.getFloat32(base + 156, true)
+    skyOrbDir: { value0: view.getFloat32(base + 16, true), value1: view.getFloat32(base + 16 + 4, true), value2: view.getFloat32(base + 16 + 8, true) },
+    sunCol: { value0: view.getFloat32(base + 32, true), value1: view.getFloat32(base + 32 + 4, true), value2: view.getFloat32(base + 32 + 8, true) },
+    skyZenith: { value0: view.getFloat32(base + 48, true), value1: view.getFloat32(base + 48 + 4, true), value2: view.getFloat32(base + 48 + 8, true) },
+    skyMid: { value0: view.getFloat32(base + 64, true), value1: view.getFloat32(base + 64 + 4, true), value2: view.getFloat32(base + 64 + 8, true) },
+    skyHorizon: { value0: view.getFloat32(base + 80, true), value1: view.getFloat32(base + 80 + 4, true), value2: view.getFloat32(base + 80 + 8, true) },
+    cloudLight: { value0: view.getFloat32(base + 96, true), value1: view.getFloat32(base + 96 + 4, true), value2: view.getFloat32(base + 96 + 8, true) },
+    cloudShadow: { value0: view.getFloat32(base + 112, true), value1: view.getFloat32(base + 112 + 4, true), value2: view.getFloat32(base + 112 + 8, true) },
+    ambientSky: { value0: view.getFloat32(base + 128, true), value1: view.getFloat32(base + 128 + 4, true), value2: view.getFloat32(base + 128 + 8, true) },
+    ambientGround: { value0: view.getFloat32(base + 144, true), value1: view.getFloat32(base + 144 + 4, true), value2: view.getFloat32(base + 144 + 8, true) },
+    fogCol: { value0: view.getFloat32(base + 160, true), value1: view.getFloat32(base + 160 + 4, true), value2: view.getFloat32(base + 160 + 8, true) },
+    nightFactor: view.getFloat32(base + 172, true),
+    lanternGlow: view.getFloat32(base + 176, true)
   };
 }
 

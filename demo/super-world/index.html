@@ -208,18 +208,38 @@
       backdrop-filter: blur(8px);
     }
     .tbtn.jump { background: rgba(239, 68, 68, 0.78); border-color: #fde047; width: 66px; height: 66px; }
+
+    /* Interactive Free-Orbit & HUD-Free Photo Mode */
+    #canvas-gpu { cursor: grab; }
+    #canvas-gpu.dragging { cursor: grabbing; }
+    body.photo-mode .hud-top,
+    body.photo-mode .hud-bottom,
+    body.photo-mode .banner,
+    body.photo-mode .touch-pad {
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    }
+    .photo-exit {
+      position: fixed; top: 14px; right: 14px; z-index: 35;
+      display: none; align-items: center; gap: 8px;
+      padding: 8px 14px; border-radius: 12px;
+      background: rgba(12, 20, 38, 0.78); border: 1px solid rgba(255,255,255,0.28);
+      backdrop-filter: blur(12px); color: #fff; font-size: 12px; font-weight: 700;
+      cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    body.photo-mode .photo-exit { display: inline-flex; }
   </style>
 </head>
 <body>
   <canvas id="canvas-gpu" class="viewport"></canvas>
   <canvas id="canvas-cpu" class="viewport"></canvas>
+  <button class="photo-exit" id="btn-photo-exit">Photo Mode · Drag Orbit / Scroll Zoom · Exit (V)</button>
 
   <div class="hud-top">
     <div class="card brand">
       <a class="back-link" href="../">← All Demos</a>
       <div>
         <h1>Super <span>PureScript</span> Kingdom</h1>
-        <p>World 1-1 · 2-Pass PCF Soft Shadows · 14-Bone GPU Skeletal Skinning · 9 PureScript WGSL Shaders</p>
+        <p>World 1-1 · HDR Bloom + Bokeh DoF + God Rays · 14-Bone GPU Skinning · 13 PureScript WGSL Shaders</p>
       </div>
     </div>
 
@@ -276,18 +296,21 @@
         <button class="pill" data-theme="2">Starlight Night</button>
       </div>
       <button class="btn active-gold" id="btn-ai">Demo AI: ON</button>
+      <button class="btn active-gpu" id="btn-fx" title="Toggle HDR Bloom + Bokeh DoF + Volumetric God Rays (F)">Cinema FX: ON</button>
+      <button class="btn" id="btn-photo" title="Hide HUD & Drag-Orbit Camera (V)">Photo (V)</button>
       <button class="btn" id="btn-restart">Restart (R)</button>
       <button class="btn active-green" id="btn-audio">Sound: ON</button>
       <span class="fps-badge" id="hud-fps">-- fps</span>
     </div>
 
     <div class="card hints">
-      <span><span class="kbd">←</span><span class="kbd">→</span> / <span class="kbd">A</span><span class="kbd">D</span> / <span class="kbd">Q</span><span class="kbd">D</span> Move</span>
-      <span><span class="kbd">Space</span> / <span class="kbd">↑</span> Jump</span>
-      <span><span class="kbd">Shift</span> Sprint</span>
-      <span><span class="kbd">C</span> Close-Up Cam</span>
+      <span><span class="kbd">←</span><span class="kbd">→</span> / <span class="kbd">A</span><span class="kbd">D</span> Move</span>
+      <span><span class="kbd">Space</span> Jump</span>
+      <span><span class="kbd">Drag</span> Orbit · <span class="kbd">Scroll</span> Zoom</span>
+      <span><span class="kbd">C</span> Close-Up</span>
+      <span><span class="kbd">F</span> Cinema FX</span>
+      <span><span class="kbd">V</span> Photo</span>
       <span><span class="kbd">1-3</span> Theme</span>
-      <span><span class="kbd">M</span> Music</span>
     </div>
   </div>
 
@@ -301,11 +324,13 @@
   </aside>
 
   <script type="module">
-    import { decodeWorldPack, decodeHeroPack, buildSparkleMesh } from './dist/mesh.js';
+    import { decodeWorldPack, decodeHeroPack, buildSparkleMesh, buildGrassTuftMesh, buildGrassInstances } from './dist/mesh.js';
     import { WORLD_1_1 } from './dist/level-data.js';
     import * as worldLayout from './dist/sw-world.layout.js';
     import * as actorLayout from './dist/sw-actor.layout.js';
     import * as heroLayout from './dist/sw-hero.layout.js';
+    import * as grassLayout from './dist/sw-grass.layout.js';
+    import * as postLayout from './dist/sw-post.layout.js';
     import * as spComputeLayout from './dist/sw-sparkles-compute.layout.js';
     import * as spRenderLayout from './dist/sw-sparkles.layout.js';
     import * as cpu from './dist/superworld.cpu.js';
@@ -429,11 +454,22 @@
           this.playNote(f, 0.10, 'sawtooth', 0.07, null, k * 0.065)
         );
       }
+      sfxBellToll(delay = 0) {
+        if (!this.ensure()) return;
+        // Resonant bronze Royal Belfry Bell chord (fundamental + metallic minor-third & octave overtones)
+        this.playNote(523.25, 1.35, 'sine', 0.12, null, delay);
+        this.playNote(1046.50, 0.95, 'triangle', 0.055, null, delay);
+        this.playNote(1567.98, 0.70, 'sine', 0.032, null, delay);
+      }
       sfxVictory() {
         if (!this.ensure()) return;
         const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.51];
         const times = [0, 0.10, 0.20, 0.32, 0.48, 0.60, 0.78];
         notes.forEach((f, k) => this.playNote(f, k === notes.length - 1 ? 0.55 : 0.14, 'triangle', 0.13, null, times[k]));
+        // Joyful Golden Belfry Bell chimes ringing out from the Kingdom Palace!
+        this.sfxBellToll(0.95);
+        this.sfxBellToll(1.85);
+        this.sfxBellToll(2.75);
       }
     }
     const audio = new KingdomAudio();
@@ -532,6 +568,13 @@
       [0.44, 0.82, 0.36],
       [-0.50, 0.52, 0.69],
       [0.36, 0.80, 0.48],
+    ].map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
+
+    // Matches `skyOrbDir` in SuperWorld.purs for projecting visible Sun / Full Moon God Rays!
+    const SKY_ORB_DIRS = [
+      [0.40, 0.36, -0.84],
+      [-0.44, 0.20, -0.88],
+      [0.34, 0.38, -0.86],
     ].map(([x, y, z]) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; });
 
     // =========================================================================
@@ -1274,16 +1317,23 @@
     }
 
     // =========================================================================
-    // 4. WEBGPU 2-PASS SHADOWED RENDERER + 14-BONE GPU SKINNED HERO + SPARKLES
+    // 4. WEBGPU MULTI-PASS HDR CINEMA RENDERER (13 PureScript WGSL Shaders!)
     // =========================================================================
-    const NUM_SPARKLES = 192;
+    const NUM_SPARKLES = 256;
     const SHADOW_SIZE = 1024;
+    const HDR_FORMAT = 'rgba16float';
     let renderMode = 'gpu';
     let closeUpCam = false;
+    let cinemaFX = true;
+    let photoMode = false;
+    // Interactive Mouse Drag Free-Orbit & Scroll Zoom Camera state!
+    const orbit = { active: false, dragging: false, yaw: 0.0, pitch: 0.12, zoom: 1.0, lastX: 0, lastY: 0 };
     let gpuCtx = null;
     let meshes = null;
     let heroMesh = null;
     let sparkleMesh = null;
+    let grassMesh = null;
+    let grassInstances = [];
     let cpuSparkles = [];
 
     function makeInitialSparkles() {
@@ -1311,25 +1361,59 @@
 
     function buildFrameCamera(aspect) {
       const h = state.hero;
-      // Gently pull back camera when admiring the Grand Fairytale Kingdom Palace finale!
+      // Gently pull back camera when admiring the Grand Fairytale Kingdom Palace finale (frames all 5 spires cleanly!)
       const castleBlend = Math.max(0, Math.min(1, (state.camX - 103.0) / 11.0));
-      const camZ = 13.8 + castleBlend * 7.8;
-      const eye = closeUpCam
-        ? [h.x + h.facing * 0.55, h.y + 1.45, 5.2]
-        : [state.camX, state.camY + 1.38 + castleBlend * 0.9, camZ];
-      const target = closeUpCam
+      const baseDist = (closeUpCam ? 5.2 : (13.8 + castleBlend * 11.4)) * orbit.zoom;
+      let target = closeUpCam
         ? [h.x + h.facing * 0.15, h.y + 0.96, 0.0]
-        : [state.camX, state.camY - 0.12 + castleBlend * 0.7, 0.0];
+        : [state.camX, state.camY - 0.12 + castleBlend * 2.25, 0.0];
+      let eye;
+      if (orbit.active) {
+        if (castleBlend > 0.65 && !closeUpCam) {
+          target = [WORLD_1_1.castleX, 6.4, 0.2];
+        } else {
+          target = [h.x, h.y + 1.05, 0.0];
+        }
+        const cp = Math.cos(orbit.pitch);
+        const sp = Math.sin(orbit.pitch);
+        eye = [
+          target[0] + Math.sin(orbit.yaw) * cp * baseDist,
+          Math.max(0.45, target[1] + sp * baseDist),
+          target[2] + Math.cos(orbit.yaw) * cp * baseDist,
+        ];
+      } else {
+        eye = closeUpCam
+          ? [h.x + h.facing * 0.55, h.y + 1.45, baseDist]
+          : [state.camX, state.camY + 1.38 + castleBlend * 2.45, baseDist];
+      }
       const view = mat4LookAt(eye, target, [0, 1, 0]);
       const proj = mat4Perspective((42 * Math.PI) / 180, aspect, 0.2, 220.0);
       const viewProj = mat4Mul(proj, view);
       const invViewProj = mat4Invert(viewProj);
 
+      // Project visible sky Sun / Full Moon orb into screen UV [0..1] for Volumetric God Rays!
+      const orb = SKY_ORB_DIRS[themeIdx];
+      const sx = eye[0] + orb[0] * 120.0;
+      const sy = eye[1] + orb[1] * 120.0;
+      const sz = eye[2] + orb[2] * 120.0;
+      const scx = viewProj[0] * sx + viewProj[4] * sy + viewProj[8] * sz + viewProj[12];
+      const scy = viewProj[1] * sx + viewProj[5] * sy + viewProj[9] * sz + viewProj[13];
+      const scw = viewProj[3] * sx + viewProj[7] * sy + viewProj[11] * sz + viewProj[15];
+      let sunScreen = [0.75, 0.22];
+      let sunVisible = 0.0;
+      if (scw > 0.01) {
+        const u = (scx / scw) * 0.5 + 0.5;
+        const v = 0.5 - (scy / scw) * 0.5;
+        sunScreen = [u, v];
+        const margin = Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5));
+        sunVisible = Math.max(0.0, Math.min(1.0, (0.95 - margin) / 0.35));
+      }
+
       const sun = SUN_DIRS[themeIdx];
       const focus = [state.camX, 2.5, 0.0];
       const lightEye = [focus[0] + sun[0] * 30, focus[1] + sun[1] * 30, focus[2] + sun[2] * 30];
       const lightViewProj = mat4Mul(mat4Ortho(-22, 22, -16, 16, 1.0, 65.0), mat4LookAt(lightEye, focus, [0, 1, 0]));
-      return { eye, viewProj, invViewProj, lightViewProj };
+      return { eye, viewProj, invViewProj, lightViewProj, sunScreen, sunVisible };
     }
 
     async function initWebGPU(wgslSources, atlasBitmap, heroAtlasBitmap) {
@@ -1350,32 +1434,28 @@
       const worldMod = mkMod(wgslSources['sw-world.wgsl'], 'sw-world');
       const actorMod = mkMod(wgslSources['sw-actor.wgsl'], 'sw-actor');
       const heroMod = mkMod(wgslSources['sw-hero.wgsl'], 'sw-hero');
+      const grassMod = mkMod(wgslSources['sw-grass.wgsl'], 'sw-grass');
       const spCompMod = mkMod(wgslSources['sw-sparkles-compute.wgsl'], 'sw-sp-comp');
       const spRendMod = mkMod(wgslSources['sw-sparkles.wgsl'], 'sw-sp-rend');
+      const bloomExtractMod = mkMod(wgslSources['sw-bloom-extract.wgsl'], 'sw-bloom-extract');
+      const bloomBlurMod = mkMod(wgslSources['sw-bloom-blur.wgsl'], 'sw-bloom-blur');
+      const postMod = mkMod(wgslSources['sw-post.wgsl'], 'sw-post');
 
-      const vbufLayout = {
-        arrayStride: worldLayout.VERTEX_LAYOUT.arrayStride,
-        attributes: worldLayout.VERTEX_LAYOUT.attributes.map((a) => ({
+      const mkVLayout = (l) => ({
+        arrayStride: l.VERTEX_LAYOUT.arrayStride,
+        attributes: l.VERTEX_LAYOUT.attributes.map((a) => ({
           shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
         })),
-      };
-      const heroVbufLayout = {
-        arrayStride: heroLayout.VERTEX_LAYOUT.arrayStride,
-        attributes: heroLayout.VERTEX_LAYOUT.attributes.map((a) => ({
-          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
-        })),
-      };
-      const spVbufLayout = {
-        arrayStride: spRenderLayout.VERTEX_LAYOUT.arrayStride,
-        attributes: spRenderLayout.VERTEX_LAYOUT.attributes.map((a) => ({
-          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
-        })),
-      };
+      });
+      const vbufLayout = mkVLayout(worldLayout);
+      const heroVbufLayout = mkVLayout(heroLayout);
+      const grassVbufLayout = mkVLayout(grassLayout);
+      const spVbufLayout = mkVLayout(spRenderLayout);
 
       const skyPipe = device.createRenderPipeline({
         layout: 'auto',
         vertex: { module: skyMod, entryPoint: 'vs_main' },
-        fragment: { module: skyMod, entryPoint: 'fs_main', targets: [{ format }] },
+        fragment: { module: skyMod, entryPoint: 'fs_main', targets: [{ format: HDR_FORMAT }] },
         depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
       });
       const mkMeshPipe = (module, targetFmt, vLayout = vbufLayout) => device.createRenderPipeline({
@@ -1385,17 +1465,27 @@
         primitive: { topology: 'triangle-list', cullMode: 'none', frontFace: 'ccw' },
         depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
       });
+      const mkFullscreenPipe = (module, targetFmt) => device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs_main' },
+        fragment: { module, entryPoint: 'fs_main', targets: [{ format: targetFmt }] },
+      });
+
       const shWorldPipe = mkMeshPipe(shWorldMod, 'rgba8unorm');
       const shActorPipe = mkMeshPipe(shActorMod, 'rgba8unorm');
       const shHeroPipe = mkMeshPipe(shHeroMod, 'rgba8unorm', heroVbufLayout);
-      const worldPipe = mkMeshPipe(worldMod, format);
-      const actorPipe = mkMeshPipe(actorMod, format);
-      const heroPipe = mkMeshPipe(heroMod, format, heroVbufLayout);
-      const spRendPipe = mkMeshPipe(spRendMod, format, spVbufLayout);
+      const worldPipe = mkMeshPipe(worldMod, HDR_FORMAT);
+      const actorPipe = mkMeshPipe(actorMod, HDR_FORMAT);
+      const heroPipe = mkMeshPipe(heroMod, HDR_FORMAT, heroVbufLayout);
+      const grassPipe = mkMeshPipe(grassMod, HDR_FORMAT, grassVbufLayout);
+      const spRendPipe = mkMeshPipe(spRendMod, HDR_FORMAT, spVbufLayout);
       const spCompPipe = device.createComputePipeline({
         layout: 'auto',
         compute: { module: spCompMod, entryPoint: 'main' },
       });
+      const bloomExtractPipe = mkFullscreenPipe(bloomExtractMod, HDR_FORMAT);
+      const bloomBlurPipe = mkFullscreenPipe(bloomBlurMod, HDR_FORMAT);
+      const postPipe = mkFullscreenPipe(postMod, format);
 
       // Upload PBR World Atlas (`tex_0`) & 1024px Multi-View Hero Atlas (`heroTex`)
       const atlasTex = device.createTexture({
@@ -1436,8 +1526,19 @@
         size: spComputeLayout.LAYOUT.SparkleParams.size,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
+      // 6 dedicated PostParams uniform buffers so all HDR post-process passes execute in 1 command encoder!
+      const postStride = postLayout.LAYOUT.PostParams.stride;
+      const mkPostBuf = () => device.createBuffer({ size: postStride, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const postBufs = {
+        extract: mkPostBuf(),
+        blurH1: mkPostBuf(),
+        blurV1: mkPostBuf(),
+        blurH2: mkPostBuf(),
+        blurV2: mkPostBuf(),
+        composite: mkPostBuf(),
+      };
 
-      // Upload all 10 baked meshes + 3D Sparkle mesh
+      // Upload all 10 baked meshes + 14-bone Hero + 3D Grass Tuft + 3D Sparkle mesh
       const uploadMesh = (mesh, layout) => {
         const stride = layout.VERTEX_LAYOUT.arrayStride;
         const vbArr = new ArrayBuffer(mesh.verts.length * stride);
@@ -1454,7 +1555,30 @@
         gpuMeshes[name] = uploadMesh(m, worldLayout);
       }
       const gpuHeroMesh = uploadMesh(heroMesh, heroLayout);
+      const gpuGrassMesh = uploadMesh(grassMesh, grassLayout);
       const gpuSparkleMesh = uploadMesh(sparkleMesh, spRenderLayout);
+
+      // Upload ~4,200 static GPU-instanced 3D meadow grass tufts (`array<GrassBlade>`)!
+      const grassBladeStride = grassLayout.LAYOUT.GrassBlade.stride;
+      const grassInstArr = new ArrayBuffer(Math.max(1, grassInstances.length) * grassBladeStride);
+      const grassDv = new DataView(grassInstArr);
+      for (let i = 0; i < grassInstances.length; i++) {
+        grassLayout.packGrassBlade(grassInstances[i], grassDv, i * grassBladeStride);
+      }
+      const grassInstBuf = device.createBuffer({
+        size: grassInstArr.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(grassInstBuf, 0, grassInstArr);
+      const grassBg = device.createBindGroup({
+        layout: grassPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: { buffer: grassInstBuf } },
+          { binding: 2, resource: shadowTex.createView() },
+          { binding: 3, resource: sampler },
+        ],
+      });
 
       // 14-bone GPU Skeletal Skinning storage buffer (`array<Bone>`)
       const boneStride = heroLayout.LAYOUT.Bone.stride;
@@ -1554,15 +1678,73 @@
       });
 
       return {
-        device, context, canvas, format,
-        skyPipe, shWorldPipe, shActorPipe, shHeroPipe, worldPipe, actorPipe, heroPipe, spCompPipe, spRendPipe,
-        skyBg, shWorldBg, shHeroBg, worldBg, heroBg, spCompBg, spRendBg,
-        paramsBuf, spParamsBuf, sparkleBuf, heroBonesBuf,
-        shadowTex, shadowDepth, gpuMeshes, gpuHeroMesh, gpuSparkleMesh, actorGroups,
-        mainDepth: null, mainDepthW: 0, mainDepthH: 0,
+        device, context, canvas, format, sampler,
+        skyPipe, shWorldPipe, shActorPipe, shHeroPipe, worldPipe, actorPipe, heroPipe, grassPipe, spCompPipe, spRendPipe,
+        bloomExtractPipe, bloomBlurPipe, postPipe,
+        skyBg, shWorldBg, shHeroBg, worldBg, heroBg, grassBg, spCompBg, spRendBg,
+        paramsBuf, spParamsBuf, sparkleBuf, heroBonesBuf, grassInstBuf, postBufs,
+        shadowTex, shadowDepth, gpuMeshes, gpuHeroMesh, gpuGrassMesh, grassCount: grassInstances.length, gpuSparkleMesh, actorGroups,
+        mainDepth: null, sceneHdrTex: null, bloomATex: null, bloomBTex: null, postBgs: null, mainW: 0, mainH: 0, bloomW: 1, bloomH: 1,
         paramsStaging: new ArrayBuffer(worldLayout.LAYOUT.WorldParams.size),
         spParamsStaging: new ArrayBuffer(spComputeLayout.LAYOUT.SparkleParams.size),
         bonesStaging: new ArrayBuffer(HERO_BONE_COUNT * boneStride),
+        postStaging: new ArrayBuffer(postStride),
+      };
+    }
+
+    function ensurePostTargets(g, w, h) {
+      if (g.sceneHdrTex && g.mainW === w && g.mainH === h) return;
+      if (g.mainDepth) g.mainDepth.destroy();
+      if (g.sceneHdrTex) g.sceneHdrTex.destroy();
+      if (g.bloomATex) g.bloomATex.destroy();
+      if (g.bloomBTex) g.bloomBTex.destroy();
+
+      const bw = Math.max(1, Math.floor(w / 4));
+      const bh = Math.max(1, Math.floor(h / 4));
+      g.mainW = w; g.mainH = h; g.bloomW = bw; g.bloomH = bh;
+
+      g.mainDepth = g.device.createTexture({
+        size: [w, h, 1], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      g.sceneHdrTex = g.device.createTexture({
+        size: [w, h, 1], format: HDR_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      g.bloomATex = g.device.createTexture({
+        size: [bw, bh, 1], format: HDR_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      g.bloomBTex = g.device.createTexture({
+        size: [bw, bh, 1], format: HDR_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+
+      const sceneView = g.sceneHdrTex.createView();
+      const bloomAView = g.bloomATex.createView();
+      const bloomBView = g.bloomBTex.createView();
+      const mkBg1 = (pipe, buf, view) => g.device.createBindGroup({
+        layout: pipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: buf } },
+          { binding: 1, resource: view },
+          { binding: 2, resource: g.sampler },
+        ],
+      });
+      g.postBgs = {
+        extract: mkBg1(g.bloomExtractPipe, g.postBufs.extract, sceneView),
+        blurH1: mkBg1(g.bloomBlurPipe, g.postBufs.blurH1, bloomAView),
+        blurV1: mkBg1(g.bloomBlurPipe, g.postBufs.blurV1, bloomBView),
+        blurH2: mkBg1(g.bloomBlurPipe, g.postBufs.blurH2, bloomAView),
+        blurV2: mkBg1(g.bloomBlurPipe, g.postBufs.blurV2, bloomBView),
+        composite: g.device.createBindGroup({
+          layout: g.postPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: g.postBufs.composite } },
+            { binding: 1, resource: sceneView },
+            { binding: 2, resource: bloomAView },
+            { binding: 3, resource: g.sampler },
+          ],
+        }),
       };
     }
 
@@ -1574,22 +1756,20 @@
       if (g.canvas.width !== w || g.canvas.height !== h) {
         g.canvas.width = w; g.canvas.height = h;
       }
-      if (!g.mainDepth || g.mainDepthW !== w || g.mainDepthH !== h) {
-        if (g.mainDepth) g.mainDepth.destroy();
-        g.mainDepth = g.device.createTexture({
-          size: [w, h, 1], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT,
-        });
-        g.mainDepthW = w; g.mainDepthH = h;
-      }
+      ensurePostTargets(g, w, h);
 
       const cam = buildFrameCamera(w / h);
+      const hero = state.hero;
+      const postModeVal = state.won ? 2.0 : 1.0;
       worldLayout.packWorldParams({
         viewProj: cam.viewProj,
         invViewProj: cam.invViewProj,
         lightViewProj: cam.lightViewProj,
         cameraPos: cam.eye,
+        heroPos: [hero.x, hero.y, 0.0],
         theme: currentThemeObj(),
         time: state.time,
+        postMode: postModeVal,
       }, new DataView(g.paramsStaging), 0);
       g.device.queue.writeBuffer(g.paramsBuf, 0, g.paramsStaging);
 
@@ -1607,8 +1787,38 @@
       }, new DataView(g.spParamsStaging), 0);
       g.device.queue.writeBuffer(g.spParamsBuf, 0, g.spParamsStaging);
 
+      // Upload 6 dedicated PostParams buffers for HDR Bloom + Dual-Radius Blur + Bokeh DoF + God Rays!
+      const nightFac = themeIdx === 2 ? 1.0 : (themeIdx === 1 ? 0.35 : 0.0);
+      const vicBoost = state.won ? 1.0 : 0.0;
+      const writePostBuf = (buf, texelSize, bloomStrength, dofStrength, sunVis) => {
+        postLayout.packPostParams({
+          texelSize,
+          sunScreen: cam.sunScreen,
+          sunVisible: sunVis,
+          bloomStrength,
+          dofStrength,
+          nightFactor: nightFac,
+          time: state.time,
+          victoryBoost: vicBoost,
+        }, new DataView(g.postStaging), 0);
+        g.device.queue.writeBuffer(buf, 0, g.postStaging);
+      };
+      const invW = 1.0 / w, invH = 1.0 / h;
+      const invBW = 1.0 / g.bloomW, invBH = 1.0 / g.bloomH;
+      writePostBuf(g.postBufs.extract, [invW, invH], 0.0, 0.0, 0.0);
+      writePostBuf(g.postBufs.blurH1, [invBW * 1.15, 0.0], 0.0, 0.0, 0.0);
+      writePostBuf(g.postBufs.blurV1, [0.0, invBH * 1.15], 0.0, 0.0, 0.0);
+      writePostBuf(g.postBufs.blurH2, [invBW * 2.35, 0.0], 0.0, 0.0, 0.0);
+      writePostBuf(g.postBufs.blurV2, [0.0, invBH * 2.35], 0.0, 0.0, 0.0);
+      writePostBuf(
+        g.postBufs.composite,
+        [invW, invH],
+        cinemaFX ? (0.32 + nightFac * 0.14) : 0.0,
+        cinemaFX ? 0.85 : 0.0,
+        cinemaFX ? cam.sunVisible : 0.0,
+      );
+
       // Upload 14-bone GPU skeletal skinning palette for the Hero!
-      const hero = state.hero;
       const heroVisible = !(state.won && state.winPhase >= 2) && !(hero.invuln > 0 && Math.floor(state.time * 18) % 2 === 0);
       if (heroVisible) {
         const skinMats = computeHeroBoneMatrices();
@@ -1636,7 +1846,7 @@
       }
 
       const enc = g.device.createCommandEncoder();
-      // PASS 0: GPU @compute 192 PCG32 Sparkles
+      // PASS 0: GPU @compute 256 PCG32 Sparkles, Fireflies & Victory Fireworks
       {
         const cp = enc.beginComputePass();
         cp.setPipeline(g.spCompPipe);
@@ -1679,12 +1889,12 @@
         }
         sp.end();
       }
-      // PASS 2: Main 3D Switch Diorama Frame (Sky + World PCF + Actors PCF + 14-Bone Skinned PBR Hero + Sparkles)
+      // PASS 2: Main 3D Linear HDR + Optical CoC Scene (Sky + World + Actors + 14-Bone Hero + 12.6k Grass Blades + Sparkles)
       {
         const mp = enc.beginRenderPass({
           colorAttachments: [{
-            view: g.context.getCurrentTexture().createView(),
-            clearValue: { r: 0.15, g: 0.45, b: 0.9, a: 1 },
+            view: g.sceneHdrTex.createView(),
+            clearValue: { r: 0.10, g: 0.35, b: 0.85, a: 0.70 },
             loadOp: 'clear', storeOp: 'store',
           }],
           depthStencilAttachment: {
@@ -1701,6 +1911,15 @@
         mp.setVertexBuffer(0, g.gpuMeshes.world.vb);
         mp.setIndexBuffer(g.gpuMeshes.world.ib, 'uint32');
         mp.drawIndexed(g.gpuMeshes.world.indexCount);
+
+        // GPU-Instanced Interactive 3D Meadow Grass (bends under Hero's boots & catches PCF shadows + lantern glow!)
+        if (g.grassCount > 0) {
+          mp.setPipeline(g.grassPipe);
+          mp.setBindGroup(0, g.grassBg);
+          mp.setVertexBuffer(0, g.gpuGrassMesh.vb);
+          mp.setIndexBuffer(g.gpuGrassMesh.ib, 'uint32');
+          mp.drawIndexed(g.gpuGrassMesh.indexCount, g.grassCount);
+        }
 
         mp.setPipeline(g.actorPipe);
         for (const d of drawList) {
@@ -1725,6 +1944,32 @@
         mp.drawIndexed(g.gpuSparkleMesh.indexCount, NUM_SPARKLES);
         mp.end();
       }
+      // PASS 3a-e: Quarter-Res HDR Bloom Extract + Dual-Radius Separable 9-Tap Gaussian Blur!
+      const runFullscreenPass = (targetView, pipe, bg) => {
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{
+            view: targetView,
+            clearValue: { r: 0, g: 0, b: 0, a: 1 },
+            loadOp: 'clear', storeOp: 'store',
+          }],
+        });
+        rp.setPipeline(pipe);
+        rp.setBindGroup(0, bg);
+        rp.draw(3);
+        rp.end();
+      };
+      if (cinemaFX) {
+        const viewA = g.bloomATex.createView();
+        const viewB = g.bloomBTex.createView();
+        runFullscreenPass(viewA, g.bloomExtractPipe, g.postBgs.extract);
+        runFullscreenPass(viewB, g.bloomBlurPipe, g.postBgs.blurH1);
+        runFullscreenPass(viewA, g.bloomBlurPipe, g.postBgs.blurV1);
+        runFullscreenPass(viewB, g.bloomBlurPipe, g.postBgs.blurH2);
+        runFullscreenPass(viewA, g.bloomBlurPipe, g.postBgs.blurV2);
+      }
+      // PASS 3f: Final Switch Cinema Composite (Bokeh DoF + HDR Bloom + Volumetric God Rays + ACES + Vibrance)
+      runFullscreenPass(g.context.getCurrentTexture().createView(), g.postPipe, g.postBgs.composite);
+
       g.device.queue.submit([enc.finish()]);
     }
 
@@ -1748,8 +1993,10 @@
         invViewProj: cpu.mat4(...cam.invViewProj),
         lightViewProj: cpu.mat4(...cam.lightViewProj),
         cameraPos: cpu.vec3(cam.eye[0])(cam.eye[1])(cam.eye[2]),
+        heroPos: cpu.vec3(state.hero.x)(state.hero.y)(0.0),
         theme: currentThemeObj(),
         time: state.time,
+        postMode: 0.0,
       };
       // Execute the REAL PureScript `shadeWorldSky` on CPU!
       const img = skyOffCtx.createImageData(skyOff.width, skyOff.height);
@@ -1924,7 +2171,7 @@
       const ok = maxErr < 1e-4;
       toast.classList.toggle('err', !ok);
       toast.innerHTML = ok
-        ? `<strong>CPU ≡ GPU Parity Verified!</strong><br/>192 PCG32 <code>stepSparkle</code> particles matched across PureScript JS &amp; WebGPU WGSL.<br/>Max delta: <code>${maxErr.toExponential(2)}</code>`
+        ? `<strong>CPU ≡ GPU Parity Verified!</strong><br/>${NUM_SPARKLES} PCG32 <code>stepSparkle</code> particles matched across PureScript JS &amp; WebGPU WGSL.<br/>Max delta: <code>${maxErr.toExponential(2)}</code>`
         : `<strong>Parity mismatch:</strong> max delta <code>${maxErr}</code>`;
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 4500);
@@ -1952,6 +2199,22 @@
       });
     }
 
+    function syncFxBtn() {
+      const b = document.getElementById('btn-fx');
+      b.textContent = cinemaFX ? 'Cinema FX: ON' : 'Cinema FX: OFF';
+      b.classList.toggle('active-gpu', cinemaFX);
+    }
+    function togglePhotoMode() {
+      photoMode = !photoMode;
+      document.body.classList.toggle('photo-mode', photoMode);
+    }
+    function resetOrbit() {
+      orbit.active = false;
+      orbit.yaw = 0.0;
+      orbit.pitch = 0.12;
+      orbit.zoom = 1.0;
+    }
+
     window.addEventListener('keydown', (e) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
       if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') { takeManualControl(); keys.left = true; }
@@ -1962,7 +2225,7 @@
         keys.jump = true;
       }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = true;
-      if (e.code === 'KeyR') { audio.ensure(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4); }
+      if (e.code === 'KeyR') { audio.ensure(); resetOrbit(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4); }
       if (e.code === 'KeyM') {
         audio.setEnabled(!audio.enabled);
         const btn = document.getElementById('btn-audio');
@@ -1972,8 +2235,15 @@
       if (e.code === 'Digit1') { themeIdx = 0; syncThemePills(); }
       if (e.code === 'Digit2') { themeIdx = 1; syncThemePills(); }
       if (e.code === 'Digit3') { themeIdx = 2; syncThemePills(); }
+      if (e.code === 'KeyF') {
+        cinemaFX = !cinemaFX;
+        syncFxBtn();
+        showBanner(cinemaFX ? 'SWITCH CINEMA FX: ON' : 'SWITCH CINEMA FX: OFF', cinemaFX ? 'HDR Bloom + Bokeh DoF + Volumetric God Rays active' : 'Raw linear scene tonemapping (A/B comparison)', 1.6);
+      }
+      if (e.code === 'KeyV') { togglePhotoMode(); }
       if (e.code === 'KeyP') { demoAI = !demoAI; syncAiBtn(); }
       if (e.code === 'KeyC') {
+        resetOrbit();
         closeUpCam = !closeUpCam;
         showBanner(closeUpCam ? 'HERO CLOSE-UP' : 'PLATFORMER VIEW', closeUpCam ? '14-Bone GPU Skeletal Skinning + 16k-tri PBR Hero' : 'Classic 2.5D Kingdom Camera', 1.4);
       }
@@ -1985,6 +2255,38 @@
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
     });
     window.addEventListener('pointerdown', () => audio.ensure(), { once: true });
+
+    // Interactive Mouse Drag Free-Orbit & Scroll Zoom on GPU Canvas!
+    const gpuCanvasEl = document.getElementById('canvas-gpu');
+    gpuCanvasEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      orbit.dragging = true;
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+      gpuCanvasEl.classList.add('dragging');
+      gpuCanvasEl.setPointerCapture(e.pointerId);
+    });
+    gpuCanvasEl.addEventListener('pointermove', (e) => {
+      if (!orbit.dragging) return;
+      const dx = e.clientX - orbit.lastX;
+      const dy = e.clientY - orbit.lastY;
+      orbit.lastX = e.clientX;
+      orbit.lastY = e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) > 1) orbit.active = true;
+      orbit.yaw -= dx * 0.0065;
+      orbit.pitch = Math.max(-0.18, Math.min(0.95, orbit.pitch + dy * 0.0055));
+    });
+    const endDrag = () => { orbit.dragging = false; gpuCanvasEl.classList.remove('dragging'); };
+    gpuCanvasEl.addEventListener('pointerup', endDrag);
+    gpuCanvasEl.addEventListener('pointercancel', endDrag);
+    gpuCanvasEl.addEventListener('dblclick', () => {
+      resetOrbit();
+      showBanner('CAMERA RESET', 'Snapped back to 2.5D Kingdom view', 1.2);
+    });
+    gpuCanvasEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      orbit.zoom = Math.max(0.45, Math.min(1.85, orbit.zoom * (1 + e.deltaY * 0.001)));
+    }, { passive: false });
 
     // Mobile Touch Controls
     const bindTouch = (id, key, isJump = false) => {
@@ -2013,8 +2315,15 @@
     document.getElementById('btn-ai').addEventListener('click', () => {
       audio.ensure(); demoAI = !demoAI; syncAiBtn();
     });
+    document.getElementById('btn-fx').addEventListener('click', () => {
+      audio.ensure(); cinemaFX = !cinemaFX; syncFxBtn();
+    });
+    document.getElementById('btn-photo').addEventListener('click', () => {
+      audio.ensure(); togglePhotoMode();
+    });
+    document.getElementById('btn-photo-exit').addEventListener('click', () => togglePhotoMode());
     document.getElementById('btn-restart').addEventListener('click', () => {
-      audio.ensure(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4);
+      audio.ensure(); resetOrbit(); resetLevel(true); showBanner('RESTARTED', 'World 1-1 reset!', 1.4);
     });
     document.getElementById('btn-audio').addEventListener('click', (e) => {
       audio.setEnabled(!audio.enabled);
@@ -2038,10 +2347,14 @@
     document.getElementById('btn-code').addEventListener('click', () => drawer.classList.toggle('open'));
     document.getElementById('btn-close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
 
-    // Bootstrap all assets & 9 shaders in parallel
+    // Bootstrap all assets & 13 PureScript -> WGSL shaders in parallel
     async function boot() {
       const files = [
         'SuperWorld.purs',
+        'sw-post.wgsl',
+        'sw-bloom-extract.wgsl',
+        'sw-bloom-blur.wgsl',
+        'sw-grass.wgsl',
         'sw-hero.wgsl',
         'sw-shadow-hero.wgsl',
         'sw-world.wgsl',
@@ -2081,6 +2394,8 @@
       meshes = decodeWorldPack(packBuf);
       heroMesh = decodeHeroPack(heroPackBuf);
       sparkleMesh = buildSparkleMesh();
+      grassMesh = buildGrassTuftMesh();
+      grassInstances = buildGrassInstances(WORLD_1_1);
       cpuSparkles = makeInitialSparkles();
       const [atlasBitmap, heroAtlasBitmap] = await Promise.all([
         createImageBitmap(atlasBlob),

@@ -135,6 +135,9 @@ purwgsl --main Attractors --fragment tonemapAttractor --params-name TonemapParam
 # 2D 16x16 var<workgroup> Tiled MatMul with override constants & UInt pack4x8snorm
 purwgsl --main DigitMlp --workgroup-kernel loadL1,accumL1,storeL1 --workgroup-size 16,16 --workgroup-rounds 13 --params-name LayerParams --out-dir dist
 
+# Mixed-stage single-module pipeline (@compute + instanced @vertex/@fragment + fullscreen @fragment passes)
+purwgsl --main MotionStudio --kernels evalTimeline --vertex vsLayer --fragment fsLayer --fragments fsKawaseBlur,fsTransition --params-name StudioParams --item-name Layer --instance-name ResolvedLayer --out-dir dist
+
 # Customize cache/output directories (defaults: --output output, --out-dir dist)
 purwgsl --output build --out-dir shaders --main Particles --kernel stepParticle
 
@@ -206,6 +209,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | **16** | [**2D Fluid Simulation (Navier-Stokes)**](https://0x000000000000000000001.github.io/purwgsl/fluid-sim/) | Multi-kernel single-module compilation (`--kernels splat,vorticity,advect,divergence,jacobi,project`), unified bindings & shared helpers, declarative `ENTRYPOINTS` pass graph | [FluidSim.purs](demo/fluid-sim/src/FluidSim.purs) → [fluid-sim.wgsl](demo/fluid-sim/dist/fluid-sim.wgsl) |
 | **17** | [**Neural Cellular Automata & GPU Audio FFT**](https://0x000000000000000000001.github.io/purwgsl/nca-fft/) | WGSL `enable f16;` (`Purwgsl.Half` with automatic `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`, `firstLeadingBit`, `countTrailingZeros`, `countOneBits`), reusable `var<workgroup>` reductions & async readback | [NcaFft.purs](demo/nca-fft/src/NcaFft.purs) → [nca-step-f16.wgsl](demo/nca-fft/dist/nca-step-f16.wgsl) |
 | **18** | [**Morphing Polyhedra Wireframe**](https://0x000000000000000000001.github.io/purwgsl/polyhedra/) | First-class `Mat2` (`mat2x2<f32>`, `rot2`, `mulVec2Mat2`, `det2`, §14.4 host layout), PBO `Let`-hoisted lambda & `Let`-wrapped HOF unwrapping, 1-for-1 Shadertoy McsXz8 `@fragment` port | [Polyhedra.purs](demo/polyhedra/src/Polyhedra.purs) → [polyhedra.wgsl](demo/polyhedra/dist/polyhedra.wgsl) |
+| **19** | [**Motion Design Studio**](https://0x000000000000000000001.github.io/purwgsl/motion-studio/) | Mixed-stage single-module compilation (`@compute` + instanced `@vertex`/`@fragment` + multi-pass `@fragment` sharing ADTs & `STAGES`), nested multi-payload Sum ADTs in storage arrays, multi-`Sampler` (`smp_0`/`smp_1`), `Purwgsl.Curves` (CSS cubic-bezier, springs, 2D SDFs & MSDF) | [MotionStudio.purs](demo/motion-studio/src/MotionStudio.purs) → [motion-studio.wgsl](demo/motion-studio/dist/motion-studio.wgsl) |
 
 <sub>Planned upcoming tiles & compiler milestones: [todo.md](todo.md)</sub>
 
@@ -215,7 +219,7 @@ The [live showcase mosaic](https://0x000000000000000000001.github.io/purwgsl/) g
 | --- | --- |
 | Try the live WebGPU demos and inspect generated WGSL | [Live mosaic](https://0x000000000000000000001.github.io/purwgsl/) · [Live demos table](#live-demos) |
 | Use GPU buffers, atomics, shared workgroup memory, overrides, HOFs, f16 & arrays | [Buffer](lib/src/Purwgsl/Buffer.purs) · [Atomic](lib/src/Purwgsl/Atomic.purs) · [Workgroup](lib/src/Purwgsl/Workgroup.purs) · [Override](lib/src/Purwgsl/Override.purs) · [Hof](lib/src/Purwgsl/Hof.purs) · [Half](lib/src/Purwgsl/Half.purs) · [UInt](lib/src/Purwgsl/UInt.purs) · [FixedArray](lib/src/Purwgsl/FixedArray.purs) |
-| Use textures, PRNG, vectors, matrices & math builtins | [Texture](lib/src/Purwgsl/Texture.purs) · [Random](lib/src/Purwgsl/Random.purs) · [Vec](lib/src/Purwgsl/Vec.purs) · [Mat](lib/src/Purwgsl/Mat.purs) · [Math](lib/src/Purwgsl/Math.purs) |
+| Use textures, curves, PRNG, vectors, matrices & math builtins | [Texture](lib/src/Purwgsl/Texture.purs) · [Curves](lib/src/Purwgsl/Curves.purs) · [Random](lib/src/Purwgsl/Random.purs) · [Vec](lib/src/Purwgsl/Vec.purs) · [Mat](lib/src/Purwgsl/Mat.purs) · [Math](lib/src/Purwgsl/Math.purs) |
 | Look up CLI flags (`--kernel`, `--vertex`, `--fragment`, …) | Run `purwgsl --help` |
 | See upcoming mosaic demos & compiler roadmap | [todo.md](todo.md) |
 

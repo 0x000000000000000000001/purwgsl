@@ -3727,6 +3727,369 @@ fn run_render_storage(
     })
 }
 
+// Exercises a single unified mixed-stage WGSL module (`@compute evalTimeline` +
+// instanced `@vertex/@fragment` with 3 Texture2D & 2 Samplers + 3-pass Kawase blur + dual-scene transition),
+// reading back BOTH the computed `ResolvedLayer` storage buffer (CPU===GPU parity) AND the final RGBA frame!
+#[allow(clippy::too_many_arguments)]
+fn run_render_motion(
+    wgsl_path: &str,
+    width: u32,
+    height: u32,
+    params_path: &str,
+    layers_in_path: &str,
+    layer_count: u32,
+    bg_count: u32,
+    resolved_stride: usize,
+    msdf_path: &str,
+    msdf_w: u32,
+    msdf_h: u32,
+    media_path: &str,
+    media_w: u32,
+    media_h: u32,
+    blur0_path: &str,
+    blur1_path: &str,
+    blur2_path: &str,
+    trans_path: &str,
+    resolved_out_path: &str,
+    rgba_out_path: &str,
+) -> Result<(), String> {
+    let wgsl_src = validate_wgsl(wgsl_path)?;
+    let params_bytes = fs::read(params_path).map_err(|e| format!("params: {e}"))?;
+    let layers_bytes = fs::read(layers_in_path).map_err(|e| format!("layers: {e}"))?;
+    let msdf_bytes = fs::read(msdf_path).map_err(|e| format!("msdf: {e}"))?;
+    let media_bytes = fs::read(media_path).map_err(|e| format!("media: {e}"))?;
+    let blur0_bytes = fs::read(blur0_path).map_err(|e| format!("blur0: {e}"))?;
+    let blur1_bytes = fs::read(blur1_path).map_err(|e| format!("blur1: {e}"))?;
+    let blur2_bytes = fs::read(blur2_path).map_err(|e| format!("blur2: {e}"))?;
+    let trans_bytes = fs::read(trans_path).map_err(|e| format!("trans: {e}"))?;
+
+    pollster::block_on(async {
+        let instance = wgpu::Instance::default();
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: None,
+                force_fallback_adapter: false,
+            })
+            .await
+            .map_err(|e| format!("No WebGPU/Metal adapter available: {e}"))?;
+        let adapter_info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .map_err(|e| format!("request_device failed: {e}"))?;
+
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("motion-studio-mixed"),
+            source: wgpu::ShaderSource::Wgsl(wgsl_src.into()),
+        });
+
+        let timeline_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("ms-timeline"),
+            layout: None,
+            module: &module,
+            entry_point: Some("evalTimeline"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let quad_attrs = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 8, shader_location: 1 },
+        ];
+        let quad_layout = wgpu::VertexBufferLayout {
+            array_stride: 16,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &quad_attrs,
+        };
+        let layer_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ms-layer"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vsLayer_vs"),
+                buffers: std::slice::from_ref(&quad_layout),
+                compilation_options: Default::default(),
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fsLayer_fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let mk_fs_pipe = |label, ep| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: None,
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_fullscreen"), buffers: &[], compilation_options: Default::default() },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(ep),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let blur_pipe = mk_fs_pipe("ms-blur", "fsKawaseBlur_fs");
+        let trans_pipe = mk_fs_pipe("ms-trans", "fsTransition_fs");
+
+        let mk_buf = |label, bytes: &[u8], usage| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label), size: bytes.len().max(16) as u64, usage, mapped_at_creation: false,
+            });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        };
+        let p_buf = mk_buf("u_params", &params_bytes, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let in_buf = mk_buf("buf_in", &layers_bytes, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
+        let out_size = (layer_count as usize * resolved_stride).max(16) as u64;
+        let out_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_out"), size: out_size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false,
+        });
+        let out_read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("buf_out_read"), size: out_size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+        });
+        let b0_buf = mk_buf("blur0", &blur0_bytes, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let b1_buf = mk_buf("blur1", &blur1_bytes, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let b2_buf = mk_buf("blur2", &blur2_bytes, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let t_buf = mk_buf("trans", &trans_bytes, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+
+        let quad_f32: [f32; 16] = [-0.5, -0.5, 0.0, 1.0,  0.5, -0.5, 1.0, 1.0,  0.5, 0.5, 1.0, 0.0,  -0.5, 0.5, 0.0, 0.0];
+        let mut qv_bytes = Vec::with_capacity(64);
+        for v in quad_f32 { qv_bytes.extend_from_slice(&v.to_le_bytes()); }
+        let quad_vb = mk_buf("quad-vb", &qv_bytes, wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+        let qidx: [u16; 6] = [0, 1, 2, 0, 2, 3];
+        let mut qi_bytes = Vec::with_capacity(12);
+        for v in qidx { qi_bytes.extend_from_slice(&v.to_le_bytes()); }
+        let quad_ib = mk_buf("quad-ib", &qi_bytes, wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST);
+
+        let upload_tex = |label, bytes: &[u8], tw, th| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(tw * 4), rows_per_image: Some(th) },
+                wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+            );
+            tex
+        };
+        let msdf_tex = upload_tex("msdf", &msdf_bytes, msdf_w, msdf_h);
+        let media_tex = upload_tex("media", &media_bytes, media_w, media_h);
+        let msdf_view = msdf_tex.create_view(&Default::default());
+        let media_view = media_tex.create_view(&Default::default());
+
+        let mk_rt = |label, tw, th, extra| device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | extra,
+            view_formats: &[],
+        });
+        let bw = (width / 4).max(1);
+        let bh = (height / 4).max(1);
+        let slide_tex = mk_rt("slide", width, height, wgpu::TextureUsages::empty());
+        let blur_a = mk_rt("blur-a", bw, bh, wgpu::TextureUsages::empty());
+        let blur_b = mk_rt("blur-b", bw, bh, wgpu::TextureUsages::empty());
+        let out_tex = mk_rt("out", width, height, wgpu::TextureUsages::COPY_SRC);
+        let slide_view = slide_tex.create_view(&Default::default());
+        let ba_view = blur_a.create_view(&Default::default());
+        let bb_view = blur_b.create_view(&Default::default());
+        let out_view = out_tex.create_view(&Default::default());
+
+        let clamp_smp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("clamp"), address_mode_u: wgpu::AddressMode::ClampToEdge, address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default()
+        });
+        let repeat_smp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("repeat"), address_mode_u: wgpu::AddressMode::Repeat, address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default()
+        });
+
+        let comp_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("comp-bg"),
+            layout: &timeline_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: p_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: in_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: out_buf.as_entire_binding() },
+            ],
+        });
+        let layer_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("layer-bg"),
+            layout: &layer_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: p_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: out_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: out_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&msdf_view) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&media_view) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&ba_view) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&clamp_smp) },
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&repeat_smp) },
+            ],
+        });
+        let mk_blur_bg = |u: &wgpu::Buffer, v: &wgpu::TextureView| device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blur-bg"),
+            layout: &blur_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 10, resource: u.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(v) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&clamp_smp) },
+            ],
+        });
+        let bg_b0 = mk_blur_bg(&b0_buf, &slide_view);
+        let bg_b1 = mk_blur_bg(&b1_buf, &ba_view);
+        let bg_b2 = mk_blur_bg(&b2_buf, &bb_view);
+        let trans_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("trans-bg"),
+            layout: &trans_pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 11, resource: t_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&slide_view) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&media_view) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&clamp_smp) },
+            ],
+        });
+
+        let unpadded_row = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = unpadded_row.div_ceil(align) * align;
+        let img_read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ms-img-read"), size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+        });
+
+        let run_fs = |enc: &mut wgpu::CommandEncoder, v: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bg: &wgpu::BindGroup| {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ms-fs"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: v, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            rp.set_pipeline(pipe);
+            rp.set_bind_group(0, bg, &[]);
+            rp.draw(0..3, 0..1);
+        };
+
+        let t0 = Instant::now();
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ms-enc") });
+        {
+            let mut cp = enc.begin_compute_pass(&Default::default());
+            cp.set_pipeline(&timeline_pipe);
+            cp.set_bind_group(0, &comp_bg, &[]);
+            cp.dispatch_workgroups(layer_count.div_ceil(64), 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&out_buf, 0, &out_read, 0, out_size);
+        {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ms-bg"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &slide_view, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            rp.set_pipeline(&layer_pipe);
+            rp.set_bind_group(0, &layer_bg, &[]);
+            rp.set_vertex_buffer(0, quad_vb.slice(..));
+            rp.set_index_buffer(quad_ib.slice(..), wgpu::IndexFormat::Uint16);
+            rp.draw_indexed(0..6, 0, 0..bg_count);
+        }
+        run_fs(&mut enc, &ba_view, &blur_pipe, &bg_b0);
+        run_fs(&mut enc, &bb_view, &blur_pipe, &bg_b1);
+        run_fs(&mut enc, &ba_view, &blur_pipe, &bg_b2);
+        if layer_count > bg_count {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ms-fg"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &slide_view, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            rp.set_pipeline(&layer_pipe);
+            rp.set_bind_group(0, &layer_bg, &[]);
+            rp.set_vertex_buffer(0, quad_vb.slice(..));
+            rp.set_index_buffer(quad_ib.slice(..), wgpu::IndexFormat::Uint16);
+            rp.draw_indexed(0..6, 0, bg_count..layer_count);
+        }
+        run_fs(&mut enc, &out_view, &trans_pipe, &trans_bg);
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &out_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &img_read,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(enc.finish()));
+        let _ = device.poll(wgpu::PollType::Wait);
+        let gpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        {
+            let slice = out_read.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+            let _ = device.poll(wgpu::PollType::Wait);
+            rx.recv().map_err(|e| format!("recv: {e}"))?.map_err(|e| format!("map: {e:?}"))?;
+            let mapped = slice.get_mapped_range();
+            fs::write(resolved_out_path, &mapped[..]).map_err(|e| format!("write resolved: {e}"))?;
+            drop(mapped);
+            out_read.unmap();
+        }
+        {
+            let slice = img_read.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| { let _ = tx.send(res); });
+            let _ = device.poll(wgpu::PollType::Wait);
+            rx.recv().map_err(|e| format!("recv: {e}"))?.map_err(|e| format!("map: {e:?}"))?;
+            let mapped = slice.get_mapped_range();
+            let mut tight = Vec::with_capacity((unpadded_row * height) as usize);
+            for row in 0..height as usize {
+                let start = row * padded_row as usize;
+                tight.extend_from_slice(&mapped[start..start + unpadded_row as usize]);
+            }
+            fs::write(rgba_out_path, &tight).map_err(|e| format!("write rgba: {e}"))?;
+            drop(mapped);
+            img_read.unmap();
+        }
+
+        println!(
+            "{{\"adapter\":{:?},\"backend\":{:?},\"width\":{},\"height\":{},\"layers\":{},\"gpuMs\":{:.4}}}",
+            adapter_info.name, format!("{:?}", adapter_info.backend), width, height, layer_count, gpu_ms
+        );
+        Ok(())
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -3955,6 +4318,34 @@ fn main() {
                 let w: u32 = args[3].parse().unwrap_or(0);
                 let h: u32 = args[4].parse().unwrap_or(0);
                 run_render_storage(&args[2], w, h, &args[5], &args[6], &args[7..])
+            }
+        }
+        "render-motion" => {
+            if args.len() < 22 {
+                Err("Missing arguments for `render-motion`".to_string())
+            } else {
+                run_render_motion(
+                    &args[2],
+                    args[3].parse().unwrap_or(0),
+                    args[4].parse().unwrap_or(0),
+                    &args[5],
+                    &args[6],
+                    args[7].parse().unwrap_or(0),
+                    args[8].parse().unwrap_or(0),
+                    args[9].parse().unwrap_or(0),
+                    &args[10],
+                    args[11].parse().unwrap_or(0),
+                    args[12].parse().unwrap_or(0),
+                    &args[13],
+                    args[14].parse().unwrap_or(0),
+                    args[15].parse().unwrap_or(0),
+                    &args[16],
+                    &args[17],
+                    &args[18],
+                    &args[19],
+                    &args[20],
+                    &args[21],
+                )
             }
         }
         other => Err(format!("Unknown subcommand: {other}")),

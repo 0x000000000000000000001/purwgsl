@@ -136,6 +136,7 @@ runCompile opts = do
       , workgroupRounds: opts.workgroupRounds
       , vertex: opts.vertex
       , fragment: opts.fragment
+      , fragments: opts.fragments
       , workgroupSize: opts.workgroupSize
       , explicitWorkgroupSize: opts.explicitWorkgroupSize
       , enableF16: opts.enableF16
@@ -159,9 +160,25 @@ runCompile opts = do
   FS.writeTextFile UTF8 wgslPath compiled.wgsl
   FS.writeTextFile UTF8 layoutPath compiled.layoutJs
 
+  let
+    hasComputeStage = not (Array.null opts.kernels) || case opts.kernel of
+      Just _ -> true
+      Nothing -> false
+    hasGraphicsStage = case opts.vertex, opts.fragment of
+      Just _, Just _ -> true
+      _, _ -> false
+    hasMultiFrags = not (Array.null opts.fragments)
+    isMixedStage =
+      (hasComputeStage && (hasGraphicsStage || hasMultiFrags || case opts.fragment of
+        Just _ -> true
+        Nothing -> false))
+        || (hasGraphicsStage && hasMultiFrags)
+        || hasMultiFrags
   liftEffect $ (if opts.jsonErrors then Console.error else Console.log) $
     "Compiled " <> opts.mainModule
-      <> (if not (Array.null opts.kernels) then
+      <> (if isMixedStage then
+            " (mixed-stage unified module)"
+          else if not (Array.null opts.kernels) then
             ".{" <> String.joinWith "," opts.kernels <> "} (@compute x" <> show (Array.length opts.kernels) <> ")"
           else case opts.workgroupKernel, opts.kernel, opts.vertex, opts.fragment of
             Just wg, _, _, _ -> "." <> wg.loadFn <> "+" <> wg.stepFn <> "+" <> wg.storeFn <> " (@compute var<workgroup>)"

@@ -17,7 +17,7 @@
 
 ---
 
-## Overview (18/25 completed)
+## Overview (19/25 completed)
 
 | # | POC | Domain | `purwgsl` capabilities unlocked / proven | Status |
 | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@
 | **16** | **2D Fluid Simulation (Navier-Stokes)** | Fluids / VFX | Multi-kernel single-module compilation (`--kernels`), unified bindings & shared structs/helpers, `ENTRYPOINTS` pass graph | ✅ Done |
 | **17** | **Neural Cellular Automata & GPU Audio FFT** | Generative AI / DSP | `enable f16;` (`Purwgsl.Half` with `f32` fallback), static kernel fusion, bit-level FFT intrinsics (`reverseBits`/`ctz`/`flb`/`popcnt`), workgroup reductions & async readback | ✅ Done |
 | **18** | **Morphing Polyhedra Wireframe (Shadertoy McsXz8)** | Shader Art / 3D Math | First-class `Mat2` (`mat2x2<f32>`, `rot2`, `mulMat2Vec2`, `mulVec2Mat2`, `det2`, §14.4 layout), PBO `Let`-hoisted lambda & `Let`-wrapped HOF unwrapping, 1-for-1 Shadertoy `@fragment` port | ✅ Done |
-| **19** | **Motion Design Studio (Video Compositor)** | Motion Graphics / Video | Mixed-stage single-module compilation (`@compute` + `@vertex` + `@fragment` sharing ADTs), nested Sum ADTs in storage arrays, multi-`Sampler` bindings, `Purwgsl.Curves` (MSDF, Bezier SDFs, easing/springs) | ⬜ Planned |
+| **19** | **Motion Design Studio (Video Compositor)** | Motion Graphics / Video | Mixed-stage single-module compilation (`@compute` + `@vertex` + `@fragment` sharing ADTs), nested Sum ADTs in storage arrays, multi-`Sampler` bindings, `Purwgsl.Curves` (MSDF, Bezier SDFs, easing/springs) | ✅ Done |
 | **20** | **BVH 3D Triangle-Mesh Ray Tracer** | PBR Ray Tracing | Mutable stack-allocated local arrays (`var stack: array<T, N>`, `ptr<function, ...>` / `Purwgsl.MutFixedArray`), iterative BVH traversal over real triangle meshes | ⬜ Planned |
 | **21** | **1M-Blade Wind Meadow (GPU-Driven)** | GPU-Driven 3D | Indirect draw & dispatch (`drawIndirect` / `dispatchWorkgroupsIndirect`), atomic frustum culling + LOD compaction, `@builtin(vertex_index)` procedural geometry, multi-`@group(0..N)` | ⬜ Planned |
 | **22** | **Deferred PBR Cyberpunk City (128+ Lights)** | Deferred Rendering | Multiple Render Targets (MRT `@location(0..N)` record outputs), screen-space derivatives (`dpdx`/`dpdy`/`fwidth`), `discard`, `@builtin(front_facing)`, `@builtin(frag_depth)` | ⬜ Planned |
@@ -213,14 +213,14 @@
   - **PBO `Let`-hoisted lambda & `Let`-wrapped HOF unwrapping (`peelLambdas` + `isLetWrappedHof` in `CodeGen.purs`)**: cleanly handles multi-argument functions where PBO floats `let` bindings between curried lambda layers or wraps local closures in `let` bindings, with zero runtime closures in WGSL.
 - **Demo highlights:** 1-for-1 port of Shadertoy `McsXz8` (with FabriceNeyret2's 3D wireframe distance function), split-screen dual morphing (Stellated Icosahedron <-> Dodecahedron and Stellated Dodecahedron <-> Icosahedron, 60 glowing edges), figure-8 auto-orbit & mouse drag orbit, `P` key Perspective/Orthographic toggle, 4 compacted-enum `ColorTheme` palettes, PureScript ↔ WGSL ↔ Original GLSL inspector, and `0/255` CPU ≡ GPU parity.
 
-#### [ ] #19 · Motion Design Studio (Template Video Compositor)
-- **Target:** `demo/motion-studio/` -> `docs/motion-studio/`.
-- **Why:** proves `purwgsl` can drive a full real-time 2D/2.5D motion-graphics & template video compositor where declarative PureScript scene timelines, typography, vector graphics, glassmorphism blur, and transitions compile into a single unified GPU pipeline with deterministic frame-accurate video export.
+#### [x] #19 · Motion Design Studio (Template Video Compositor)
+- **Live:** [`docs/motion-studio/`](https://0x000000000000000000001.github.io/purwgsl/motion-studio/) (`demo/motion-studio/`).
+- **Why:** proves `purwgsl` can drive a full real-time 2D/2.5D motion-graphics & template video compositor where declarative PureScript scene timelines, typography, vector graphics, frosted-glass blur, and transitions compile into ONE unified GPU pipeline with deterministic frame-accurate video export.
 - **New `purwgsl` capabilities:**
-  - **Mixed-stage single-module compilation**: compile `@compute` (keyframe/spring timeline evaluator), instanced `@vertex` + `@fragment` (layered MSDF text, vector shapes & media compositor), and fullscreen `@fragment` (dual-scene transitions, Kawase frosted-glass blur & color grading) into ONE unified `.wgsl` module sharing all PureScript ADTs and struct layouts.
-  - **Deeply nested multi-payload Sum ADTs in storage arrays**: cleanly pack and `switch`-dispatch composite scene-graph records (`Layer` embedding `LayerKind`, `Easing`, `BlendMode`, and `MaskKind` ADTs) with verified §14.4 host packing.
-  - **Multi-`Sampler` bindings (`smp_0`, `smp_1`)** + **`Purwgsl.Curves` stdlib**: analytical cubic-bezier easing, damped spring solver, 2D rounded-rect/capsule/quadratic-bezier SDFs, and MSDF `median3` crisp typography decoding at arbitrary zoom with bit-exact CPU JS preview parity.
-- **Demo highlights:** full interactive motion design studio featuring a multi-slide storyboard timeline (`Intro Kinetic Title`, `Animated KPI Counter & Chart`, `Pull Quote Card`, `Split Media + Lower Third`, `Outro CTA`), live text & brand-kit editor (colors, fonts, logo), aspect-ratio switcher (`16:9 Landscape | 9:16 Vertical | 1:1 Square`), kinetic text animation presets (`Pop | SlideMask | ElasticSpring | StaggerReveal`), frosted-glass cards (multi-pass Kawase blur), dual-scene `Transition` ADTs (`Wipe | ZoomBlur | SplitReveal | Iris | CrossDissolve`), beat-synced Web Audio soundtrack, 1-click GPU-rendered WebM/MP4 video export, and live CPU ≡ GPU frame parity verification.
+  - **Mixed-stage single-module compilation (`--kernels` + `--vertex`/`--fragment` + `--fragments`)**: compiles `@compute` (`evalTimeline`), instanced `@vertex` + `@fragment` (`vsLayer`/`fsLayer`), and multiple fullscreen `@fragment` passes (`fsKawaseBlur`, `fsTransition`) into ONE unified `.wgsl` module sharing all PureScript ADTs, structs, helpers, and sequential `@group(0) @binding(k)` slots, exporting `STAGES` and `SHADER.mode = "mixed-stage"` in `*.layout.js`.
+  - **Deeply nested multi-payload Sum ADTs in storage arrays**: cleanly packs, evaluates, and `switch`-dispatches composite scene-graph records (`Layer` embedding `LayerKind`, `Easing`, `MaskKind`, and compacted `BlendMode` ADTs) with verified §14.4 host packing and `5e-8` CPU ≡ GPU parity.
+  - **Multi-`Sampler` bindings (`smp_0` LinearClamp + `smp_1` LinearRepeat)** and generalized fragment resource binding (`classifyFragExprResources` / `samplerBindings` metadata) alongside **`Purwgsl.Curves`** (analytical cubic-bezier Newton-Raphson solver, closed-form damped harmonic spring, easing curves, 2D rounded-rect/capsule/ring/quadratic-bezier SDFs, and MSDF `median3` decoding) and `asin`/`acos`/`atan` in `Purwgsl.Math`.
+- **Demo highlights:** full interactive motion design studio featuring a 5-slide draggable storyboard timeline (`Kinetic Title`, `KPI & Chart`, `Pull Quote`, `Media + Lower 3rd`, `Brand Outro`), live text & Brand Kit editor (4 palettes + custom pickers), aspect-ratio switcher (`16:9 Landscape | 9:16 Vertical | 1:1 Square`), easing/spring presets, real 3-pass Kawase frosted-glass cards, 5 dual-scene `Transition` ADTs (`Wipe | ZoomBlur | SplitReveal | Iris | CrossDissolve`), drag-and-drop photo Ken Burns framing, beat-synced Web Audio synth, 1-click GPU-rendered 60fps WebM video export, PureScript CPU fallback, and live CPU ≡ GPU parity verification.
 
 #### [ ] #20 · BVH 3D Triangle-Mesh Ray Tracer
 - **Target:** `demo/bvh-raytracer/` -> `docs/bvh-raytracer/`.

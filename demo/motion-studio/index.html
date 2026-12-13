@@ -1,0 +1,1451 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Motion Design Studio · purwgsl (Mixed-Stage WebGPU Video Compositor)</title>
+  <style>
+    :root {
+      --bg: #070912;
+      --panel: rgba(15, 19, 34, 0.92);
+      --panel-soft: rgba(22, 28, 48, 0.72);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-hi: rgba(129, 140, 248, 0.55);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --cyan: #22d3ee;
+      --emerald: #34d399;
+      --rose: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text); font-family: var(--sans);
+      overflow: hidden; user-select: none;
+    }
+
+    .studio-shell {
+      display: grid;
+      grid-template-rows: 54px 1fr 118px;
+      grid-template-columns: 1fr 330px;
+      width: 100vw; height: 100vh;
+    }
+    @media (max-width: 960px) {
+      .studio-shell {
+        grid-template-columns: 1fr;
+        grid-template-rows: 54px 1fr 220px 104px;
+      }
+      .inspector { border-left: none !important; border-top: 1px solid var(--border); }
+    }
+
+    /* TOP TOOLBAR */
+    .topbar {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 0 14px;
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(14px); z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .back-link {
+      text-decoration: none; color: var(--muted); font-size: 12px; font-weight: 700;
+      padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03); white-space: nowrap;
+    }
+    .back-link:hover { color: #fff; border-color: var(--border-hi); }
+    .brand h1 { margin: 0; font-size: 14px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+    .brand h1 span { color: var(--cyan); }
+    .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .ratio-group, .action-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .pill, .btn {
+      font-family: var(--sans); font-size: 11.5px; font-weight: 700;
+      padding: 6px 10px; border-radius: 8px; cursor: pointer;
+      color: var(--text); background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border); transition: all 0.14s ease; white-space: nowrap;
+    }
+    .pill:hover, .btn:hover { background: rgba(255,255,255,0.10); border-color: rgba(255,255,255,0.28); }
+    .pill.active, .btn.active-gpu {
+      background: rgba(99, 102, 241, 0.28); border-color: rgba(129, 140, 248, 0.72); color: #fff;
+    }
+    .btn.active-cpu {
+      background: rgba(245, 158, 11, 0.25); border-color: rgba(251, 191, 36, 0.72); color: #fef3c7;
+    }
+    .btn.export-btn {
+      background: linear-gradient(135deg, #6366f1, #06b6d4); border-color: rgba(255,255,255,0.24); color: #fff;
+    }
+    .btn.export-btn.recording {
+      background: linear-gradient(135deg, #e11d48, #f97316); animation: pulseRec 1s infinite;
+    }
+    @keyframes pulseRec { 0%,100% { opacity: 1; } 50% { opacity: 0.78; } }
+    .fps-badge {
+      font-family: var(--mono); font-size: 11px; color: var(--emerald);
+      padding: 4px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+
+    /* CENTER STAGE VIEWPORT */
+    .stage-area {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      padding: 18px; overflow: hidden;
+      background:
+        radial-gradient(circle at 25% 20%, rgba(99,102,241,0.12), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(34,211,238,0.09), transparent 45%),
+        #05070e;
+    }
+    .stage-frame {
+      position: relative; border-radius: 14px; overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.12);
+      background: #0a0e1d;
+    }
+    canvas.viewport { display: block; width: 100%; height: 100%; }
+    #canvas-cpu { display: none; }
+    .drop-hint {
+      position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(99, 102, 241, 0.34); border: 2px dashed #a5b4fc;
+      backdrop-filter: blur(8px); font-size: 16px; font-weight: 800; color: #fff; z-index: 10;
+    }
+    .stage-frame.dragover .drop-hint { display: flex; }
+    .stage-overlay-pill {
+      position: absolute; top: 10px; left: 10px; z-index: 6;
+      padding: 4px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      font-family: var(--mono); color: #e2e8f0;
+      background: rgba(7, 10, 22, 0.65); border: 1px solid rgba(255,255,255,0.15);
+      backdrop-filter: blur(8px); pointer-events: none;
+    }
+
+    /* RIGHT INSPECTOR PANEL */
+    .inspector {
+      background: var(--panel); border-left: 1px solid var(--border);
+      padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 13px;
+    }
+    .sec-title {
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); margin: 0 0 6px 0; display: flex; align-items: center; justify-content: space-between;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
+    .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .field input[type="text"], .field select {
+      width: 100%; padding: 7px 9px; border-radius: 8px; font-size: 12px; font-family: var(--sans);
+      color: #fff; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      outline: none;
+    }
+    .field input[type="text"]:focus, .field select:focus { border-color: var(--border-hi); background: rgba(99,102,241,0.10); }
+    .kit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .kit-card {
+      display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border); cursor: pointer;
+      font-size: 11px; font-weight: 700; color: var(--text);
+    }
+    .kit-card.active { border-color: var(--cyan); background: rgba(34, 211, 238, 0.14); }
+    .swatch { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255,255,255,0.35); }
+    .color-row { display: flex; gap: 8px; margin-top: 6px; }
+    .color-chip {
+      flex: 1; display: flex; align-items: center; gap: 6px; padding: 5px 8px;
+      border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      font-size: 11px; color: var(--muted);
+    }
+    .color-chip input[type="color"] {
+      width: 20px; height: 20px; border: none; background: transparent; cursor: pointer; padding: 0;
+    }
+    .media-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .media-row .pill { flex: 1; text-align: center; padding: 6px 6px; font-size: 11px; }
+
+    /* BOTTOM STORYBOARD TIMELINE */
+    .timeline-bar {
+      grid-column: 1 / -1;
+      background: var(--panel); border-top: 1px solid var(--border);
+      padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .tl-controls { display: flex; align-items: center; gap: 10px; }
+    .timecode {
+      font-family: var(--mono); font-size: 12px; font-weight: 700; color: #e2e8f0;
+      min-width: 112px;
+    }
+    .scrubber-wrap {
+      flex: 1; position: relative; height: 14px; display: flex; align-items: center; cursor: pointer;
+    }
+    .scrubber-track {
+      width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.10); overflow: hidden;
+    }
+    .scrubber-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--cyan));
+    }
+    .scrubber-thumb {
+      position: absolute; top: 50%; left: 0%; width: 13px; height: 13px; border-radius: 50%;
+      background: #fff; box-shadow: 0 0 10px rgba(34,211,238,0.8); transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .slides-strip {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1;
+    }
+    .slide-tile {
+      position: relative; padding: 7px 10px; border-radius: 9px; cursor: pointer;
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+      display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+      transition: all 0.14s ease;
+    }
+    .slide-tile:hover { background: rgba(255,255,255,0.08); }
+    .slide-tile.active {
+      background: rgba(99, 102, 241, 0.22); border-color: rgba(129, 140, 248, 0.85);
+      box-shadow: 0 0 18px rgba(99, 102, 241, 0.22);
+    }
+    .slide-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .slide-num { font-family: var(--mono); font-size: 10px; font-weight: 800; color: var(--cyan); }
+    .slide-trans {
+      font-size: 9.5px; font-weight: 700; color: #cbd5e1;
+      padding: 2px 5px; border-radius: 5px; background: rgba(255,255,255,0.08);
+    }
+    .slide-name { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slide-dur { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+    .slide-prog {
+      position: absolute; left: 0; bottom: 0; height: 3px; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--cyan));
+    }
+
+    /* PARITY TOAST & CODE INSPECTOR DRAWER */
+    .parity-toast {
+      position: fixed; top: 66px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      z-index: 40; padding: 11px 16px; border-radius: 12px;
+      background: rgba(6, 78, 59, 0.94); border: 1px solid rgba(52, 211, 153, 0.65);
+      color: #ecfdf5; font-size: 12px; line-height: 1.45;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.55); opacity: 0; pointer-events: none;
+      transition: all 0.22s ease;
+    }
+    .parity-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .parity-toast.err { background: rgba(127, 29, 29, 0.94); border-color: rgba(248, 113, 113, 0.7); }
+    .parity-toast code { font-family: var(--mono); background: rgba(0,0,0,0.3); padding: 1px 5px; border-radius: 4px; }
+
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(680px, 94vw);
+      background: rgba(9, 13, 25, 0.97); border-left: 1px solid var(--border);
+      backdrop-filter: blur(16px); z-index: 50;
+      display: flex; flex-direction: column;
+      transform: translateX(102%); transition: transform 0.24s ease;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+    }
+    .drawer-head h3 { margin: 0; font-size: 13px; font-weight: 800; }
+    .drawer-tabs { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .drawer-tab {
+      font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 5px 10px;
+      border-radius: 7px; cursor: pointer; color: var(--muted);
+      background: rgba(255,255,255,0.05); border: 1px solid transparent; white-space: nowrap;
+    }
+    .drawer-tab.active { color: #fff; background: rgba(99,102,241,0.28); border-color: var(--border-hi); }
+    .drawer-body {
+      flex: 1; overflow: auto; margin: 0; padding: 14px 16px;
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: #dbeafe;
+      white-space: pre; tab-size: 2; user-select: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- TOP TOOLBAR -->
+    <header class="topbar">
+      <div class="brand">
+        <a class="back-link" href="../">← All Demos</a>
+        <div>
+          <h1>Motion <span>Design Studio</span></h1>
+          <div class="brand-sub">1 Unified Mixed-Stage WGSL Module · Nested ADTs · Multi-Sampler · Purwgsl.Curves</div>
+        </div>
+      </div>
+
+      <div class="ratio-group">
+        <button class="pill active" data-ratio="16:9">16:9</button>
+        <button class="pill" data-ratio="9:16">9:16</button>
+        <button class="pill" data-ratio="1:1">1:1</button>
+      </div>
+
+      <div class="action-group">
+        <button class="btn active-gpu" id="btn-gpu">WebGPU</button>
+        <button class="btn" id="btn-cpu">CPU</button>
+        <button class="btn" id="btn-verify" title="Run @compute evalTimeline on CPU JS and WebGPU WGSL and compare">Verify CPU ≡ GPU</button>
+        <button class="btn export-btn" id="btn-export" title="Render full 18s storyboard to WebM video on GPU">Export WebM</button>
+        <button class="btn" id="btn-code">{ } PS ↔ WGSL</button>
+        <span class="fps-badge" id="hud-fps">-- fps</span>
+      </div>
+    </header>
+
+    <!-- LIVE WEBGPU STAGE -->
+    <main class="stage-area" id="stage-area">
+      <div class="stage-frame" id="stage-frame">
+        <div class="stage-overlay-pill" id="stage-pill">SLIDE 1/5 · KINETIC TITLE · 1280×720</div>
+        <canvas id="canvas-gpu" class="viewport"></canvas>
+        <canvas id="canvas-cpu" class="viewport"></canvas>
+        <div class="drop-hint">Drop PNG / JPG to place photo into Media Card!</div>
+      </div>
+    </main>
+
+    <!-- RIGHT STUDIO INSPECTOR -->
+    <aside class="inspector">
+      <div>
+        <div class="sec-title">
+          <span>Active Slide Editor</span>
+          <span id="insp-slide-tag" style="color:var(--cyan);font-family:var(--mono);">SLIDE 1</span>
+        </div>
+        <div class="field">
+          <label for="in-badge">Badge / Kicker</label>
+          <input id="in-badge" type="text" maxlength="32" />
+        </div>
+        <div class="field">
+          <label for="in-h1">Headline Line 1 / Metric</label>
+          <input id="in-h1" type="text" maxlength="32" />
+        </div>
+        <div class="field">
+          <label for="in-h2">Headline Line 2 / Role</label>
+          <input id="in-h2" type="text" maxlength="32" />
+        </div>
+        <div class="field">
+          <label for="in-sub">Subtitle / Caption</label>
+          <input id="in-sub" type="text" maxlength="64" />
+        </div>
+        <div class="field">
+          <label for="in-accent">Accent Pill / CTA Label</label>
+          <input id="in-accent" type="text" maxlength="28" />
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Motion &amp; Transition ADTs</span></div>
+        <div class="field">
+          <label for="sel-transition">Outgoing Transition ADT</label>
+          <select id="sel-transition"></select>
+        </div>
+        <div class="field">
+          <label for="sel-easing">Kinetic Easing / Spring ADT</label>
+          <select id="sel-easing"></select>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Brand Kit</span></div>
+        <div class="kit-grid" id="kit-grid"></div>
+        <div class="color-row">
+          <label class="color-chip">
+            <input type="color" id="col-primary" />
+            <span>Primary</span>
+          </label>
+          <label class="color-chip">
+            <input type="color" id="col-accent" />
+            <span>Accent</span>
+          </label>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title"><span>Slide 4 Media Card</span></div>
+        <div class="media-row">
+          <button class="pill active" data-media="0">Glass Atrium</button>
+          <button class="pill" data-media="1">Sunset Wave</button>
+          <button class="pill" data-media="2">Emerald Geo</button>
+        </div>
+        <div style="margin-top:6px;">
+          <input type="file" id="file-media" accept="image/*" style="display:none;" />
+          <button class="btn" id="btn-upload-media" style="width:100%;">Upload / Drop Custom Photo...</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM STORYBOARD TIMELINE -->
+    <footer class="timeline-bar">
+      <div class="tl-controls">
+        <button class="btn active-gpu" id="btn-play" style="min-width:74px;">Pause</button>
+        <button class="btn" id="btn-audio">Beat: OFF</button>
+        <span class="timecode" id="hud-time">00:00.0 / 00:18.0</span>
+        <div class="scrubber-wrap" id="scrubber">
+          <div class="scrubber-track"><div class="scrubber-fill" id="scrub-fill"></div></div>
+          <div class="scrubber-thumb" id="scrub-thumb"></div>
+        </div>
+      </div>
+      <div class="slides-strip" id="slides-strip"></div>
+    </footer>
+  </div>
+
+  <div class="parity-toast" id="parity-toast"></div>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <h3>PureScript TAST -> Unified Mixed-Stage WGSL Inspector</h3>
+      <button class="btn" id="btn-close-drawer">Close</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs"></div>
+    <pre class="drawer-body" id="drawer-body">Loading source...</pre>
+  </aside>
+
+  <script type="module">
+    import * as layout from './dist/motion-studio.layout.js';
+    import * as cpu from './dist/motion-studio.cpu.js';
+    import {
+      BRAND_KITS,
+      TRANSITION_OPTIONS,
+      EASING_PRESETS,
+      createDefaultStoryboard,
+      hexToRgba,
+      makeTransitionAdt,
+      createTextAtlasBuilder,
+      buildMediaAndPatternRgba,
+      compileSlideLayers,
+    } from './dist/studio-engine.js';
+
+    // =========================================================================
+    // 1. BEAT-SYNCED MODERN STUDIO WEB AUDIO SOUNDTRACK
+    // =========================================================================
+    class StudioBeatAudio {
+      constructor() {
+        this.ctx = null;
+        this.enabled = false;
+        this.lastBeat = -1;
+        this.bpm = 120;
+      }
+      setEnabled(on) {
+        this.enabled = on;
+        if (on) {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        }
+      }
+      playNote(freq, dur, type, vol, slideTo = null) {
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(vol, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + dur + 0.02);
+      }
+      tick(globalTime) {
+        const beatFloat = globalTime * (this.bpm / 60.0);
+        const beatIdx = Math.floor(beatFloat);
+        const beatFrac = beatFloat - beatIdx;
+        if (this.enabled && beatIdx !== this.lastBeat) {
+          this.lastBeat = beatIdx;
+          const step = beatIdx % 8;
+          // Crisp deep kick on beats 0, 2, 4, 6
+          if (step % 2 === 0) this.playNote(130, 0.14, 'sine', 0.13, 44);
+          // Modern plucky synth chord arpeggio
+          const chords = [261.63, 329.63, 392.0, 493.88, 293.66, 349.23, 440.0, 523.25];
+          this.playNote(chords[step], 0.18, 'triangle', 0.055);
+          if (step === 0 || step === 4) this.playNote(chords[step] * 2.0, 0.12, 'sine', 0.028);
+        }
+        return Math.exp(-beatFrac * 5.2);
+      }
+    }
+    const beatAudio = new StudioBeatAudio();
+
+    // =========================================================================
+    // 2. STUDIO APPLICATION STATE
+    // =========================================================================
+    const RATIO_DIMS = {
+      '16:9': { w: 1280, h: 720, aspect: 16 / 9 },
+      '9:16': { w: 720, h: 1280, aspect: 9 / 16 },
+      '1:1':  { w: 960, h: 960, aspect: 1.0 },
+    };
+    const TRANSITION_DUR = 0.68;
+    const MAX_LAYERS = 32;
+
+    const state = {
+      slides: createDefaultStoryboard(),
+      brand: structuredClone(BRAND_KITS[0]),
+      ratio: '16:9',
+      easingPreset: 'spring',
+      mediaPreset: 0,
+      userImage: null,
+      playing: true,
+      globalTime: 0.0,
+      selectedSlide: 0,
+      renderMode: 'gpu',
+      exporting: false,
+      mediaDirty: true,
+    };
+
+    const textAtlasBuilder = createTextAtlasBuilder();
+    let currentAtlas = null;
+    let currentMedia = null;
+    let gpuCtx = null;
+
+    function totalDuration() {
+      return state.slides.reduce((a, s) => a + s.duration, 0);
+    }
+
+    function resolveTimelinePos(tRaw) {
+      const total = totalDuration();
+      const t = ((tRaw % total) + total) % total;
+      let acc = 0;
+      for (let i = 0; i < state.slides.length; i++) {
+        const s = state.slides[i];
+        if (t < acc + s.duration || i === state.slides.length - 1) {
+          const localT = t - acc;
+          const nextIdx = (i + 1) % state.slides.length;
+          const transStart = s.duration - TRANSITION_DUR;
+          const inTrans = localT > transStart;
+          const transP = inTrans ? Math.max(0, Math.min(1, (localT - transStart) / TRANSITION_DUR)) : 0.0;
+          const nextLocalT = inTrans ? (localT - transStart) : 0.0;
+          return { slideIdx: i, slide: s, localT, nextIdx, nextSlide: state.slides[nextIdx], nextLocalT, transP, globalT: t, total };
+        }
+        acc += s.duration;
+      }
+      return { slideIdx: 0, slide: state.slides[0], localT: 0, nextIdx: 1, nextSlide: state.slides[1], nextLocalT: 0, transP: 0, globalT: 0, total };
+    }
+
+    function fitStageFrame() {
+      const area = document.getElementById('stage-area');
+      const frame = document.getElementById('stage-frame');
+      const dims = RATIO_DIMS[state.ratio];
+      const maxW = Math.max(240, area.clientWidth - 36);
+      const maxH = Math.max(180, area.clientHeight - 36);
+      let fw = maxW;
+      let fh = fw / dims.aspect;
+      if (fh > maxH) {
+        fh = maxH;
+        fw = fh * dims.aspect;
+      }
+      frame.style.width = `${Math.floor(fw)}px`;
+      frame.style.height = `${Math.floor(fh)}px`;
+    }
+
+    // =========================================================================
+    // 3. WEBGPU UNIFIED MIXED-STAGE RENDERER (1 Single `GPUShaderModule`!)
+    // =========================================================================
+    async function initWebGPU(wgslCode) {
+      if (!navigator.gpu) return null;
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return null;
+      const device = await adapter.requestDevice();
+      const canvas = document.getElementById('canvas-gpu');
+      const context = canvas.getContext('webgpu');
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      context.configure({ device, format, alphaMode: 'opaque' });
+
+      // ONE unified mixed-stage shader module powering compute, instanced graphics, Kawase blur & transitions!
+      const mod = device.createShaderModule({ label: 'motion-studio-mixed', code: wgslCode });
+
+      const vbufLayout = {
+        arrayStride: layout.VERTEX_LAYOUT.arrayStride,
+        attributes: layout.VERTEX_LAYOUT.attributes.map((a) => ({
+          shaderLocation: a.shaderLocation, offset: a.offset, format: a.format,
+        })),
+      };
+
+      const timelinePipe = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: mod, entryPoint: layout.STAGES.evalTimeline.entryPoint },
+      });
+      const layerPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: mod, entryPoint: layout.STAGES.fsLayer.vertexEntryPoint, buffers: [vbufLayout] },
+        fragment: {
+          module: mod,
+          entryPoint: layout.STAGES.fsLayer.fragmentEntryPoint,
+          targets: [{
+            format: 'rgba8unorm',
+            blend: {
+              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            },
+          }],
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+      const blurPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: mod, entryPoint: layout.STAGES.fsKawaseBlur.vertexEntryPoint },
+        fragment: { module: mod, entryPoint: layout.STAGES.fsKawaseBlur.fragmentEntryPoint, targets: [{ format: 'rgba8unorm' }] },
+      });
+      const transPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: mod, entryPoint: layout.STAGES.fsTransition.vertexEntryPoint },
+        fragment: { module: mod, entryPoint: layout.STAGES.fsTransition.fragmentEntryPoint, targets: [{ format }] },
+      });
+
+      // Unit quad vertex & index buffers
+      const qVerts = [
+        { pos: [-0.5, -0.5], uv: [0.0, 1.0] },
+        { pos: [ 0.5, -0.5], uv: [1.0, 1.0] },
+        { pos: [ 0.5,  0.5], uv: [1.0, 0.0] },
+        { pos: [-0.5,  0.5], uv: [0.0, 0.0] },
+      ];
+      const qArr = new ArrayBuffer(4 * layout.VERTEX_LAYOUT.arrayStride);
+      const qDv = new DataView(qArr);
+      qVerts.forEach((v, i) => layout.packVertexInput(v, qDv, i * layout.VERTEX_LAYOUT.arrayStride));
+      const quadVb = device.createBuffer({ size: qArr.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(quadVb, 0, qArr);
+      const quadIdx = new Uint16Array([0, 1, 2, 0, 2, 3]);
+      const quadIb = device.createBuffer({ size: quadIdx.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+      device.queue.writeBuffer(quadIb, 0, quadIdx);
+
+      // Multi-Sampler: `smp_0` (LinearClamp) + `smp_1` (LinearRepeat)!
+      const clampSmp = device.createSampler({ addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear' });
+      const repeatSmp = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
+
+      // MSDF Text Atlas (`tex_0`, 1024x1024) + Media/Pattern Texture (`tex_1`, 512x512)
+      const msdfTex = device.createTexture({
+        size: [1024, 1024, 1], format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      const mediaTex = device.createTexture({
+        size: [512, 512, 1], format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+
+      const layerStride = layout.LAYOUT.Layer.stride;
+      const resolvedStride = layout.LAYOUT.ResolvedLayer.stride;
+      const studioParamsSize = layout.LAYOUT.StudioParams.stride;
+      const blurParamsSize = layout.LAYOUT.fsKawaseBlurParams.stride;
+      const transParamsSize = layout.LAYOUT.fsTransitionParams.stride;
+
+      const makeSlideSlot = () => {
+        const paramsBuf = device.createBuffer({ size: studioParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        const layersInBuf = device.createBuffer({ size: MAX_LAYERS * layerStride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        const layersOutBuf = device.createBuffer({ size: MAX_LAYERS * resolvedStride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        const compBg = device.createBindGroup({
+          layout: timelinePipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: paramsBuf } },
+            { binding: 1, resource: { buffer: layersInBuf } },
+            { binding: 2, resource: { buffer: layersOutBuf } },
+          ],
+        });
+        return {
+          paramsBuf, layersInBuf, layersOutBuf, compBg,
+          paramsStaging: new ArrayBuffer(studioParamsSize),
+          layersStaging: new ArrayBuffer(MAX_LAYERS * layerStride),
+          layerBg: null,
+        };
+      };
+
+      const slotA = makeSlideSlot();
+      const slotB = makeSlideSlot();
+      // 3 dedicated blur param buffers per slide pass so all Kawase passes run cleanly in 1 command encoder
+      const blurBufs = [0, 1, 2].map(() => device.createBuffer({ size: blurParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+      const transParamsBuf = device.createBuffer({ size: transParamsSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+      return {
+        device, context, canvas, format,
+        timelinePipe, layerPipe, blurPipe, transPipe,
+        quadVb, quadIb, clampSmp, repeatSmp, msdfTex, mediaTex,
+        slotA, slotB, blurBufs, transParamsBuf,
+        blurStaging: new ArrayBuffer(blurParamsSize),
+        transStaging: new ArrayBuffer(transParamsSize),
+        slideATex: null, slideBTex: null, blurATex: null, blurBTex: null,
+        blurBgsA: null, blurBgsB: null, transBg: null,
+        rtW: 0, rtH: 0, blurW: 1, blurH: 1,
+      };
+    }
+
+    function ensureRenderTargets(g, w, h) {
+      if (g.slideATex && g.rtW === w && g.rtH === h) return;
+      if (g.slideATex) g.slideATex.destroy();
+      if (g.slideBTex) g.slideBTex.destroy();
+      if (g.blurATex) g.blurATex.destroy();
+      if (g.blurBTex) g.blurBTex.destroy();
+
+      const bw = Math.max(1, Math.floor(w / 4));
+      const bh = Math.max(1, Math.floor(h / 4));
+      g.rtW = w; g.rtH = h; g.blurW = bw; g.blurH = bh;
+
+      const mkTex = (tw, th) => g.device.createTexture({
+        size: [tw, th, 1], format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      });
+      g.slideATex = mkTex(w, h);
+      g.slideBTex = mkTex(w, h);
+      g.blurATex = mkTex(bw, bh);
+      g.blurBTex = mkTex(bw, bh);
+
+      const msdfView = g.msdfTex.createView();
+      const mediaView = g.mediaTex.createView();
+      const slideAView = g.slideATex.createView();
+      const slideBView = g.slideBTex.createView();
+      const blurAView = g.blurATex.createView();
+      const blurBView = g.blurBTex.createView();
+
+      const mkLayerBg = (slot) => g.device.createBindGroup({
+        layout: g.layerPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: slot.paramsBuf } },
+          { binding: 3, resource: { buffer: slot.layersOutBuf } },
+          { binding: 4, resource: { buffer: slot.layersOutBuf } },
+          { binding: 5, resource: msdfView },
+          { binding: 6, resource: mediaView },
+          { binding: 7, resource: blurAView },
+          { binding: 8, resource: g.clampSmp },
+          { binding: 9, resource: g.repeatSmp },
+        ],
+      });
+      g.slotA.layerBg = mkLayerBg(g.slotA);
+      g.slotB.layerBg = mkLayerBg(g.slotB);
+
+      const mkBlurBg = (buf, srcView) => g.device.createBindGroup({
+        layout: g.blurPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 10, resource: { buffer: buf } },
+          { binding: 5, resource: srcView },
+          { binding: 8, resource: g.clampSmp },
+        ],
+      });
+      g.blurBgsA = [
+        mkBlurBg(g.blurBufs[0], slideAView),
+        mkBlurBg(g.blurBufs[1], blurAView),
+        mkBlurBg(g.blurBufs[2], blurBView),
+      ];
+      g.blurBgsB = [
+        mkBlurBg(g.blurBufs[0], slideBView),
+        mkBlurBg(g.blurBufs[1], blurAView),
+        mkBlurBg(g.blurBufs[2], blurBView),
+      ];
+      g.transBg = g.device.createBindGroup({
+        layout: g.transPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 11, resource: { buffer: g.transParamsBuf } },
+          { binding: 5, resource: slideAView },
+          { binding: 6, resource: slideBView },
+          { binding: 8, resource: g.clampSmp },
+        ],
+      });
+
+      // Upload fixed 3-pass Kawase blur offsets
+      const offsets = [0.8, 2.0, 3.4];
+      offsets.forEach((off, idx) => {
+        const ts = idx === 0 ? [1.0 / w, 1.0 / h] : [1.0 / bw, 1.0 / bh];
+        layout.packfsKawaseBlurParams({ texelSize: ts, offset: off, tintStrength: 0.0 }, new DataView(g.blurStaging), 0);
+        g.device.queue.writeBuffer(g.blurBufs[idx], 0, g.blurStaging);
+      });
+    }
+
+    function syncGpuTextures() {
+      const atlasRes = textAtlasBuilder.update(state.slides);
+      currentAtlas = atlasRes;
+      if (gpuCtx && atlasRes.dirty) {
+        gpuCtx.device.queue.writeTexture(
+          { texture: gpuCtx.msdfTex },
+          atlasRes.rgba,
+          { bytesPerRow: atlasRes.width * 4, rowsPerImage: atlasRes.height },
+          [atlasRes.width, atlasRes.height, 1],
+        );
+      }
+      if (state.mediaDirty) {
+        state.mediaDirty = false;
+        currentMedia = buildMediaAndPatternRgba(state.mediaPreset, state.brand, state.userImage);
+        if (gpuCtx) {
+          gpuCtx.device.queue.writeTexture(
+            { texture: gpuCtx.mediaTex },
+            currentMedia.rgba,
+            { bytesPerRow: currentMedia.width * 4, rowsPerImage: currentMedia.height },
+            [currentMedia.width, currentMedia.height, 1],
+          );
+        }
+      }
+    }
+
+    function encodeSlidePasses(enc, g, slot, slideTex, blurBgs, slide, slideIdx, localT, globalT, aspect, beatPulse) {
+      const { layers, bgCount } = compileSlideLayers(slide, slideIdx, state.brand, aspect, state.easingPreset);
+      const count = Math.min(layers.length, MAX_LAYERS);
+
+      layout.packStudioParams({
+        slideTime: localT,
+        globalTime: globalT,
+        aspect,
+        beatPulse,
+        brandPrimary: state.brand.primary,
+        brandAccent: state.brand.accent,
+        brandDark: state.brand.dark,
+        slideDuration: slide.duration,
+      }, new DataView(slot.paramsStaging), 0);
+      g.device.queue.writeBuffer(slot.paramsBuf, 0, slot.paramsStaging);
+
+      const lStride = layout.LAYOUT.Layer.stride;
+      const lDv = new DataView(slot.layersStaging);
+      for (let i = 0; i < count; i++) layout.packLayer(layers[i], lDv, i * lStride);
+      g.device.queue.writeBuffer(slot.layersInBuf, 0, slot.layersStaging, 0, count * lStride);
+
+      // PASS 1: @compute fn evalTimeline (evaluates all nested Easing/Spring ADTs -> ResolvedLayer!)
+      {
+        const cp = enc.beginComputePass();
+        cp.setPipeline(g.timelinePipe);
+        cp.setBindGroup(0, slot.compBg);
+        cp.dispatchWorkgroups(Math.ceil(count / 64));
+        cp.end();
+      }
+      const slideView = slideTex.createView();
+      const blurAView = g.blurATex.createView();
+      const blurBView = g.blurBTex.createView();
+
+      // PASS 2a: Background + Media layers -> slideTex
+      {
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{ view: slideView, clearValue: { r: 0.04, g: 0.05, b: 0.12, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+        });
+        rp.setPipeline(g.layerPipe);
+        rp.setBindGroup(0, slot.layerBg);
+        rp.setVertexBuffer(0, g.quadVb);
+        rp.setIndexBuffer(g.quadIb, 'uint16');
+        rp.drawIndexed(6, bgCount, 0, 0, 0);
+        rp.end();
+      }
+      // PASS 2b: 3-pass Multi-Offset Kawase Blur -> blurATex (real-time Frosted Glass backdrop!)
+      const runBlur = (targetView, bg) => {
+        const bp = enc.beginRenderPass({
+          colorAttachments: [{ view: targetView, clearValue: { r: 0, g: 0, b: 0, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+        });
+        bp.setPipeline(g.blurPipe);
+        bp.setBindGroup(0, bg);
+        bp.draw(3);
+        bp.end();
+      };
+      runBlur(blurAView, blurBgs[0]);
+      runBlur(blurBView, blurBgs[1]);
+      runBlur(blurAView, blurBgs[2]);
+
+      // PASS 2c: Foreground Frosted Glass Cards, Vector Charts & MSDF Text -> slideTex (sampling live blurATex!)
+      if (count > bgCount) {
+        const rp = enc.beginRenderPass({
+          colorAttachments: [{ view: slideView, loadOp: 'load', storeOp: 'store' }],
+        });
+        rp.setPipeline(g.layerPipe);
+        rp.setBindGroup(0, slot.layerBg);
+        rp.setVertexBuffer(0, g.quadVb);
+        rp.setIndexBuffer(g.quadIb, 'uint16');
+        rp.drawIndexed(6, count - bgCount, 0, 0, bgCount);
+        rp.end();
+      }
+    }
+
+    function renderWebGPUFrame(tl, beatPulse) {
+      const g = gpuCtx;
+      const dims = RATIO_DIMS[state.ratio];
+      if (g.canvas.width !== dims.w || g.canvas.height !== dims.h) {
+        g.canvas.width = dims.w;
+        g.canvas.height = dims.h;
+      }
+      ensureRenderTargets(g, dims.w, dims.h);
+      syncGpuTextures();
+
+      const enc = g.device.createCommandEncoder();
+      encodeSlidePasses(enc, g, g.slotA, g.slideATex, g.blurBgsA, tl.slide, tl.slideIdx, tl.localT, tl.globalT, dims.aspect, beatPulse);
+      if (tl.transP > 0.001) {
+        encodeSlidePasses(enc, g, g.slotB, g.slideBTex, g.blurBgsB, tl.nextSlide, tl.nextIdx, tl.nextLocalT, tl.globalT, dims.aspect, beatPulse);
+      }
+
+      // PASS 3: Dual-Scene Transition & Broadcast Grade -> Swapchain!
+      layout.packfsTransitionParams({
+        progress: tl.transP,
+        aspect: dims.aspect,
+        time: tl.globalT,
+        beatPulse,
+        accentColor: state.brand.accent,
+        transition: makeTransitionAdt(tl.slide.transition),
+      }, new DataView(g.transStaging), 0);
+      g.device.queue.writeBuffer(g.transParamsBuf, 0, g.transStaging);
+
+      const tp = enc.beginRenderPass({
+        colorAttachments: [{
+          view: g.context.getCurrentTexture().createView(),
+          clearValue: { r: 0, g: 0, b: 0, a: 1 },
+          loadOp: 'clear', storeOp: 'store',
+        }],
+      });
+      tp.setPipeline(g.transPipe);
+      tp.setBindGroup(0, g.transBg);
+      tp.draw(3);
+      tp.end();
+
+      g.device.queue.submit([enc.finish()]);
+    }
+
+    // =========================================================================
+    // 4. PURESCRIPT CPU FALLBACK RENDERER (Runs compiled `cpu.evalTimeline`!)
+    // =========================================================================
+    const cpuCanvas = document.getElementById('canvas-cpu');
+    const cpuCtx = cpuCanvas.getContext('2d');
+
+    const psV2 = (a) => cpu.vec2(a[0])(a[1]);
+    const psV4 = (a) => cpu.vec4(a[0])(a[1])(a[2])(a[3]);
+
+    function toPsEasing(e) {
+      if (e.tag === 'EaseLinear') return cpu.EaseLinear.value;
+      if (e.tag === 'EaseCubicBezier') return cpu.EaseCubicBezier.create(psV4(e.value0));
+      if (e.tag === 'EaseSpring') return cpu.EaseSpring.create(e.value0)(e.value1);
+      if (e.tag === 'EaseBack') return cpu.EaseBack.create(e.value0);
+      return cpu.EaseBounce.value;
+    }
+    function toPsMask(m) {
+      if (m.tag === 'RevealWipe') return cpu.RevealWipe.create(m.value0)(m.value1);
+      if (m.tag === 'CircleIris') return cpu.CircleIris.create(m.value0);
+      if (m.tag === 'RoundedFrame') return cpu.RoundedFrame.create(m.value0);
+      return cpu.NoMask.value;
+    }
+    function toPsBlend(b) {
+      if (b.tag === 'BlendAdd') return cpu.BlendAdd.value;
+      if (b.tag === 'BlendScreen') return cpu.BlendScreen.value;
+      if (b.tag === 'BlendMultiply') return cpu.BlendMultiply.value;
+      return cpu.BlendNormal.value;
+    }
+    function toPsLayerKind(k) {
+      if (k.tag === 'GradientBackdrop') return cpu.GradientBackdrop.create(psV4(k.value0))(psV4(k.value1))(k.value2);
+      if (k.tag === 'FrostedGlassCard') return cpu.FrostedGlassCard.create(k.value0)(k.value1)(psV4(k.value2));
+      if (k.tag === 'VectorPill') return cpu.VectorPill.create(k.value0)(k.value1);
+      if (k.tag === 'VectorArc') return cpu.VectorArc.create(k.value0)(k.value1)(k.value2);
+      if (k.tag === 'VectorCurve') return cpu.VectorCurve.create(psV2(k.value0))(psV2(k.value1))(k.value2);
+      if (k.tag === 'MsdfTextQuad') return cpu.MsdfTextQuad.create(psV4(k.value0))(k.value1);
+      return cpu.MediaCard.create(psV4(k.value0))(k.value1);
+    }
+    function toPsLayer(l) {
+      return {
+        pos0: psV2(l.pos0), pos1: psV2(l.pos1),
+        size0: psV2(l.size0), size1: psV2(l.size1),
+        rot0: l.rot0, rot1: l.rot1, alpha0: l.alpha0, alpha1: l.alpha1,
+        tStart: l.tStart, tDur: l.tDur, tOutStart: l.tOutStart, beatReact: l.beatReact,
+        colorA: psV4(l.colorA), colorB: psV4(l.colorB),
+        kind: toPsLayerKind(l.kind), easing: toPsEasing(l.easing),
+        mask: toPsMask(l.mask), blend: toPsBlend(l.blend),
+      };
+    }
+
+    function rgbaStr(v, aMul = 1.0) {
+      const r = Math.round(Math.min(1, Math.max(0, v.value0)) * 255);
+      const g = Math.round(Math.min(1, Math.max(0, v.value1)) * 255);
+      const b = Math.round(Math.min(1, Math.max(0, v.value2)) * 255);
+      const a = Math.min(1, Math.max(0, v.value3 * aMul));
+      return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+    }
+
+    function renderCpuFrame(tl, beatPulse) {
+      const dims = RATIO_DIMS[state.ratio];
+      const w = Math.floor(dims.w * 0.5), h = Math.floor(dims.h * 0.5);
+      if (cpuCanvas.width !== w || cpuCanvas.height !== h) { cpuCanvas.width = w; cpuCanvas.height = h; }
+
+      const { layers } = compileSlideLayers(tl.slide, tl.slideIdx, state.brand, dims.aspect, state.easingPreset);
+      const psLayers = layers.map(toPsLayer);
+      const psParams = {
+        slideTime: tl.localT, globalTime: tl.globalT, aspect: dims.aspect, beatPulse,
+        brandPrimary: psV4(state.brand.primary),
+        brandAccent: psV4(state.brand.accent),
+        brandDark: psV4(state.brand.dark),
+        slideDuration: tl.slide.duration,
+      };
+      const slotSpecs = [
+        tl.slide.badge, tl.slide.headline, tl.slide.headline2, tl.slide.subtext,
+        tl.slide.badge, tl.slide.headline, tl.slide.headline2, tl.slide.accentText,
+        tl.slide.headline, tl.slide.headline2, tl.slide.subtext, tl.slide.accentText,
+        tl.slide.headline, tl.slide.headline2, tl.slide.accentText,
+        `${tl.slide.headline} ${tl.slide.headline2}`, tl.slide.accentText, tl.slide.subtext,
+      ];
+
+      // Background gradient
+      const bg = cpuCtx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, `rgb(${state.brand.bgA.slice(0, 3).map((x) => Math.round(x * 255)).join(',')})`);
+      bg.addColorStop(1, `rgb(${state.brand.bgB.slice(0, 3).map((x) => Math.round(x * 255)).join(',')})`);
+      cpuCtx.fillStyle = bg;
+      cpuCtx.fillRect(0, 0, w, h);
+
+      // Evaluate EVERY layer with the real compiled PureScript `cpu.evalTimeline`!
+      for (let i = 0; i < psLayers.length; i++) {
+        const res = cpu.evalTimeline(psParams)(psLayers)(i);
+        if (res.alpha <= 0.01) continue;
+        const cx = (res.pos.value0 * 0.5 + 0.5) * w;
+        const cy = (0.5 - res.pos.value1 * 0.5) * h;
+        const rw = res.size.value0 * w;
+        const rh = res.size.value1 * h;
+        const tag = layers[i].kind.tag;
+
+        cpuCtx.save();
+        cpuCtx.translate(cx, cy);
+        cpuCtx.rotate(-res.rot);
+        cpuCtx.globalAlpha = res.alpha;
+
+        if (tag === 'FrostedGlassCard') {
+          cpuCtx.fillStyle = rgbaStr(res.colorA, 0.82);
+          cpuCtx.strokeStyle = 'rgba(255,255,255,0.35)';
+          cpuCtx.lineWidth = 1.5;
+          cpuCtx.beginPath(); cpuCtx.roundRect(-rw * 0.5, -rh * 0.5, rw, rh, 14); cpuCtx.fill(); cpuCtx.stroke();
+        } else if (tag === 'VectorPill' || tag === 'MediaCard') {
+          const g = cpuCtx.createLinearGradient(-rw * 0.5, 0, rw * 0.5, 0);
+          g.addColorStop(0, rgbaStr(res.colorA));
+          g.addColorStop(1, rgbaStr(res.colorB));
+          cpuCtx.fillStyle = g;
+          cpuCtx.beginPath(); cpuCtx.roundRect(-rw * 0.5, -rh * 0.5, rw, rh, Math.min(rw, rh) * 0.3); cpuCtx.fill();
+        } else if (tag === 'VectorArc') {
+          const r = layers[i].kind.value0 * h * 0.48;
+          const sweep = layers[i].kind.value2 * Math.min(1, res.animU) * Math.PI * 2;
+          cpuCtx.strokeStyle = rgbaStr(res.colorB);
+          cpuCtx.lineWidth = Math.max(4, layers[i].kind.value1 * h);
+          cpuCtx.lineCap = 'round';
+          cpuCtx.beginPath(); cpuCtx.arc(0, 0, r, -Math.PI * 0.5, -Math.PI * 0.5 + sweep); cpuCtx.stroke();
+        } else if (tag === 'MsdfTextQuad') {
+          const uv = layers[i].kind.value0;
+          const col = uv[0] > 0.4 ? 1 : 0;
+          const row = Math.round(uv[1] / (112 / 1024));
+          const txt = slotSpecs[row * 2 + col] || '';
+          cpuCtx.fillStyle = rgbaStr(res.colorA);
+          cpuCtx.font = `800 ${Math.max(12, Math.floor(rh * 0.46))}px Inter, sans-serif`;
+          cpuCtx.textAlign = 'center'; cpuCtx.textBaseline = 'middle';
+          cpuCtx.fillText(txt, 0, 0, rw * 0.94);
+        }
+        cpuCtx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 5. LIVE CPU ≡ GPU PARITY VERIFICATION (Nested Sum ADTs + Purwgsl.Curves!)
+    // =========================================================================
+    async function verifyParity() {
+      const toast = document.getElementById('parity-toast');
+      if (!gpuCtx) {
+        toast.classList.add('err', 'show');
+        toast.innerHTML = '<strong>WebGPU unavailable:</strong> cannot compare GPU buffer.';
+        setTimeout(() => toast.classList.remove('show'), 3500);
+        return;
+      }
+      const dims = RATIO_DIMS[state.ratio];
+      const tl = resolveTimelinePos(state.globalTime);
+      const { layers } = compileSlideLayers(tl.slide, tl.slideIdx, state.brand, dims.aspect, state.easingPreset);
+      const n = layers.length;
+      const psLayers = layers.map(toPsLayer);
+      const psParams = {
+        slideTime: 0.72, globalTime: 2.15, aspect: dims.aspect, beatPulse: 0.42,
+        brandPrimary: psV4(state.brand.primary),
+        brandAccent: psV4(state.brand.accent),
+        brandDark: psV4(state.brand.dark),
+        slideDuration: tl.slide.duration,
+      };
+      const cpuOut = psLayers.map((_, i) => cpu.evalTimeline(psParams)(psLayers)(i));
+
+      const dev = gpuCtx.device;
+      const lStride = layout.LAYOUT.Layer.stride;
+      const rStride = layout.LAYOUT.ResolvedLayer.stride;
+      const inArr = new ArrayBuffer(n * lStride);
+      const inDv = new DataView(inArr);
+      layers.forEach((l, i) => layout.packLayer(l, inDv, i * lStride));
+      const pArr = new ArrayBuffer(layout.LAYOUT.StudioParams.stride);
+      layout.packStudioParams({
+        slideTime: 0.72, globalTime: 2.15, aspect: dims.aspect, beatPulse: 0.42,
+        brandPrimary: state.brand.primary, brandAccent: state.brand.accent,
+        brandDark: state.brand.dark, slideDuration: tl.slide.duration,
+      }, new DataView(pArr), 0);
+
+      const bP = dev.createBuffer({ size: pArr.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const bIn = dev.createBuffer({ size: inArr.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+      const bOut = dev.createBuffer({ size: n * rStride, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const bRead = dev.createBuffer({ size: n * rStride, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(bP, 0, pArr);
+      dev.queue.writeBuffer(bIn, 0, inArr);
+
+      const bg = dev.createBindGroup({
+        layout: gpuCtx.timelinePipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: bP } },
+          { binding: 1, resource: { buffer: bIn } },
+          { binding: 2, resource: { buffer: bOut } },
+        ],
+      });
+      const enc = dev.createCommandEncoder();
+      const cp = enc.beginComputePass();
+      cp.setPipeline(gpuCtx.timelinePipe);
+      cp.setBindGroup(0, bg);
+      cp.dispatchWorkgroups(Math.ceil(n / 64));
+      cp.end();
+      enc.copyBufferToBuffer(bOut, 0, bRead, 0, n * rStride);
+      dev.queue.submit([enc.finish()]);
+      await bRead.mapAsync(GPUMapMode.READ);
+      const gpuDv = new DataView(bRead.getMappedRange().slice(0));
+      bRead.unmap();
+      bP.destroy(); bIn.destroy(); bOut.destroy(); bRead.destroy();
+
+      let maxErr = 0;
+      for (let i = 0; i < n; i++) {
+        const g = layout.unpackResolvedLayer(gpuDv, i * rStride);
+        const c = cpuOut[i];
+        const diffs = [
+          Math.abs(g.pos.value0 - c.pos.value0), Math.abs(g.pos.value1 - c.pos.value1),
+          Math.abs(g.size.value0 - c.size.value0), Math.abs(g.size.value1 - c.size.value1),
+          Math.abs(g.rot - c.rot), Math.abs(g.alpha - c.alpha),
+          Math.abs(g.animU - c.animU), Math.abs(g.maskU - c.maskU),
+        ];
+        for (const d of diffs) if (d > maxErr) maxErr = d;
+      }
+      const ok = maxErr < 1e-4;
+      toast.classList.toggle('err', !ok);
+      toast.innerHTML = ok
+        ? `<strong>CPU ≡ GPU Parity Verified!</strong><br/>${n} nested-ADT <code>Layer</code> keyframes (<code>Easing</code>, <code>LayerKind</code>, <code>MaskKind</code>, <code>BlendMode</code>) matched across PureScript JS &amp; WebGPU <code>evalTimeline</code>.<br/>Max delta: <code>${maxErr.toExponential(2)}</code>`
+        : `<strong>Parity mismatch:</strong> max delta <code>${maxErr}</code>`;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 4500);
+    }
+
+    // =========================================================================
+    // 6. 1-CLICK GPU WEBM VIDEO EXPORTER (`captureStream(60)` + `MediaRecorder`)
+    // =========================================================================
+    let activeRecorder = null;
+    function startWebmExport() {
+      const btn = document.getElementById('btn-export');
+      if (state.exporting && activeRecorder) {
+        activeRecorder.stop();
+        return;
+      }
+      const canvas = state.renderMode === 'gpu' ? document.getElementById('canvas-gpu') : document.getElementById('canvas-cpu');
+      if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        alert('MediaRecorder / captureStream is not supported in this browser.');
+        return;
+      }
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+          ? 'video/webm;codecs=vp8'
+          : 'video/webm';
+      const stream = canvas.captureStream(60);
+      const chunks = [];
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+      activeRecorder = rec;
+      state.exporting = true;
+      state.globalTime = 0.0;
+      state.playing = true;
+      syncPlayBtn();
+      btn.classList.add('recording');
+      btn.textContent = 'Recording 0%...';
+
+      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        state.exporting = false;
+        activeRecorder = null;
+        btn.classList.remove('recording');
+        btn.textContent = 'Export WebM';
+        const blob = new Blob(chunks, { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `purwgsl-motion-studio-${state.ratio.replace(':', 'x')}.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      };
+      rec.start(100);
+    }
+
+    // =========================================================================
+    // 7. STUDIO UI BINDING (LIVE TEXT, BRAND KIT, TIMELINE, DRAG-DROP PHOTO)
+    // =========================================================================
+    function syncPlayBtn() {
+      const b = document.getElementById('btn-play');
+      b.textContent = state.playing ? 'Pause' : 'Play';
+      b.classList.toggle('active-gpu', state.playing);
+    }
+
+    function syncInspectorToSlide(idx) {
+      state.selectedSlide = idx;
+      const s = state.slides[idx];
+      document.getElementById('insp-slide-tag').textContent = `SLIDE ${idx + 1} · ${s.name.toUpperCase()}`;
+      document.getElementById('in-badge').value = s.badge;
+      document.getElementById('in-h1').value = s.headline;
+      document.getElementById('in-h2').value = s.headline2;
+      document.getElementById('in-sub').value = s.subtext;
+      document.getElementById('in-accent').value = s.accentText;
+      document.getElementById('sel-transition').value = s.transition;
+      document.querySelectorAll('.slide-tile').forEach((el, i) => el.classList.toggle('active', i === idx));
+    }
+
+    function buildTimelineStrip() {
+      const strip = document.getElementById('slides-strip');
+      strip.innerHTML = '';
+      let acc = 0;
+      state.slides.forEach((s, idx) => {
+        const startT = acc;
+        acc += s.duration;
+        const tile = document.createElement('div');
+        tile.className = 'slide-tile' + (idx === state.selectedSlide ? ' active' : '');
+        const tLabel = (TRANSITION_OPTIONS.find((x) => x.id === s.transition) || {}).label || s.transition;
+        tile.innerHTML = `
+          <div class="slide-top">
+            <span class="slide-num">0${idx + 1}</span>
+            <span class="slide-trans">${tLabel}</span>
+          </div>
+          <div class="slide-name">${s.name}</div>
+          <div class="slide-dur">${s.duration.toFixed(1)}s</div>
+          <div class="slide-prog" id="sprog-${idx}"></div>
+        `;
+        tile.addEventListener('click', () => {
+          state.globalTime = startT + 0.05;
+          syncInspectorToSlide(idx);
+        });
+        strip.appendChild(tile);
+      });
+    }
+
+    function initUiControls() {
+      // Populate transition & easing dropdowns
+      const selTrans = document.getElementById('sel-transition');
+      TRANSITION_OPTIONS.forEach((opt) => {
+        const o = document.createElement('option'); o.value = opt.id; o.textContent = opt.label;
+        selTrans.appendChild(o);
+      });
+      selTrans.addEventListener('change', (e) => {
+        state.slides[state.selectedSlide].transition = e.target.value;
+        buildTimelineStrip();
+      });
+
+      const selEase = document.getElementById('sel-easing');
+      EASING_PRESETS.forEach((opt) => {
+        const o = document.createElement('option'); o.value = opt.id; o.textContent = opt.label;
+        selEase.appendChild(o);
+      });
+      selEase.value = state.easingPreset;
+      selEase.addEventListener('change', (e) => { state.easingPreset = e.target.value; });
+
+      // Live text editor inputs
+      const bindText = (id, key) => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          state.slides[state.selectedSlide][key] = e.target.value;
+        });
+      };
+      bindText('in-badge', 'badge');
+      bindText('in-h1', 'headline');
+      bindText('in-h2', 'headline2');
+      bindText('in-sub', 'subtext');
+      bindText('in-accent', 'accentText');
+
+      // Brand kits & custom pickers
+      const kitGrid = document.getElementById('kit-grid');
+      const syncPickers = () => {
+        document.getElementById('col-primary').value = state.brand.primaryHex;
+        document.getElementById('col-accent').value = state.brand.accentHex;
+      };
+      BRAND_KITS.forEach((kit, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'kit-card' + (idx === 0 ? ' active' : '');
+        btn.innerHTML = `<span class="swatch" style="background:linear-gradient(135deg,${kit.primaryHex},${kit.accentHex});"></span><span>${kit.name}</span>`;
+        btn.addEventListener('click', () => {
+          state.brand = structuredClone(kit);
+          state.mediaDirty = true;
+          kitGrid.querySelectorAll('.kit-card').forEach((el) => el.classList.remove('active'));
+          btn.classList.add('active');
+          syncPickers();
+        });
+        kitGrid.appendChild(btn);
+      });
+      syncPickers();
+      document.getElementById('col-primary').addEventListener('input', (e) => {
+        state.brand.primaryHex = e.target.value;
+        state.brand.primary = hexToRgba(e.target.value, 1.0);
+        state.brand.bgB = hexToRgba(e.target.value, 1.0).map((c, i) => (i < 3 ? c * 0.42 : 1.0));
+        state.mediaDirty = true;
+      });
+      document.getElementById('col-accent').addEventListener('input', (e) => {
+        state.brand.accentHex = e.target.value;
+        state.brand.accent = hexToRgba(e.target.value, 1.0);
+        state.mediaDirty = true;
+      });
+
+      // Aspect ratio switcher
+      document.querySelectorAll('[data-ratio]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.ratio = btn.dataset.ratio;
+          document.querySelectorAll('[data-ratio]').forEach((b) => b.classList.toggle('active', b === btn));
+          fitStageFrame();
+        });
+      });
+
+      // Media presets & custom photo upload / drag-and-drop
+      document.querySelectorAll('[data-media]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.mediaPreset = Number(btn.dataset.media);
+          state.userImage = null;
+          state.mediaDirty = true;
+          document.querySelectorAll('[data-media]').forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+      const loadPhotoFile = (file) => {
+        if (!file || !file.type.startsWith('image/')) return;
+        const img = new Image();
+        img.onload = () => {
+          state.userImage = img;
+          state.mediaDirty = true;
+          // Jump to Media slide 4 so user sees their photo immediately!
+          const startS4 = state.slides[0].duration + state.slides[1].duration + state.slides[2].duration;
+          state.globalTime = startS4 + 0.5;
+          syncInspectorToSlide(3);
+        };
+        img.src = URL.createObjectURL(file);
+      };
+      document.getElementById('btn-upload-media').addEventListener('click', () => document.getElementById('file-media').click());
+      document.getElementById('file-media').addEventListener('change', (e) => loadPhotoFile(e.target.files?.[0]));
+      const frame = document.getElementById('stage-frame');
+      frame.addEventListener('dragover', (e) => { e.preventDefault(); frame.classList.add('dragover'); });
+      frame.addEventListener('dragleave', () => frame.classList.remove('dragover'));
+      frame.addEventListener('drop', (e) => {
+        e.preventDefault(); frame.classList.remove('dragover');
+        loadPhotoFile(e.dataTransfer?.files?.[0]);
+      });
+
+      // Scrubber drag
+      const scrubber = document.getElementById('scrubber');
+      let scrubbing = false;
+      const seekFromEvent = (e) => {
+        const rect = scrubber.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        state.globalTime = frac * totalDuration();
+      };
+      scrubber.addEventListener('pointerdown', (e) => { scrubbing = true; scrubber.setPointerCapture(e.pointerId); seekFromEvent(e); });
+      scrubber.addEventListener('pointermove', (e) => { if (scrubbing) seekFromEvent(e); });
+      scrubber.addEventListener('pointerup', () => { scrubbing = false; });
+
+      // Transport & top actions
+      document.getElementById('btn-play').addEventListener('click', () => { state.playing = !state.playing; syncPlayBtn(); });
+      document.getElementById('btn-audio').addEventListener('click', (e) => {
+        beatAudio.setEnabled(!beatAudio.enabled);
+        e.target.textContent = beatAudio.enabled ? 'Beat: ON' : 'Beat: OFF';
+        e.target.classList.toggle('active-gpu', beatAudio.enabled);
+      });
+      document.getElementById('btn-verify').addEventListener('click', verifyParity);
+      document.getElementById('btn-export').addEventListener('click', startWebmExport);
+
+      const drawer = document.getElementById('drawer');
+      document.getElementById('btn-code').addEventListener('click', () => drawer.classList.toggle('open'));
+      document.getElementById('btn-close-drawer').addEventListener('click', () => drawer.classList.remove('open'));
+
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        if (e.code === 'Space') { e.preventDefault(); state.playing = !state.playing; syncPlayBtn(); }
+        if (e.code === 'KeyM') document.getElementById('btn-audio').click();
+      });
+      window.addEventListener('resize', fitStageFrame);
+
+      buildTimelineStrip();
+      syncInspectorToSlide(0);
+    }
+
+    function setRenderMode(mode) {
+      if (mode === 'gpu' && !gpuCtx) return;
+      state.renderMode = mode;
+      document.getElementById('canvas-gpu').style.display = mode === 'gpu' ? 'block' : 'none';
+      document.getElementById('canvas-cpu').style.display = mode === 'cpu' ? 'block' : 'none';
+      document.getElementById('btn-gpu').classList.toggle('active-gpu', mode === 'gpu');
+      document.getElementById('btn-cpu').classList.toggle('active-cpu', mode === 'cpu');
+    }
+
+    // =========================================================================
+    // 8. BOOTSTRAP & 60FPS MAIN LOOP
+    // =========================================================================
+    async function boot() {
+      initUiControls();
+      fitStageFrame();
+
+      const [pursSrc, wgslSrc, layoutSrc] = await Promise.all([
+        fetch('./dist/MotionStudio.purs').then((r) => r.text()),
+        fetch('./dist/motion-studio.wgsl').then((r) => r.text()),
+        fetch('./dist/motion-studio.layout.js').then((r) => r.text()),
+      ]);
+
+      const tabsEl = document.getElementById('drawer-tabs');
+      const bodyEl = document.getElementById('drawer-body');
+      const tabFiles = [
+        { label: 'MotionStudio.purs', code: pursSrc },
+        { label: 'motion-studio.wgsl (4 Stages)', code: wgslSrc },
+        { label: 'motion-studio.layout.js', code: layoutSrc },
+      ];
+      tabFiles.forEach((tf, idx) => {
+        const b = document.createElement('button');
+        b.className = 'drawer-tab' + (idx === 0 ? ' active' : '');
+        b.textContent = tf.label;
+        b.addEventListener('click', () => {
+          tabsEl.querySelectorAll('.drawer-tab').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          bodyEl.textContent = tf.code;
+        });
+        tabsEl.appendChild(b);
+      });
+      bodyEl.textContent = tabFiles[0].code;
+
+      try {
+        gpuCtx = await initWebGPU(wgslSrc);
+      } catch (err) {
+        console.warn('WebGPU init failed, using CPU fallback:', err);
+        gpuCtx = null;
+      }
+      document.getElementById('btn-gpu').addEventListener('click', () => setRenderMode('gpu'));
+      document.getElementById('btn-cpu').addEventListener('click', () => setRenderMode('cpu'));
+      setRenderMode(gpuCtx ? 'gpu' : 'cpu');
+      if (!gpuCtx) document.getElementById('btn-gpu').style.opacity = '0.45';
+
+      let last = performance.now();
+      let fpsFrames = 0;
+      let fpsTimer = last;
+      let lastAutoSlide = -1;
+
+      function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const total = totalDuration();
+
+        if (state.playing) {
+          state.globalTime += dt;
+          if (state.exporting) {
+            const pct = Math.min(100, Math.round((state.globalTime / total) * 100));
+            document.getElementById('btn-export').textContent = `Recording ${pct}%...`;
+            if (state.globalTime >= total && activeRecorder) {
+              activeRecorder.stop();
+            }
+          }
+          if (state.globalTime >= total) state.globalTime -= total;
+        }
+
+        const tl = resolveTimelinePos(state.globalTime);
+        const beatPulse = state.playing ? beatAudio.tick(tl.globalT) : 0.0;
+
+        if (state.renderMode === 'gpu' && gpuCtx) renderWebGPUFrame(tl, beatPulse);
+        else renderCpuFrame(tl, beatPulse);
+
+        // Update HUD timecode, scrubber & per-slide progress bars
+        const fmtT = (sec) => {
+          const m = Math.floor(sec / 60);
+          const s = (sec % 60).toFixed(1).padStart(4, '0');
+          return `${String(m).padStart(2, '0')}:${s}`;
+        };
+        document.getElementById('hud-time').textContent = `${fmtT(tl.globalT)} / ${fmtT(tl.total)}`;
+        const pctAll = (tl.globalT / tl.total) * 100;
+        document.getElementById('scrub-fill').style.width = `${pctAll}%`;
+        document.getElementById('scrub-thumb').style.left = `${pctAll}%`;
+        const dims = RATIO_DIMS[state.ratio];
+        document.getElementById('stage-pill').textContent =
+          `SLIDE ${tl.slideIdx + 1}/5 · ${tl.slide.name.toUpperCase()} · ${dims.w}×${dims.h}`;
+
+        state.slides.forEach((s, idx) => {
+          const el = document.getElementById(`sprog-${idx}`);
+          if (el) {
+            const w = idx < tl.slideIdx ? 100 : idx === tl.slideIdx ? (tl.localT / s.duration) * 100 : 0;
+            el.style.width = `${Math.min(100, Math.max(0, w))}%`;
+          }
+        });
+        if (tl.slideIdx !== lastAutoSlide && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) {
+          lastAutoSlide = tl.slideIdx;
+          syncInspectorToSlide(tl.slideIdx);
+        }
+
+        fpsFrames++;
+        if (now - fpsTimer >= 500) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
+          document.getElementById('hud-fps').textContent = `${fps} fps · ${state.renderMode.toUpperCase()}`;
+          fpsFrames = 0;
+          fpsTimer = now;
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+    boot();
+  </script>
+</body>
+</html>

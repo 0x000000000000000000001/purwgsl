@@ -3150,4 +3150,180 @@ if (hasWgpuVerify) {
 }
 }
 
+// ============================================================================
+// [22/22] Motion Design Studio (POC #19: Mixed-Stage Module + Nested Sum ADTs + Multi-Sampler + Purwgsl.Curves)
+// ============================================================================
+{
+console.log('\n[22/22] Testing Motion Design Studio (Mixed-Stage Unified WGSL + Nested Sum ADTs + Multi-Sampler + Purwgsl.Curves)...');
+const msDist = path.join(repoRoot, 'demo/motion-studio/dist');
+const msWgsl = path.join(msDist, 'motion-studio.wgsl');
+assert.ok(fs.existsSync(msWgsl), `Missing ${msWgsl}`);
+const msSrc = fs.readFileSync(msWgsl, 'utf8');
+assert.ok(msSrc.includes('@compute @workgroup_size(64)') && msSrc.includes('fn evalTimeline'), 'Expected @compute fn evalTimeline in unified module');
+assert.ok(msSrc.includes('fn vsLayer_vs') && msSrc.includes('fn fsLayer_fs'), 'Expected instanced vsLayer_vs + fsLayer_fs in unified module');
+assert.ok(msSrc.includes('fn vs_fullscreen') && msSrc.includes('fn fsKawaseBlur_fs') && msSrc.includes('fn fsTransition_fs'), 'Expected fullscreen Kawase blur + transition entrypoints in unified module');
+assert.ok(msSrc.includes('smp_0: sampler') && msSrc.includes('smp_1: sampler'), 'Expected multi-Sampler bindings (smp_0 + smp_1) in motion-studio.wgsl');
+assert.ok(msSrc.includes('tex_0: texture_2d<f32>') && msSrc.includes('tex_1: texture_2d<f32>') && msSrc.includes('tex_2: texture_2d<f32>'), 'Expected 3 Texture2D bindings in motion-studio.wgsl');
+assert.ok(msSrc.includes('blend: u32'), 'Expected compacted payload-free BlendMode enum (u32) inside Layer/ResolvedLayer');
+
+const MsLayout = await import(pathToFileURL(path.join(msDist, 'motion-studio.layout.js')).href);
+const MsPS = await import(pathToFileURL(path.join(msDist, 'motion-studio.cpu.js')).href);
+const MsEng = await import(pathToFileURL(path.join(msDist, 'studio-engine.js')).href);
+
+assert.equal(MsLayout.SHADER.mode, 'mixed-stage');
+assert.ok(MsLayout.STAGES && MsLayout.STAGES.evalTimeline && MsLayout.STAGES.fsLayer && MsLayout.STAGES.fsKawaseBlur && MsLayout.STAGES.fsTransition, 'Expected all 4 STAGES in motion-studio.layout.js');
+assert.equal(MsLayout.BINDINGS.filter((b) => b.type === 'sampler').length, 2, 'Expected 2 sampler bindings in BINDINGS');
+assert.equal(MsLayout.BINDINGS.filter((b) => b.type === 'texture_2d<f32>').length, 3, 'Expected 3 texture_2d<f32> bindings in BINDINGS');
+assert.deepEqual(MsLayout.STAGES.fsLayer.bindings, [0, 3, 4, 5, 6, 7, 8, 9], 'Expected full unified fsLayer binding set');
+
+const psV2 = (a) => MsPS.vec2(a[0])(a[1]);
+const psV4 = (a) => MsPS.vec4(a[0])(a[1])(a[2])(a[3]);
+const toPsLayer = (l) => {
+  const toE = (e) => e.tag === 'EaseLinear' ? MsPS.EaseLinear.value
+    : e.tag === 'EaseCubicBezier' ? MsPS.EaseCubicBezier.create(psV4(e.value0))
+    : e.tag === 'EaseSpring' ? MsPS.EaseSpring.create(e.value0)(e.value1)
+    : e.tag === 'EaseBack' ? MsPS.EaseBack.create(e.value0)
+    : MsPS.EaseBounce.value;
+  const toM = (m) => m.tag === 'RevealWipe' ? MsPS.RevealWipe.create(m.value0)(m.value1)
+    : m.tag === 'CircleIris' ? MsPS.CircleIris.create(m.value0)
+    : m.tag === 'RoundedFrame' ? MsPS.RoundedFrame.create(m.value0)
+    : MsPS.NoMask.value;
+  const toB = (b) => b.tag === 'BlendAdd' ? MsPS.BlendAdd.value
+    : b.tag === 'BlendScreen' ? MsPS.BlendScreen.value
+    : b.tag === 'BlendMultiply' ? MsPS.BlendMultiply.value
+    : MsPS.BlendNormal.value;
+  const toK = (k) => k.tag === 'GradientBackdrop' ? MsPS.GradientBackdrop.create(psV4(k.value0))(psV4(k.value1))(k.value2)
+    : k.tag === 'FrostedGlassCard' ? MsPS.FrostedGlassCard.create(k.value0)(k.value1)(psV4(k.value2))
+    : k.tag === 'VectorPill' ? MsPS.VectorPill.create(k.value0)(k.value1)
+    : k.tag === 'VectorArc' ? MsPS.VectorArc.create(k.value0)(k.value1)(k.value2)
+    : k.tag === 'VectorCurve' ? MsPS.VectorCurve.create(psV2(k.value0))(psV2(k.value1))(k.value2)
+    : k.tag === 'MsdfTextQuad' ? MsPS.MsdfTextQuad.create(psV4(k.value0))(k.value1)
+    : MsPS.MediaCard.create(psV4(k.value0))(k.value1);
+  return {
+    pos0: psV2(l.pos0), pos1: psV2(l.pos1), size0: psV2(l.size0), size1: psV2(l.size1),
+    rot0: l.rot0, rot1: l.rot1, alpha0: l.alpha0, alpha1: l.alpha1,
+    tStart: l.tStart, tDur: l.tDur, tOutStart: l.tOutStart, beatReact: l.beatReact,
+    colorA: psV4(l.colorA), colorB: psV4(l.colorB),
+    kind: toK(l.kind), easing: toE(l.easing), mask: toM(l.mask), blend: toB(l.blend),
+  };
+};
+
+if (hasWgpuVerify) {
+  console.log(' ', runChecked(wgpuVerifyBin, ['validate', msWgsl]).trim());
+
+  // Build tiny procedural MSDF + Media/Pattern textures for headless Metal verification
+  const texW = 64, texH = 64;
+  const msdfBytes = Buffer.alloc(texW * texH * 4);
+  const mediaBytes = Buffer.alloc(texW * texH * 4);
+  for (let y = 0; y < texH; y++) {
+    for (let x = 0; x < texW; x++) {
+      const o = (y * texW + x) * 4;
+      const d = Math.hypot((x / texW) - 0.5, (y / texH) - 0.5);
+      const sd = Math.max(0, Math.min(255, Math.round((0.5 + (0.28 - d) * 2.5) * 255)));
+      msdfBytes[o] = sd; msdfBytes[o + 1] = sd; msdfBytes[o + 2] = sd; msdfBytes[o + 3] = 255;
+      mediaBytes[o] = Math.round((x / texW) * 180 + 40);
+      mediaBytes[o + 1] = Math.round((y / texH) * 140 + 60);
+      mediaBytes[o + 2] = 220;
+      mediaBytes[o + 3] = ((x % 8 === 0) && (y % 8 === 0)) ? 220 : 16;
+    }
+  }
+  const fMsdf = path.join(tmpDir, 'ms_msdf.rgba');
+  const fMedia = path.join(tmpDir, 'ms_media.rgba');
+  fs.writeFileSync(fMsdf, msdfBytes);
+  fs.writeFileSync(fMedia, mediaBytes);
+
+  const mw = 160, mh = 90, bw = 40, bh = 22;
+  const aspect = mw / mh;
+  const slides = MsEng.createDefaultStoryboard();
+  const lStride = MsLayout.LAYOUT.Layer.stride;
+  const rStride = MsLayout.LAYOUT.ResolvedLayer.stride;
+
+  const writeBlurBin = (name, ts, off) => {
+    const ab = new ArrayBuffer(MsLayout.LAYOUT.fsKawaseBlurParams.stride);
+    MsLayout.packfsKawaseBlurParams({ texelSize: ts, offset: off, tintStrength: 0.0 }, new DataView(ab), 0);
+    const fp = path.join(tmpDir, name);
+    fs.writeFileSync(fp, Buffer.from(ab));
+    return fp;
+  };
+  const fB0 = writeBlurBin('ms_b0.bin', [1 / mw, 1 / mh], 0.8);
+  const fB1 = writeBlurBin('ms_b1.bin', [1 / bw, 1 / bh], 2.0);
+  const fB2 = writeBlurBin('ms_b2.bin', [1 / bw, 1 / bh], 3.4);
+
+  // Verify ALL 4 easing presets + nested ADTs + Kawase frosted glass + dual-scene transition on Metal!
+  const cases = [
+    { tag: 'Intro+Spring', slideIdx: 0, brandIdx: 0, easing: 'spring', slideTime: 0.85, transP: 0.0 },
+    { tag: 'KPI+CubicBezier', slideIdx: 1, brandIdx: 2, easing: 'cubic', slideTime: 1.05, transP: 0.0 },
+    { tag: 'Quote+Back+Wipe', slideIdx: 2, brandIdx: 1, easing: 'back', slideTime: 0.92, transP: 0.45 },
+    { tag: 'Media+Bounce+Iris', slideIdx: 3, brandIdx: 0, easing: 'bounce', slideTime: 0.95, transP: 0.35 },
+  ];
+  for (const tc of cases) {
+    const slide = slides[tc.slideIdx];
+    const brand = MsEng.BRAND_KITS[tc.brandIdx];
+    const { layers, bgCount } = MsEng.compileSlideLayers(slide, tc.slideIdx, brand, aspect, tc.easing);
+
+    const pBuf = new ArrayBuffer(MsLayout.LAYOUT.StudioParams.stride);
+    const pObj = {
+      slideTime: tc.slideTime, globalTime: 1.5 + tc.slideIdx, aspect, beatPulse: 0.4,
+      brandPrimary: brand.primary, brandAccent: brand.accent, brandDark: brand.dark,
+      slideDuration: slide.duration,
+    };
+    MsLayout.packStudioParams(pObj, new DataView(pBuf), 0);
+    const fP = path.join(tmpDir, `ms_${tc.tag}_p.bin`);
+    fs.writeFileSync(fP, Buffer.from(pBuf));
+
+    const lBuf = new ArrayBuffer(layers.length * lStride);
+    const lDv = new DataView(lBuf);
+    layers.forEach((l, i) => MsLayout.packLayer(l, lDv, i * lStride));
+    const fL = path.join(tmpDir, `ms_${tc.tag}_l.bin`);
+    fs.writeFileSync(fL, Buffer.from(lBuf));
+
+    const tBuf = new ArrayBuffer(MsLayout.LAYOUT.fsTransitionParams.stride);
+    MsLayout.packfsTransitionParams({
+      progress: tc.transP, aspect, time: 1.5, beatPulse: 0.4,
+      accentColor: brand.accent, transition: MsEng.makeTransitionAdt(slide.transition),
+    }, new DataView(tBuf), 0);
+    const fT = path.join(tmpDir, `ms_${tc.tag}_t.bin`);
+    fs.writeFileSync(fT, Buffer.from(tBuf));
+
+    const fRes = path.join(tmpDir, `ms_${tc.tag}_res.bin`);
+    const fRgba = path.join(tmpDir, `ms_${tc.tag}.rgba`);
+    const rJson = JSON.parse(runChecked(wgpuVerifyBin, [
+      'render-motion', msWgsl, String(mw), String(mh),
+      fP, fL, String(layers.length), String(bgCount), String(rStride),
+      fMsdf, String(texW), String(texH), fMedia, String(texW), String(texH),
+      fB0, fB1, fB2, fT, fRes, fRgba,
+    ]).trim());
+
+    // Exact CPU === GPU parity check on evalTimeline across all nested Sum ADTs & Purwgsl.Curves!
+    const psLayers = layers.map(toPsLayer);
+    const psParams = {
+      ...pObj,
+      brandPrimary: psV4(brand.primary), brandAccent: psV4(brand.accent), brandDark: psV4(brand.dark),
+    };
+    const gpuBytes = fs.readFileSync(fRes);
+    const gpuDv = new DataView(gpuBytes.buffer, gpuBytes.byteOffset, gpuBytes.byteLength);
+    let maxErr = 0;
+    for (let i = 0; i < layers.length; i++) {
+      const g = MsLayout.unpackResolvedLayer(gpuDv, i * rStride);
+      const c = MsPS.evalTimeline(psParams)(psLayers)(i);
+      maxErr = Math.max(
+        maxErr,
+        Math.abs(g.pos.value0 - c.pos.value0), Math.abs(g.pos.value1 - c.pos.value1),
+        Math.abs(g.size.value0 - c.size.value0), Math.abs(g.size.value1 - c.size.value1),
+        Math.abs(g.rot - c.rot), Math.abs(g.alpha - c.alpha),
+        Math.abs(g.animU - c.animU), Math.abs(g.maskU - c.maskU),
+      );
+    }
+    assert.ok(Number.isFinite(maxErr) && maxErr < 1e-4, `MotionStudio [${tc.tag}] CPU===GPU mismatch: maxErr=${maxErr}`);
+
+    const pix = fs.readFileSync(fRgba);
+    assert.equal(pix.length, mw * mh * 4);
+    let lit = 0;
+    for (let i = 0; i < pix.length; i += 4) if (pix[i] + pix[i + 1] + pix[i + 2] > 25) lit++;
+    assert.ok(lit > mw * mh * 0.90, `MotionStudio [${tc.tag}] expected richly rendered frame, got lit=${lit}/${mw * mh}`);
+    console.log(`  PASS MotionStudio [${tc.tag}] (${mw}x${mh}, ${layers.length} nested-ADT layers) CPU ≡ GPU ${rJson.adapter} (${rJson.gpuMs.toFixed(2)} ms, max Δ = ${maxErr.toExponential(2)})`);
+  }
+}
+}
+
 console.log('\nALL PURWGSL TESTS PASSED!');

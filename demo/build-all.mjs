@@ -159,6 +159,13 @@ const demos = [
       'polyhedra.cpu.js', 'Polyhedra.purs',
     ],
   },
+  {
+    slug: 'motion-studio',
+    files: [
+      'motion-studio.wgsl', 'motion-studio.layout.js',
+      'motion-studio.cpu.js', 'MotionStudio.purs', 'studio-engine.js',
+    ],
+  },
 ];
 
 for (const demo of demos) {

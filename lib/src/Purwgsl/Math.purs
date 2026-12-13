@@ -3,6 +3,9 @@ module Purwgsl.Math
   , sin
   , cos
   , tan
+  , asin
+  , acos
+  , atan
   , atan2
   , abs
   , minF
@@ -43,6 +46,15 @@ cos = Number.cos
 
 tan :: Number -> Number
 tan = Number.tan
+
+asin :: Number -> Number
+asin = Number.asin
+
+acos :: Number -> Number
+acos = Number.acos
+
+atan :: Number -> Number
+atan = Number.atan
 
 atan2 :: Number -> Number -> Number
 atan2 = Number.atan2

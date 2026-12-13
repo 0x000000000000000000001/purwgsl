@@ -29,7 +29,7 @@ import PureScript.Backend.Optimizer.Substitute (substituteExprType)
 import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
-import Purwgsl.Layout (LayoutBundle, MultiKernelEntryMeta, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
+import Purwgsl.Layout (LayoutBundle, MixedStageEntryMeta, MultiKernelEntryMeta, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
 import Purwgsl.Options (WorkgroupKernelSpec, WorkgroupSize)
 import Purwgsl.Printer (printModule, printType)
 import Purwgsl.Types (NewtypeInfo, StructFieldInfo, StructInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupCompactEnumCtor, lookupProductCtor, lookupRecordByFields, lookupStruct, lookupSumCtor, registerDataDecls, registerNamedRecord, registerNewtypes, resolveExprType, setRegistryEnableF16, stripTypeWrappers)
@@ -43,6 +43,7 @@ type CompileConfig =
   , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
   , fragment :: Maybe String
+  , fragments :: Array String
   , workgroupSize :: WorkgroupSize
   , explicitWorkgroupSize :: Boolean
   , enableF16 :: Boolean
@@ -365,6 +366,8 @@ compileSingleKernel cfg kernelName = do
         [ paramsTy, arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
           _ <- registerNamedRecordCG cfg.paramsName paramsTy
           _ <- registerNamedRecordCG cfg.itemName inItemTy
+          when (cfg.instanceName /= "Instance" && cfg.instanceName /= cfg.itemName) $
+            void (registerNamedRecordCG cfg.instanceName sig.ret)
           pure [ Tuple 1 "buf_in" ]
         [ arrTy, _idxTy ] | Array inItemTy <- stripTypeWrappers arrTy -> do
           _ <- registerNamedRecordCG cfg.itemName inItemTy
@@ -508,12 +511,381 @@ renameVarsInFn renames fn =
     ERef a -> ERef (renameExpr m a)
     other -> other
 
+-- | Unify a single stage's module-scope bindings into an accumulated binding table.
+-- | Identical `(group, name, addrSpace, ty)` bindings share the exact same `@binding(k)`;
+-- | colliding names with different types/address-spaces get a fresh slot and rename map.
+unifyStageBindings
+  :: { bindings :: Array WgslBinding, nextSlot :: Int }
+  -> Array WgslBinding
+  -> { bindings :: Array WgslBinding, usedSlots :: Array Int, nextSlot :: Int, renames :: Map String String }
+unifyStageBindings st stageBindings =
+  foldl
+    (\u b ->
+      case Array.find (\ex -> ex.name == b.name && ex.addrSpace == b.addrSpace && ex.ty == b.ty && ex.group == b.group) u.bindings of
+        Just ex ->
+          u { usedSlots = Array.snoc u.usedSlots ex.binding }
+        Nothing ->
+          let
+            slotCollision = Array.any (\ex -> ex.group == b.group && ex.binding == b.binding) u.bindings
+            nameCollision = Array.any (\ex -> ex.name == b.name) u.bindings
+          in
+            if not slotCollision && not nameCollision then
+              u
+                { bindings = Array.snoc u.bindings b
+                , usedSlots = Array.snoc u.usedSlots b.binding
+                , nextSlot = max u.nextSlot (b.binding + 1)
+                }
+            else
+              let
+                slot = u.nextSlot
+                freshName = if nameCollision then b.name <> "_" <> show slot else b.name
+                nb = b { binding = slot, name = freshName }
+              in
+                u
+                  { bindings = Array.snoc u.bindings nb
+                  , usedSlots = Array.snoc u.usedSlots slot
+                  , nextSlot = slot + 1
+                  , renames = if freshName /= b.name then Map.insert b.name freshName u.renames else u.renames
+                  }
+    )
+    { bindings: st.bindings, usedSlots: [], nextSlot: st.nextSlot, renames: Map.empty }
+    stageBindings
+
+-- | Deduplicate extra structs (e.g. `PurwgslFullscreenVsOut`) by struct name.
+mergeExtraStructs :: Array WgslStruct -> Array WgslStruct -> Array WgslStruct
+mergeExtraStructs existing incoming =
+  foldl
+    (\acc s -> if Array.any (\x -> x.name == s.name) acc then acc else Array.snoc acc s)
+    existing
+    incoming
+
+-- | Compile a mixed-stage single WGSL module uniting `@compute` kernels,
+-- | paired `@vertex` + `@fragment` graphics stages, and fullscreen `@fragment` passes
+-- | sharing all PureScript ADTs, structs, helpers, overrides, and deduplicated bindings.
+compileMixedStageProgram :: CompileConfig -> CG ProgramResult
+compileMixedStageProgram cfg = do
+  let
+    computeNames =
+      if not (Array.null cfg.kernels) then cfg.kernels
+      else Array.fromFoldable cfg.kernel
+    graphicsPair = case cfg.vertex, cfg.fragment of
+      Just vs, Just fs -> Just { vs, fs }
+      _, _ -> Nothing
+    fullscreenFrags =
+      cfg.fragments
+        <> (case cfg.vertex, cfg.fragment of
+          Nothing, Just fs -> [ fs ]
+          _, _ -> [])
+
+  -- 1. Compile all @compute stages
+  acc1 <- foldl
+    (\accM kName -> do
+      st <- accM
+      res <- compileSingleKernel cfg kName
+      let
+        epName = sanitizeIdent kName
+        unified = unifyStageBindings { bindings: st.bindings, nextSlot: st.nextSlot } res.bindings
+        renamedEntries = map (\fn -> renameVarsInFn unified.renames (fn { name = epName })) res.entrypoints
+        stageMeta :: MixedStageEntryMeta
+        stageMeta = case res.shaderMeta of
+          Just (ComputeShaderMeta m) ->
+            { kind: "compute"
+            , name: epName
+            , entryPoint: Just epName
+            , vertexEntryPoint: Nothing
+            , fragmentEntryPoint: Nothing
+            , paramsStruct: m.paramsStruct
+            , itemStruct: m.itemStruct
+            , workgroup: Just m.workgroup
+            , dimensions: m.dimensions
+            , bindings: unified.usedSlots
+            }
+          _ ->
+            { kind: "compute"
+            , name: epName
+            , entryPoint: Just epName
+            , vertexEntryPoint: Nothing
+            , fragmentEntryPoint: Nothing
+            , paramsStruct: Nothing
+            , itemStruct: Nothing
+            , workgroup: Just cfg.workgroupSize
+            , dimensions: if cfg.workgroupSize.z > 1 then 3 else if cfg.workgroupSize.y > 1 then 2 else 1
+            , bindings: unified.usedSlots
+            }
+      pure
+        { extraStructs: mergeExtraStructs st.extraStructs res.extraStructs
+        , bindings: unified.bindings
+        , entrypoints: st.entrypoints <> renamedEntries
+        , uniformStructs: Set.union st.uniformStructs res.uniformStructs
+        , stages: Array.snoc st.stages stageMeta
+        , maxDims: max st.maxDims stageMeta.dimensions
+        , vertexStride: st.vertexStride
+        , vertexAttrs: st.vertexAttrs
+        , hasFullscreenVs: st.hasFullscreenVs
+        , nextSlot: unified.nextSlot
+        }
+    )
+    (pure
+      { extraStructs: []
+      , bindings: []
+      , entrypoints: []
+      , uniformStructs: Set.empty
+      , stages: []
+      , maxDims: 1
+      , vertexStride: Nothing
+      , vertexAttrs: []
+      , hasFullscreenVs: false
+      , nextSlot: 0
+      }
+    )
+    computeNames
+
+  -- 2. Compile optional paired @vertex + @fragment graphics stage
+  acc2 <- case graphicsPair of
+    Nothing -> pure acc1
+    Just { vs, fs } -> do
+      res <- compileSingleGraphics cfg vs fs
+      let
+        vsEp = sanitizeIdent vs <> "_vs"
+        fsEp = sanitizeIdent fs <> "_fs"
+        stageKey = sanitizeIdent fs
+        unified = unifyStageBindings { bindings: acc1.bindings, nextSlot: acc1.nextSlot } res.bindings
+        renamedEntries = map
+          (\fn ->
+            let
+              fnName =
+                if Array.elem "@vertex" fn.attrs then vsEp
+                else if Array.elem "@fragment" fn.attrs then fsEp
+                else fn.name
+            in
+              renameVarsInFn unified.renames (fn { name = fnName })
+          )
+          res.entrypoints
+        { pStruct, vStride, vAttrs } = case res.shaderMeta of
+          Just (GraphicsShaderMeta g) -> { pStruct: g.paramsStruct, vStride: Just g.vertexStride, vAttrs: g.vertexAttrs }
+          _ -> { pStruct: Nothing, vStride: Nothing, vAttrs: [] }
+        stageMeta :: MixedStageEntryMeta
+        stageMeta =
+          { kind: "graphics"
+          , name: stageKey
+          , entryPoint: Nothing
+          , vertexEntryPoint: Just vsEp
+          , fragmentEntryPoint: Just fsEp
+          , paramsStruct: pStruct
+          , itemStruct: Nothing
+          , workgroup: Nothing
+          , dimensions: 2
+          , bindings: unified.usedSlots
+          }
+      pure
+        { extraStructs: mergeExtraStructs acc1.extraStructs res.extraStructs
+        , bindings: unified.bindings
+        , entrypoints: acc1.entrypoints <> renamedEntries
+        , uniformStructs: Set.union acc1.uniformStructs res.uniformStructs
+        , stages: Array.snoc acc1.stages stageMeta
+        , maxDims: acc1.maxDims
+        , vertexStride: vStride
+        , vertexAttrs: vAttrs
+        , hasFullscreenVs: acc1.hasFullscreenVs
+        , nextSlot: unified.nextSlot
+        }
+
+  -- 3. Compile all fullscreen @fragment passes (sharing ONE `@vertex fn vs_fullscreen`)
+  acc3 <- foldl
+    (\accM fragName -> do
+      st <- accM
+      let pName = sanitizeIdent fragName <> "Params"
+      res <- compileSingleFragment cfg fragName pName true
+      let
+        fsEp = sanitizeIdent fragName <> "_fs"
+        stageKey = sanitizeIdent fragName
+        unified = unifyStageBindings { bindings: st.bindings, nextSlot: st.nextSlot } res.bindings
+        filteredEntries = Array.concatMap
+          (\fn ->
+            if Array.elem "@vertex" fn.attrs then
+              if st.hasFullscreenVs then [] else [ fn ]
+            else if Array.elem "@fragment" fn.attrs then
+              [ renameVarsInFn unified.renames (fn { name = fsEp }) ]
+            else
+              [ renameVarsInFn unified.renames fn ]
+          )
+          res.entrypoints
+        pStruct = case res.shaderMeta of
+          Just (FragmentShaderMeta f) -> f.paramsStruct
+          _ -> Nothing
+        stageMeta :: MixedStageEntryMeta
+        stageMeta =
+          { kind: "fragment"
+          , name: stageKey
+          , entryPoint: Nothing
+          , vertexEntryPoint: Just "vs_fullscreen"
+          , fragmentEntryPoint: Just fsEp
+          , paramsStruct: pStruct
+          , itemStruct: Nothing
+          , workgroup: Nothing
+          , dimensions: 2
+          , bindings: unified.usedSlots
+          }
+      pure
+        { extraStructs: mergeExtraStructs st.extraStructs res.extraStructs
+        , bindings: unified.bindings
+        , entrypoints: st.entrypoints <> filteredEntries
+        , uniformStructs: Set.union st.uniformStructs res.uniformStructs
+        , stages: Array.snoc st.stages stageMeta
+        , maxDims: st.maxDims
+        , vertexStride: st.vertexStride
+        , vertexAttrs: st.vertexAttrs
+        , hasFullscreenVs: true
+        , nextSlot: unified.nextSlot
+        }
+    )
+    (pure acc2)
+    fullscreenFrags
+
+  pure
+    { extraStructs: acc3.extraStructs
+    , bindings: acc3.bindings
+    , entrypoints: acc3.entrypoints
+    , uniformStructs: acc3.uniformStructs
+    , shaderMeta: Just $ MixedStageShaderMeta
+        { stages: acc3.stages
+        , maxDimensions: acc3.maxDims
+        , vertexStride: acc3.vertexStride
+        , vertexAttrs: acc3.vertexAttrs
+        }
+    }
+
 compileProgram :: CompileConfig -> Array BackendModule -> CG ProgramResult
 compileProgram cfg modules =
-  if not (Array.null cfg.kernels) then
-    compileMultiKernelProgram cfg cfg.kernels
-  else
-    compileProgramSingle cfg modules
+  let
+    hasCompute = not (Array.null cfg.kernels) || isJust cfg.kernel
+    hasGraphics = isJust cfg.vertex && isJust cfg.fragment
+    hasFrag = isJust cfg.fragment || not (Array.null cfg.fragments)
+    isMixed =
+      not (Array.null cfg.fragments)
+        || (hasCompute && (hasGraphics || hasFrag))
+  in
+    if isMixed then
+      compileMixedStageProgram cfg
+    else if not (Array.null cfg.kernels) then
+      compileMultiKernelProgram cfg cfg.kernels
+    else
+      compileProgramSingle cfg modules
+
+-- | General resource-argument classifier for fragment shaders (both fullscreen & paired graphics):
+-- | Recognizes `(Params ->)? (Texture2D | Texture3D | Sampler | Array T)* -> (Vec2 | Varyings) -> Vec4`.
+classifyFragExprResources
+  :: String
+  -> Array ExprType
+  -> { mbParams :: Maybe ExprType, storageBindings :: Array (Tuple Int String), mbLastArg :: Maybe ExprType }
+classifyFragExprResources bufPrefix args =
+  let
+    n = Array.length args
+    mbLast = Array.index args (n - 1)
+    prefix = if n >= 1 then Array.take (n - 1) args else []
+    isRes t = isTextureExprType t || isSamplerExprType t || (isStorageBufExprType t && not (isAtomicExprType t))
+    splitParams = case Array.uncons prefix of
+      Nothing -> { mbParams: Nothing, resIdxStart: 0, resArgs: [] }
+      Just { head: h, tail: t } ->
+        if isRes h then { mbParams: Nothing, resIdxStart: 0, resArgs: prefix }
+        else { mbParams: Just h, resIdxStart: 1, resArgs: t }
+    valid = Array.all isRes splitParams.resArgs
+    assigned =
+      if not valid then []
+      else
+        (foldl
+          (\acc (Tuple i ty) ->
+            let argIdx = splitParams.resIdxStart + i
+            in
+              if isTextureExprType ty then
+                acc { out = Array.snoc acc.out (Tuple argIdx ("tex_" <> show acc.tIdx)), tIdx = acc.tIdx + 1 }
+              else if isSamplerExprType ty then
+                acc { out = Array.snoc acc.out (Tuple argIdx ("smp_" <> show acc.sIdx)), sIdx = acc.sIdx + 1 }
+              else
+                acc { out = Array.snoc acc.out (Tuple argIdx (bufPrefix <> show acc.bIdx)), bIdx = acc.bIdx + 1 }
+          )
+          { out: [], tIdx: 0, sIdx: 0, bIdx: 0 }
+          (Array.mapWithIndex Tuple splitParams.resArgs)
+        ).out
+  in
+    { mbParams: if valid then splitParams.mbParams else Nothing
+    , storageBindings: assigned
+    , mbLastArg: mbLast
+    }
+
+compileSingleGraphics :: CompileConfig -> String -> String -> CG ProgramResult
+compileSingleGraphics cfg vsName fsName = do
+  let
+    qVs = Qualified (Just cfg.mainModule) (Ident vsName)
+    qFs = Qualified (Just cfg.mainModule) (Ident fsName)
+  st0 <- get
+  initVsStorageBindings <- case Map.lookup qVs st0.globalTypes of
+    Just rawVs -> do
+      let sig = extractFuncSignature rawVs
+      case sig.args of
+        [ paramsTy, arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.instanceName instTy
+          _ <- registerNamedRecordCG cfg.vertexName vertexTy
+          _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+          pure [ Tuple 1 "buf_instances" ]
+        [ arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
+          _ <- registerNamedRecordCG cfg.instanceName instTy
+          _ <- registerNamedRecordCG cfg.vertexName vertexTy
+          _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+          pure [ Tuple 0 "buf_instances" ]
+        [ paramsTy, _iidTy, vertexTy ] -> do
+          _ <- registerNamedRecordCG cfg.paramsName paramsTy
+          _ <- registerNamedRecordCG cfg.vertexName vertexTy
+          _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+          pure []
+        [ firstTy, vertexTy ] -> do
+          case stripTypeWrappers firstTy of
+            Int -> pure unit
+            _ -> void (registerNamedRecordCG cfg.paramsName firstTy)
+          _ <- registerNamedRecordCG cfg.vertexName vertexTy
+          _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+          pure []
+        [ vertexTy ] -> do
+          _ <- registerNamedRecordCG cfg.vertexName vertexTy
+          _ <- registerNamedRecordCG cfg.varyingsName sig.ret
+          pure []
+        _ -> pure []
+    Nothing -> pure []
+  initFsBindings <- case Map.lookup qFs st0.globalTypes of
+    Just rawFs -> do
+      let
+        sig = extractFuncSignature rawFs
+        cls = classifyFragExprResources "buf_fs_" sig.args
+      case cls.mbParams of
+        Just pTy -> void (registerNamedRecordCG cfg.paramsName pTy)
+        Nothing -> pure unit
+      case cls.mbLastArg of
+        Just vTy -> void (registerNamedRecordCG cfg.varyingsName vTy)
+        Nothing -> pure unit
+      pure cls.storageBindings
+    Nothing -> pure []
+
+  vsSig <- ensureFunctionSpec qVs initVsStorageBindings
+  fsSig <- ensureFunctionSpec qFs initFsBindings
+  buildGraphicsEntrypoints vsSig fsSig
+
+compileSingleFragment :: CompileConfig -> String -> String -> Boolean -> CG ProgramResult
+compileSingleFragment cfg fragName preferredParamsName useFullscreenName = do
+  let qFrag = Qualified (Just cfg.mainModule) (Ident fragName)
+  st0 <- get
+  initFragBindings <- case Map.lookup qFrag st0.globalTypes of
+    Just rawSig -> do
+      let
+        sig = extractFuncSignature rawSig
+        cls = classifyFragExprResources "buf_" sig.args
+      case cls.mbParams of
+        Just pTy -> void (registerNamedRecordCG preferredParamsName pTy)
+        Nothing -> pure unit
+      pure cls.storageBindings
+    Nothing -> pure []
+  fnSig <- ensureFunctionSpec qFrag initFragBindings
+  buildFragmentEntrypoints useFullscreenName fnSig
 
 compileProgramSingle :: CompileConfig -> Array BackendModule -> CG ProgramResult
 compileProgramSingle cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.vertex, cfg.fragment of
@@ -523,103 +895,11 @@ compileProgramSingle cfg modules = case cfg.workgroupKernel, cfg.kernel, cfg.ver
   Nothing, Just kernelName, _, _ ->
     compileSingleKernel cfg kernelName
 
-  Nothing, Nothing, Just vsName, Just fsName -> do
-    let
-      qVs = Qualified (Just cfg.mainModule) (Ident vsName)
-      qFs = Qualified (Just cfg.mainModule) (Ident fsName)
-    st0 <- get
-    initVsStorageBindings <- case Map.lookup qVs st0.globalTypes of
-      Just rawVs -> do
-        let sig = extractFuncSignature rawVs
-        case sig.args of
-          [ paramsTy, arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.instanceName instTy
-            _ <- registerNamedRecordCG cfg.vertexName vertexTy
-            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure [ Tuple 1 "buf_instances" ]
-          [ arrTy, _iidTy, vertexTy ] | Array instTy <- stripTypeWrappers arrTy -> do
-            _ <- registerNamedRecordCG cfg.instanceName instTy
-            _ <- registerNamedRecordCG cfg.vertexName vertexTy
-            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure [ Tuple 0 "buf_instances" ]
-          [ paramsTy, _iidTy, vertexTy ] -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.vertexName vertexTy
-            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure []
-          [ firstTy, vertexTy ] -> do
-            case stripTypeWrappers firstTy of
-              Int -> pure unit
-              _ -> void (registerNamedRecordCG cfg.paramsName firstTy)
-            _ <- registerNamedRecordCG cfg.vertexName vertexTy
-            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure []
-          [ vertexTy ] -> do
-            _ <- registerNamedRecordCG cfg.vertexName vertexTy
-            _ <- registerNamedRecordCG cfg.varyingsName sig.ret
-            pure []
-          _ -> pure []
-      Nothing -> pure []
-    initFsBindings <- case Map.lookup qFs st0.globalTypes of
-      Just rawFs -> do
-        let sig = extractFuncSignature rawFs
-        case sig.args of
-          [ paramsTy, tex0Ty, tex1Ty, smpTy, varyingsTy ] | isTextureExprType tex0Ty && isTextureExprType tex1Ty && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure [ Tuple 1 "tex_0", Tuple 2 "tex_1", Tuple 3 "smp_0" ]
-          [ tex0Ty, tex1Ty, smpTy, varyingsTy ] | isTextureExprType tex0Ty && isTextureExprType tex1Ty && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure [ Tuple 0 "tex_0", Tuple 1 "tex_1", Tuple 2 "smp_0" ]
-          [ paramsTy, texTy, smpTy, varyingsTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure [ Tuple 1 "tex_0", Tuple 2 "smp_0" ]
-          [ texTy, smpTy, varyingsTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure [ Tuple 0 "tex_0", Tuple 1 "smp_0" ]
-          [ paramsTy, varyingsTy ] -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure []
-          [ varyingsTy ] -> do
-            _ <- registerNamedRecordCG cfg.varyingsName varyingsTy
-            pure []
-          _ -> pure []
-      Nothing -> pure []
+  Nothing, Nothing, Just vsName, Just fsName ->
+    compileSingleGraphics cfg vsName fsName
 
-    vsSig <- ensureFunctionSpec qVs initVsStorageBindings
-    fsSig <- ensureFunctionSpec qFs initFsBindings
-    buildGraphicsEntrypoints vsSig fsSig
-
-  Nothing, Nothing, Nothing, Just fragName -> do
-    let qFrag = Qualified (Just cfg.mainModule) (Ident fragName)
-    -- Pre-register nice struct name for fragment Params record and detect Texture/Sampler handles.
-    st0 <- get
-    initFragBindings <- case Map.lookup qFrag st0.globalTypes of
-      Just rawSig -> do
-        let sig = extractFuncSignature rawSig
-        case sig.args of
-          [ paramsTy, t0, t1, smpTy, _uvTy ] | isTextureExprType t0 && isTextureExprType t1 && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            pure [ Tuple 1 "tex_0", Tuple 2 "tex_1", Tuple 3 "smp_0" ]
-          [ t0, t1, smpTy, _uvTy ] | isTextureExprType t0 && isTextureExprType t1 && isSamplerExprType smpTy ->
-            pure [ Tuple 0 "tex_0", Tuple 1 "tex_1", Tuple 2 "smp_0" ]
-          [ paramsTy, texTy, smpTy, _uvTy ] | isTextureExprType texTy && isSamplerExprType smpTy -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            pure [ Tuple 1 "tex_0", Tuple 2 "smp_0" ]
-          [ texTy, smpTy, _uvTy ] | isTextureExprType texTy && isSamplerExprType smpTy ->
-            pure [ Tuple 0 "tex_0", Tuple 1 "smp_0" ]
-          [ paramsTy, _uvTy ] -> do
-            _ <- registerNamedRecordCG cfg.paramsName paramsTy
-            pure []
-          args ->
-            detectMultiStorageFragArgs cfg args
-      Nothing -> pure []
-
-    fnSig <- ensureFunctionSpec qFrag initFragBindings
-    buildFragmentEntrypoints fnSig
+  Nothing, Nothing, Nothing, Just fragName ->
+    compileSingleFragment cfg fragName cfg.paramsName false
 
   Nothing, Nothing, Just _, Nothing ->
     failCG "--vertex requires --fragment to emit a complete graphics pipeline."
@@ -699,11 +979,6 @@ isIntExprType raw = case stripTypeWrappers raw of
   ADT "Prim.Int" _ _ -> true
   _ -> false
 
-isVec2ExprType :: ExprType -> Boolean
-isVec2ExprType raw = case stripTypeWrappers raw of
-  ADT "Purwgsl.Vec.Vec2" _ _ -> true
-  _ -> false
-
 isVec2iExprType :: ExprType -> Boolean
 isVec2iExprType raw = case stripTypeWrappers raw of
   ADT "Purwgsl.Vec.Vec2i" _ _ -> true
@@ -771,31 +1046,6 @@ detectMultiStorageComputeArgs cfg args retTy = do
             pure (assignStorageParamNames startIdx bufArgs)
           else
             pure []
-
--- | Detect fullscreen fragment shaders reading arbitrary heterogeneous storage buffers:
--- |   `(Params ->)? Array T_0 -> ... -> Array T_{m-1} -> Vec2 -> Vec4`
-detectMultiStorageFragArgs :: CompileConfig -> Array ExprType -> CG (Array (Tuple Int String))
-detectMultiStorageFragArgs cfg args = do
-  let n = Array.length args
-  if n < 2 || not (isVec2ExprType (fromMaybe Unit (Array.index args (n - 1)))) then
-    pure []
-  else do
-    let prefix = Array.take (n - 1) args
-    case Array.uncons prefix of
-      Nothing -> pure []
-      Just { head: firstArg, tail: restPrefix } -> do
-        let
-          hasParams = not (isStorageBufExprType firstArg)
-          bufArgs = if hasParams then restPrefix else prefix
-          startIdx = if hasParams then 1 else 0
-          isReadOnlyArr t = case stripTypeWrappers t of
-            Array _ -> true
-            _ -> false
-        if not (Array.null bufArgs) && Array.all isReadOnlyArr bufArgs then do
-          when hasParams $ void (registerNamedRecordCG cfg.paramsName firstArg)
-          pure (assignStorageParamNames startIdx bufArgs)
-        else
-          pure []
 
 isConstructorExpr :: NeutralExpr -> Boolean
 isConstructorExpr (NeutralExpr syn) = case syn of
@@ -1962,12 +2212,95 @@ buildComputeEntrypoint cfg sig isVoidReturn =
 -- | Emit a fullscreen triangle `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
 -- | graphics pipeline wrapping a pure PureScript pixel shader (`Params -> Vec2 -> Vec4`
 -- | or `Vec2 -> Vec4`), where `uv` is in `[0, 1] x [0, 1]` top-left to bottom-right.
-buildFragmentEntrypoints :: FnSig -> CG ProgramResult
-buildFragmentEntrypoints sig =
+-- | Generalized fragment resource-argument classifier on resolved `WgslType`s:
+-- | Accepts `(Params ->)? (Texture2D | Texture3D | Sampler | Array T)* -> LastTy -> Vec4`
+-- | with arbitrary numbers of textures (`tex_0..`), samplers (`smp_0..`), and read-only storage arrays (`buf_0..`).
+classifyFragWgslResources
+  :: String
+  -> Int
+  -> Array WgslType
+  -> Maybe
+       { mbParamsTy :: Maybe WgslType
+       , lastTy :: WgslType
+       , resBindings :: Array WgslBinding
+       , texBindings :: Array Int
+       , texDimensions :: Array String
+       , smpBindings :: Array Int
+       }
+classifyFragWgslResources bufPrefix startSlot params =
   let
+    n = Array.length params
+  in
+    case Array.index params (n - 1) of
+      Nothing -> Nothing
+      Just lastTy ->
+        let
+          prefix = Array.take (n - 1) params
+          isRes t = t == TTexture2D || t == TTexture3D || t == TSampler || (isStorageBufWgslType t && not (isAtomicWgslType t))
+          split = case Array.uncons prefix of
+            Nothing -> { mbParamsTy: Nothing, resTys: [] }
+            Just { head: h, tail: t } ->
+              if isRes h then { mbParamsTy: Nothing, resTys: prefix }
+              else { mbParamsTy: Just h, resTys: t }
+        in
+          if not (Array.all isRes split.resTys) then
+            Nothing
+          else
+            let
+              built = foldl
+                (\acc ty ->
+                  let slot = acc.slot
+                  in case ty of
+                    TTexture2D ->
+                      acc
+                        { slot = slot + 1
+                        , resBindings = Array.snoc acc.resBindings { group: 0, binding: slot, addrSpace: Handle, name: "tex_" <> show acc.tIdx, ty }
+                        , texBindings = Array.snoc acc.texBindings slot
+                        , texDimensions = Array.snoc acc.texDimensions "2d"
+                        , tIdx = acc.tIdx + 1
+                        }
+                    TTexture3D ->
+                      acc
+                        { slot = slot + 1
+                        , resBindings = Array.snoc acc.resBindings { group: 0, binding: slot, addrSpace: Handle, name: "tex_" <> show acc.tIdx, ty }
+                        , texBindings = Array.snoc acc.texBindings slot
+                        , texDimensions = Array.snoc acc.texDimensions "3d"
+                        , tIdx = acc.tIdx + 1
+                        }
+                    TSampler ->
+                      acc
+                        { slot = slot + 1
+                        , resBindings = Array.snoc acc.resBindings { group: 0, binding: slot, addrSpace: Handle, name: "smp_" <> show acc.sIdx, ty }
+                        , smpBindings = Array.snoc acc.smpBindings slot
+                        , sIdx = acc.sIdx + 1
+                        }
+                    _ ->
+                      acc
+                        { slot = slot + 1
+                        , resBindings = Array.snoc acc.resBindings { group: 0, binding: slot, addrSpace: StorageRead, name: bufPrefix <> show acc.bIdx, ty }
+                        , bIdx = acc.bIdx + 1
+                        }
+                )
+                { slot: startSlot, resBindings: [], texBindings: [], texDimensions: [], smpBindings: [], tIdx: 0, sIdx: 0, bIdx: 0 }
+                split.resTys
+            in
+              Just
+                { mbParamsTy: split.mbParamsTy
+                , lastTy
+                , resBindings: built.resBindings
+                , texBindings: built.texBindings
+                , texDimensions: built.texDimensions
+                , smpBindings: built.smpBindings
+                }
+
+buildFragmentEntrypoints :: Boolean -> FnSig -> CG ProgramResult
+buildFragmentEntrypoints useFullscreenName sig =
+  let
+    outStructName = if useFullscreenName then "PurwgslFullscreenVsOut" else "PurwgslVsOut"
+    vsEpName = if useFullscreenName then "vs_fullscreen" else "vs_main"
     vsOutStruct :: WgslStruct
     vsOutStruct =
-      { name: "PurwgslVsOut"
+      { name: outStructName
       , doc: Just "Fullscreen triangle vertex-to-fragment interpolants"
       , fields:
           [ { name: "pos", ty: TVec4, align: Nothing, size: Nothing, ioAttr: Just "@builtin(position)" }
@@ -1977,16 +2310,16 @@ buildFragmentEntrypoints sig =
     vsFn :: WgslFn
     vsFn =
       { attrs: [ "@vertex" ]
-      , name: "vs_main"
+      , name: vsEpName
       , params: [ { name: "vid", ty: TU32, builtin: Just "vertex_index" } ]
-      , ret: TStruct "PurwgslVsOut"
+      , ret: TStruct outStructName
       , retAttr: Nothing
       , body:
           [ SLet "x" (Just TF32)
               (EBinOp "-" (ECall "f32" [ EBinOp "<<" (EBinOp "&" (EVar "vid") (ELitU32 1)) (ELitU32 2) ]) (ELitF32 1.0))
           , SLet "y" (Just TF32)
               (EBinOp "-" (ECall "f32" [ EBinOp "<<" (EBinOp "&" (EVar "vid") (ELitU32 2)) (ELitU32 1) ]) (ELitF32 1.0))
-          , SReturn $ Just $ ECall "PurwgslVsOut"
+          , SReturn $ Just $ ECall outStructName
               [ ECall "vec4<f32>" [ EVar "x", EVar "y", ELitF32 0.0, ELitF32 1.0 ]
               , ECall "vec2<f32>"
                   [ EBinOp "*" (EBinOp "+" (EVar "x") (ELitF32 1.0)) (ELitF32 0.5)
@@ -1998,221 +2331,50 @@ buildFragmentEntrypoints sig =
     mkFsFn callExpr =
       { attrs: [ "@fragment" ]
       , name: "fs_main"
-      , params: [ { name: "vs_in", ty: TStruct "PurwgslVsOut", builtin: Nothing } ]
+      , params: [ { name: "vs_in", ty: TStruct outStructName, builtin: Nothing } ]
       , ret: TVec4
       , retAttr: Just "@location(0)"
       , body: [ SReturn (Just callExpr) ]
       }
   in
-    case sig.params, sig.ret of
-      [ paramsTy, t0, t1, TSampler, TVec2 ], TVec4 | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) -> do
-        let
-          uniformNames = case paramsTy of
-            TStruct n -> Set.singleton n
-            _ -> Set.empty
-          d0 = if t0 == TTexture3D then "3d" else "2d"
-          d1 = if t1 == TTexture3D then "3d" else "2d"
-          bindings =
-            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
-            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: t0 }
-            , { group: 0, binding: 2, addrSpace: Handle, name: "tex_1", ty: t1 }
-            , { group: 0, binding: 3, addrSpace: Handle, name: "smp_0", ty: TSampler }
-            ]
-          fsFn = mkFsFn (ECall sig.wgslName [ EVar "u_params", EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: structNameOf paramsTy
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Just 1
-            , textureDimension: Just d0
-            , textureBindings: [ 1, 2 ]
-            , textureDimensions: [ d0, d1 ]
-            , samplerBinding: Just 3
-            }
-        pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: uniformNames, shaderMeta }
-
-      [ t0, t1, TSampler, TVec2 ], TVec4 | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) -> do
-        let
-          d0 = if t0 == TTexture3D then "3d" else "2d"
-          d1 = if t1 == TTexture3D then "3d" else "2d"
-          bindings =
-            [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: t0 }
-            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_1", ty: t1 }
-            , { group: 0, binding: 2, addrSpace: Handle, name: "smp_0", ty: TSampler }
-            ]
-          fsFn = mkFsFn (ECall sig.wgslName [ EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: Nothing
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Just 0
-            , textureDimension: Just d0
-            , textureBindings: [ 0, 1 ]
-            , textureDimensions: [ d0, d1 ]
-            , samplerBinding: Just 2
-            }
-        pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: Set.empty, shaderMeta }
-
-      [ paramsTy, texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
-        let
-          uniformNames = case paramsTy of
-            TStruct n -> Set.singleton n
-            _ -> Set.empty
-          d0 = if texTy == TTexture3D then "3d" else "2d"
-          bindings =
-            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy }
-            , { group: 0, binding: 1, addrSpace: Handle, name: "tex_0", ty: texTy }
-            , { group: 0, binding: 2, addrSpace: Handle, name: "smp_0", ty: TSampler }
-            ]
-          fsFn = mkFsFn (ECall sig.wgslName [ EVar "u_params", EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: structNameOf paramsTy
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Just 1
-            , textureDimension: Just d0
-            , textureBindings: [ 1 ]
-            , textureDimensions: [ d0 ]
-            , samplerBinding: Just 2
-            }
-        pure
-          { extraStructs: [ vsOutStruct ]
-          , bindings
-          , entrypoints: [ vsFn, fsFn ]
-          , uniformStructs: uniformNames
-          , shaderMeta
-          }
-
-      [ texTy, TSampler, TVec2 ], TVec4 | texTy == TTexture2D || texTy == TTexture3D -> do
-        let
-          d0 = if texTy == TTexture3D then "3d" else "2d"
-          bindings =
-            [ { group: 0, binding: 0, addrSpace: Handle, name: "tex_0", ty: texTy }
-            , { group: 0, binding: 1, addrSpace: Handle, name: "smp_0", ty: TSampler }
-            ]
-          fsFn = mkFsFn (ECall sig.wgslName [ EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: Nothing
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Just 0
-            , textureDimension: Just d0
-            , textureBindings: [ 0 ]
-            , textureDimensions: [ d0 ]
-            , samplerBinding: Just 1
-            }
-        pure
-          { extraStructs: [ vsOutStruct ]
-          , bindings
-          , entrypoints: [ vsFn, fsFn ]
-          , uniformStructs: Set.empty
-          , shaderMeta
-          }
-
-      [ paramsTy, TVec2 ], TVec4 -> do
-        let
-          uniformNames = case paramsTy of
-            TStruct n -> Set.singleton n
-            _ -> Set.empty
-          bindings =
-            [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: paramsTy } ]
-          fsFn = mkFsFn (ECall sig.wgslName [ EVar "u_params", EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: structNameOf paramsTy
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Nothing
-            , textureDimension: Nothing
-            , textureBindings: []
-            , textureDimensions: []
-            , samplerBinding: Nothing
-            }
-        pure
-          { extraStructs: [ vsOutStruct ]
-          , bindings
-          , entrypoints: [ vsFn, fsFn ]
-          , uniformStructs: uniformNames
-          , shaderMeta
-          }
-
-      [ TVec2 ], TVec4 -> do
-        let
-          fsFn = mkFsFn (ECall sig.wgslName [ EField (EVar "vs_in") "uv" ])
-          shaderMeta = Just $ FragmentShaderMeta
-            { paramsStruct: Nothing
-            , vertexEntryPoint: "vs_main"
-            , fragmentEntryPoint: "fs_main"
-            , textureBinding: Nothing
-            , textureDimension: Nothing
-            , textureBindings: []
-            , textureDimensions: []
-            , samplerBinding: Nothing
-            }
-        pure
-          { extraStructs: [ vsOutStruct ]
-          , bindings: []
-          , entrypoints: [ vsFn, fsFn ]
-          , uniformStructs: Set.empty
-          , shaderMeta
-          }
-
-      params, TVec4 ->
-        -- General fullscreen fragment shader reading arbitrary heterogeneous storage buffers:
-        --   (Params ->)? Array T_0 -> ... -> Array T_{m-1} -> Vec2 -> Vec4
-        let
-          pn = Array.length params
-          endsWithUv = pn >= 2 && Array.index params (pn - 1) == Just TVec2
-          prefix = if endsWithUv then Array.take (pn - 1) params else []
-          mbFragMulti = case Array.uncons prefix of
-            Nothing -> Nothing
-            Just { head: firstP, tail: restP } ->
-              let
-                hasParams = not (isStorageBufWgslType firstP)
-                bufParams = if hasParams then restP else prefix
-              in
-                if endsWithUv && not (Array.null bufParams) && Array.all (\t -> isStorageBufWgslType t && not (isAtomicWgslType t)) bufParams then
-                  Just { hasParams, paramsTy: firstP, bufParams }
-                else
-                  Nothing
-        in
-          case mbFragMulti of
-            Just fm -> do
-              let
-                uniformNames =
-                  if fm.hasParams then case fm.paramsTy of
-                    TStruct n -> Set.singleton n
-                    _ -> Set.empty
-                  else Set.empty
-                uBinds =
-                  if fm.hasParams then
-                    [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: fm.paramsTy } ]
-                  else []
-                sBinds = assignStorageWgslBindings (Array.length uBinds) fm.bufParams
-                bindings = uBinds <> sBinds
-                callArgs = (if fm.hasParams then [ EVar "u_params" ] else []) <> [ EField (EVar "vs_in") "uv" ]
-                fsFn = mkFsFn (ECall sig.wgslName callArgs)
-                shaderMeta = Just $ FragmentShaderMeta
-                  { paramsStruct: if fm.hasParams then structNameOf fm.paramsTy else Nothing
-                  , vertexEntryPoint: "vs_main"
-                  , fragmentEntryPoint: "fs_main"
-                  , textureBinding: Nothing
-                  , textureDimension: Nothing
-                  , textureBindings: []
-                  , textureDimensions: []
-                  , samplerBinding: Nothing
-                  }
-              pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: uniformNames, shaderMeta }
-            Nothing ->
-              failCG
-                ( "Fragment shader '" <> sig.wgslName
-                    <> "' must have signature `Vec2 -> Vec4`, `Params -> Vec2 -> Vec4`, `(Params ->) Texture -> Sampler -> Vec2 -> Vec4`, or `(Params ->) (Array T ->)+ Vec2 -> Vec4`."
-                )
-
-      _, _ ->
-        failCG
-          ( "Fragment shader '" <> sig.wgslName
-              <> "' must have signature `(Params ->) (Texture2D/3D -> Sampler ->) Vec2 -> Vec4`."
-          )
+    if sig.ret /= TVec4 then
+      failCG ("Fragment shader '" <> sig.wgslName <> "' must return `Vec4` (RGBA color).")
+    else
+      let
+        hasParamPrefix = case Array.head sig.params of
+          Just h -> not (h == TTexture2D || h == TTexture3D || h == TSampler || h == TVec2 || (isStorageBufWgslType h && not (isAtomicWgslType h)))
+          Nothing -> false
+        startSlot = if hasParamPrefix then 1 else 0
+      in
+        case classifyFragWgslResources "buf_" startSlot sig.params of
+          Just cls | cls.lastTy == TVec2 -> do
+            let
+              uniformNames = case cls.mbParamsTy of
+                Just (TStruct n) -> Set.singleton n
+                _ -> Set.empty
+              uBinds = case cls.mbParamsTy of
+                Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
+                Nothing -> []
+              bindings = uBinds <> cls.resBindings
+              callArgs = (if isJust cls.mbParamsTy then [ EVar "u_params" ] else []) <> [ EField (EVar "vs_in") "uv" ]
+              fsFn = mkFsFn (ECall sig.wgslName callArgs)
+              shaderMeta = Just $ FragmentShaderMeta
+                { paramsStruct: cls.mbParamsTy >>= structNameOf
+                , vertexEntryPoint: vsEpName
+                , fragmentEntryPoint: "fs_main"
+                , textureBinding: Array.head cls.texBindings
+                , textureDimension: Array.head cls.texDimensions
+                , textureBindings: cls.texBindings
+                , textureDimensions: cls.texDimensions
+                , samplerBinding: Array.head cls.smpBindings
+                , samplerBindings: cls.smpBindings
+                }
+            pure { extraStructs: [ vsOutStruct ], bindings, entrypoints: [ vsFn, fsFn ], uniformStructs: uniformNames, shaderMeta }
+          _ ->
+            failCG
+              ( "Fragment shader '" <> sig.wgslName
+                  <> "' must have signature `(Params ->)? (Texture2D/3D | Sampler | Array T ->)* Vec2 -> Vec4`."
+              )
 
 -- | Emit a complete dual-stage `@vertex` (`vs_main`) + `@fragment` (`fs_main`)
 -- | graphics pipeline from two PureScript functions sharing `Params` and `Varyings`,
@@ -2236,18 +2398,13 @@ buildGraphicsEntrypoints vsSig fsSig = do
     _ ->
       failCG ("Vertex shader '" <> vsSig.wgslName <> "' must have signature `Vertex -> Varyings`, `Params -> Vertex -> Varyings`, `(Params ->) Int -> Vertex -> Varyings`, or `(Params ->) Array Instance -> Int -> Vertex -> Varyings`.")
   let varyingsTy = vsSig.ret
-  { mbFsParams, fsTexTys, fsInTy } <- case fsSig.params of
-    [ pTy, t0, t1, TSampler, vTy ] | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) ->
-      pure { mbFsParams: Just pTy, fsTexTys: [ t0, t1 ], fsInTy: vTy }
-    [ t0, t1, TSampler, vTy ] | (t0 == TTexture2D || t0 == TTexture3D) && (t1 == TTexture2D || t1 == TTexture3D) ->
-      pure { mbFsParams: Nothing, fsTexTys: [ t0, t1 ], fsInTy: vTy }
-    [ pTy, texTy, TSampler, vTy ] | texTy == TTexture2D || texTy == TTexture3D ->
-      pure { mbFsParams: Just pTy, fsTexTys: [ texTy ], fsInTy: vTy }
-    [ texTy, TSampler, vTy ] | texTy == TTexture2D || texTy == TTexture3D ->
-      pure { mbFsParams: Nothing, fsTexTys: [ texTy ], fsInTy: vTy }
-    [ pTy, vTy ] -> pure { mbFsParams: Just pTy, fsTexTys: [], fsInTy: vTy }
-    [ vTy ] -> pure { mbFsParams: Nothing, fsTexTys: [], fsInTy: vTy }
-    _ -> failCG ("Fragment shader '" <> fsSig.wgslName <> "' must have signature `(Params ->) (Texture2D/3D -> ... -> Sampler ->) Varyings -> Vec4`.")
+  -- Temporarily classify fragment resources starting at slot 0; slots will be shifted by `nextBindSlot` once params/instance are resolved.
+  fsCls0 <- case classifyFragWgslResources "buf_fs_" 0 fsSig.params of
+    Just c -> pure c
+    Nothing -> failCG ("Fragment shader '" <> fsSig.wgslName <> "' must have signature `(Params ->)? (Texture2D/3D | Sampler | Array T ->)* Varyings -> Vec4`.")
+  let
+    mbFsParams = fsCls0.mbParamsTy
+    fsInTy = fsCls0.lastTy
   when (fsSig.ret /= TVec4) $
     failCG ("Fragment shader '" <> fsSig.wgslName <> "' must return `Vec4` (RGBA color).")
   when (fsInTy /= varyingsTy) $
@@ -2356,22 +2513,13 @@ buildGraphicsEntrypoints vsSig fsSig = do
         Just _ -> 1
         Nothing -> 0
       )
-    texBindingsMeta = Array.mapWithIndex
-      (\i texTy ->
-        { slot: nextBindSlot + i
-        , name: "tex_" <> show i
-        , ty: texTy
-        , dim: if texTy == TTexture3D then "3d" else "2d"
-        }
-      )
-      fsTexTys
-    texBindSlots = map _.slot texBindingsMeta
-    texDimStrs = map _.dim texBindingsMeta
+    fsCls = fromMaybe fsCls0 (classifyFragWgslResources "buf_fs_" nextBindSlot fsSig.params)
+    texBindSlots = fsCls.texBindings
+    texDimStrs = fsCls.texDimensions
     texBindSlot = Array.head texBindSlots
     texDimStr = Array.head texDimStrs
-    smpBindSlot =
-      if Array.null texBindingsMeta then Nothing
-      else Just (nextBindSlot + Array.length texBindingsMeta)
+    smpBindSlots = fsCls.smpBindings
+    smpBindSlot = Array.head smpBindSlots
     bindings =
       (case mbParamsTy of
         Just pTy -> [ { group: 0, binding: 0, addrSpace: Uniform, name: "u_params", ty: pTy } ]
@@ -2383,13 +2531,7 @@ buildGraphicsEntrypoints vsSig fsSig = do
           [ { group: 0, binding: slot, addrSpace: StorageRead, name: "buf_instances", ty: TArray instTy Nothing } ]
         _, _ -> []
       )
-      <>
-      map (\tb -> { group: 0, binding: tb.slot, addrSpace: Handle, name: tb.name, ty: tb.ty }) texBindingsMeta
-      <>
-      (case smpBindSlot of
-        Just sSlot -> [ { group: 0, binding: sSlot, addrSpace: Handle, name: "smp_0", ty: TSampler } ]
-        Nothing -> []
-      )
+      <> fsCls.resBindings
     vertexValExpr = ECall vertexStructName (map (\f -> EField (EVar "vs_in") f.wgslName) vertexFields)
     iidExpr = ECall "i32" [ EVar "purwgsl_iid" ]
     vsCallArgs = case mbVsParams, hasInstanceIdx of
@@ -2439,6 +2581,7 @@ buildGraphicsEntrypoints vsSig fsSig = do
       , textureBindings: texBindSlots
       , textureDimensions: texDimStrs
       , samplerBinding: smpBindSlot
+      , samplerBindings: smpBindSlots
       }
   pure
     { extraStructs: [ vsInStruct, vsOutStruct ]
@@ -3476,20 +3619,31 @@ lowerApp scope expectedTy expr = do
                 Just info@{ kind: ProductAdtStruct p } | p.ctorName == ctorName -> Just info
                 _ -> Nothing
               _ -> Nothing
+          let
+            ctorFieldsFor info = case info.kind of
+              SumAdtStruct s -> maybe [] _.fields (Array.find (\c -> c.name == ctorName) s.constructors)
+              ProductAdtStruct p -> p.fields
+              RecordStruct _ -> []
+            lowerCtorArgs fs =
+              traverse
+                (\(Tuple idx aExpr) ->
+                  lowerExpr scope (map _.ty (Array.index fs idx)) aExpr
+                )
+                (Array.mapWithIndex Tuple argExprs)
           case matchedByExpected of
             Just info -> do
-              loweredArgs <- traverse (lowerExpr scope Nothing) argExprs
+              loweredArgs <- lowerCtorArgs (ctorFieldsFor info)
               let preStmts = Array.concatMap _.stmts loweredArgs
               constructAdtFromInfo preStmts info ctorName (map _.expr loweredArgs)
             Nothing -> case lookupSumCtor ctorFqn reg of
               Just { structInfo, ctorIndex } -> do
-                loweredArgs <- traverse (lowerExpr scope Nothing) argExprs
+                loweredArgs <- lowerCtorArgs (ctorFieldsFor structInfo)
                 let preStmts = Array.concatMap _.stmts loweredArgs
                 res <- constructSumCtor structInfo ctorIndex (map _.expr loweredArgs)
                 pure (res { stmts = preStmts <> res.stmts })
               Nothing -> case lookupProductCtor ctorFqn reg of
                 Just info -> do
-                  loweredArgs <- traverse (lowerExpr scope Nothing) argExprs
+                  loweredArgs <- lowerCtorArgs (ctorFieldsFor info)
                   let preStmts = Array.concatMap _.stmts loweredArgs
                   constructAdtFromInfo preStmts info ctorName (map _.expr loweredArgs)
                 Nothing -> do

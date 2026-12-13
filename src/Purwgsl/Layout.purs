@@ -4,6 +4,7 @@ module Purwgsl.Layout
   , LayoutBundle
   , VertexAttrMeta
   , MultiKernelEntryMeta
+  , MixedStageEntryMeta
   , ShaderMeta(..)
   , computeLayouts
   , emitLayoutJs
@@ -71,6 +72,19 @@ type MultiKernelEntryMeta =
   , bindings :: Array Int
   }
 
+type MixedStageEntryMeta =
+  { kind :: String
+  , name :: String
+  , entryPoint :: Maybe String
+  , vertexEntryPoint :: Maybe String
+  , fragmentEntryPoint :: Maybe String
+  , paramsStruct :: Maybe String
+  , itemStruct :: Maybe String
+  , workgroup :: Maybe { x :: Int, y :: Int, z :: Int }
+  , dimensions :: Int
+  , bindings :: Array Int
+  }
+
 data ShaderMeta
   = ComputeShaderMeta
       { paramsStruct :: Maybe String
@@ -98,6 +112,7 @@ data ShaderMeta
       , textureBindings :: Array Int
       , textureDimensions :: Array String
       , samplerBinding :: Maybe Int
+      , samplerBindings :: Array Int
       }
   | GraphicsShaderMeta
       { paramsStruct :: Maybe String
@@ -115,6 +130,13 @@ data ShaderMeta
       , textureBindings :: Array Int
       , textureDimensions :: Array String
       , samplerBinding :: Maybe Int
+      , samplerBindings :: Array Int
+      }
+  | MixedStageShaderMeta
+      { stages :: Array MixedStageEntryMeta
+      , maxDimensions :: Int
+      , vertexStride :: Maybe Int
+      , vertexAttrs :: Array VertexAttrMeta
       }
 
 roundUp :: Int -> Int -> Int
@@ -422,7 +444,8 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
         , "  textureDimensions: [" <> String.joinWith ", " (map (\d -> "\"" <> d <> "\"") f.textureDimensions) <> "],"
         , "  samplerBinding: " <> (case f.samplerBinding of
             Just b -> show b
-            Nothing -> "null")
+            Nothing -> "null") <> ","
+        , "  samplerBindings: [" <> String.joinWith ", " (map show f.samplerBindings) <> "]"
         , "};"
         , ""
         ]
@@ -469,7 +492,8 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
           , "  textureDimensions: [" <> String.joinWith ", " (map (\d -> "\"" <> d <> "\"") g.textureDimensions) <> "],"
           , "  samplerBinding: " <> (case g.samplerBinding of
               Just b -> show b
-              Nothing -> "null")
+              Nothing -> "null") <> ","
+          , "  samplerBindings: [" <> String.joinWith ", " (map show g.samplerBindings) <> "]"
           , "};"
           , ""
           , "export const VERTEX_LAYOUT = {"
@@ -485,6 +509,84 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
           <> [ "}"
              , ""
              ]
+      Just (MixedStageShaderMeta ms) ->
+        let
+          emitStage s =
+            let
+              wgStr = case s.workgroup of
+                Just w -> "{ x: " <> show w.x <> ", y: " <> show w.y <> ", z: " <> show w.z <> " }"
+                Nothing -> "null"
+              bArr = "[" <> String.joinWith ", " (map show s.bindings) <> "]"
+            in
+              "  " <> s.name <> ": { kind: \"" <> s.kind <> "\""
+                <> ", entryPoint: " <> maybeJsonStr s.entryPoint
+                <> ", vertexEntryPoint: " <> maybeJsonStr s.vertexEntryPoint
+                <> ", fragmentEntryPoint: " <> maybeJsonStr s.fragmentEntryPoint
+                <> ", paramsStruct: " <> maybeJsonStr s.paramsStruct
+                <> ", itemStruct: " <> maybeJsonStr s.itemStruct
+                <> ", workgroup: " <> wgStr
+                <> ", dimensions: " <> show s.dimensions
+                <> ", bindings: " <> bArr <> " }"
+          stageNames = "[" <> String.joinWith ", " (map (\s -> "\"" <> s.name <> "\"") ms.stages) <> "]"
+          gridHelper =
+            if ms.maxDimensions >= 2 then
+              [ "export function packGridDims(width, height, depth = 1) {"
+              , "  return new Uint32Array([width >>> 0, height >>> 0, depth >>> 0, 0]);"
+              , "}"
+              , ""
+              ]
+            else []
+          vLayoutLines = case ms.vertexStride of
+            Nothing -> []
+            Just vStride ->
+              let
+                emitAttr a =
+                  "    { shaderLocation: " <> show a.location
+                    <> ", offset: " <> show a.offset
+                    <> ", format: \"" <> a.format <> "\""
+                    <> ", name: \"" <> a.psName <> "\" }"
+                packLines = Array.concatMap
+                  (\a -> emitWriteField bundle.layouts ("val." <> a.psName)
+                    { psName: a.psName
+                    , wgslName: a.name
+                    , ty: a.ty
+                    , isBoolAsU32: false
+                    , enumCtors: Nothing
+                    , offset: a.offset
+                    , align: 4
+                    , size: a.size
+                    , explicitAlign: Nothing
+                    , explicitSize: Nothing
+                    }
+                  )
+                  ms.vertexAttrs
+              in
+                [ "export const VERTEX_LAYOUT = {"
+                , "  arrayStride: " <> show vStride <> ","
+                , "  attributes: ["
+                , String.joinWith ",\n" (map emitAttr ms.vertexAttrs)
+                , "  ]"
+                , "};"
+                , ""
+                , "export function packVertexInput(val, view, base = 0) {"
+                ]
+                <> packLines
+                <> [ "}"
+                   , ""
+                   ]
+        in
+          [ "export const STAGES = {"
+          , String.joinWith ",\n" (map emitStage ms.stages)
+          , "};"
+          , ""
+          , "export const SHADER = {"
+          , "  stage: \"mixed\","
+          , "  mode: \"mixed-stage\","
+          , "  stages: " <> stageNames <> ","
+          , "  dimensions: " <> show ms.maxDimensions
+          , "};"
+          , ""
+          ] <> gridHelper <> vLayoutLines
     vecHelpers =
       [ "function readVec2(v) {"
       , "  if (Array.isArray(v)) return [v[0], v[1]];"

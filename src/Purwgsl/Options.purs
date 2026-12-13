@@ -48,6 +48,7 @@ type CliOptions =
   , workgroupRounds :: Maybe Int
   , vertex :: Maybe String
   , fragment :: Maybe String
+  , fragments :: Array String
   , workgroupSize :: WorkgroupSize
   , explicitWorkgroupSize :: Boolean
   , enableF16 :: Boolean
@@ -86,6 +87,7 @@ defaultOptions =
   , workgroupRounds: Nothing
   , vertex: Nothing
   , fragment: Nothing
+  , fragments: []
   , workgroupSize: { x: 64, y: 1, z: 1 }
   , explicitWorkgroupSize: false
   , enableF16: false
@@ -117,6 +119,7 @@ Options:
   --workgroup-rounds <N>  Fixed round count for workgroup barrier loop (default: u_params.rounds)
   --vertex <name>         Exported pure vertex function (paired with --fragment)
   --fragment <name>       Exported pure fragment function (fullscreen or paired with --vertex)
+  --fragments <f1,f2,...> Multiple fullscreen @fragment entrypoints in one unified WGSL module (combinable with --kernels & --vertex/--fragment)
   --workgroup-size <x[,y[,z]]>  Compute workgroup size (default: 64 for 1D, 8,8 for 2D)
   --enable-f16            Emit WGSL `enable f16;` and lower Purwgsl.Half to native f16/vec4<f16>
   --out-dir <dir>         Output directory for .wgsl and .layout.js (default: dist)
@@ -191,6 +194,12 @@ parseOptions args =
           _ -> Left ("Invalid --workgroup-rounds value '" <> val <> "'. Expected non-negative integer.")
       "--vertex" -> needArg "--vertex" rest \val rest' -> go rest' (opts { vertex = Just val })
       "--fragment" -> needArg "--fragment" rest \val rest' -> go rest' (opts { fragment = Just val })
+      "--fragments" -> needArg "--fragments" rest \val rest' ->
+        let
+          fs = Array.filter (_ /= "") (map String.trim (String.split (Pattern ",") val))
+        in
+          if Array.null fs then Left ("Invalid --fragments value '" <> val <> "'. Expected comma-separated fragment names.")
+          else go rest' (opts { fragments = opts.fragments <> fs })
       "--out-dir" -> needArg "--out-dir" rest \val rest' -> go rest' (opts { outDir = val })
       "--out" -> needArg "--out" rest \val rest' -> go rest' (opts { outWgsl = Just val })
       "--layout" -> needArg "--layout" rest \val rest' -> go rest' (opts { outLayout = Just val })
@@ -236,14 +245,6 @@ parseOptions args =
     | opts.mainModule == "" = Left ("Missing required option --main <Module>\n\n" <> usageText)
     | Just _ <- opts.kernel, not (Array.null opts.kernels) =
         Left "Cannot combine --kernel and --kernels in the same invocation."
-    | not (Array.null opts.kernels), Just _ <- opts.fragment =
-        Left "Cannot combine --kernels and --fragment in the same invocation."
-    | not (Array.null opts.kernels), Just _ <- opts.vertex =
-        Left "Cannot combine --kernels and --vertex in the same invocation."
-    | Just _ <- opts.kernel, Just _ <- opts.fragment =
-        Left "Cannot combine --kernel and --fragment in the same invocation."
-    | Just _ <- opts.kernel, Just _ <- opts.vertex =
-        Left "Cannot combine --kernel and --vertex in the same invocation."
     | Just _ <- opts.vertex, Nothing <- opts.fragment =
         Left "--vertex requires --fragment to emit a complete graphics pipeline."
     | otherwise = Right opts

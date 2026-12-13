@@ -277,7 +277,7 @@
     <!-- LIVE WEBGPU STAGE -->
     <main class="stage-area" id="stage-area">
       <div class="stage-frame" id="stage-frame">
-        <div class="stage-overlay-pill" id="stage-pill">SLIDE 1/5 · KINETIC TITLE · 1920×1080 HD</div>
+        <div class="stage-overlay-pill" id="stage-pill">SLIDE 1/5 · KINETIC TITLE · 2560×1440 2K</div>
         <canvas id="canvas-gpu" class="viewport"></canvas>
         <canvas id="canvas-cpu" class="viewport"></canvas>
         <div class="drop-hint">Drop PNG / JPG to place photo into Media Card!</div>
@@ -452,12 +452,12 @@
     // 2. STUDIO APPLICATION STATE
     // =========================================================================
     const RATIO_DIMS = {
-      '16:9': { w: 1920, h: 1080, aspect: 16 / 9 },
-      '9:16': { w: 1080, h: 1920, aspect: 9 / 16 },
-      '1:1':  { w: 1440, h: 1440, aspect: 1.0 },
+      '16:9': { w: 2560, h: 1440, aspect: 16 / 9 },
+      '9:16': { w: 1440, h: 2560, aspect: 9 / 16 },
+      '1:1':  { w: 1920, h: 1920, aspect: 1.0 },
     };
     const TRANSITION_DUR = 0.68;
-    const MAX_LAYERS = 32;
+    const MAX_LAYERS = 48;
 
     const state = {
       slides: createDefaultStoryboard(),
@@ -720,8 +720,8 @@
         ],
       });
 
-      // Upload fixed 3-pass Half-Res Kawase blur offsets for ultra-smooth 1080p frosted glass
-      const offsets = [1.2, 2.8, 4.8];
+      // Upload fixed 3-pass Half-Res Kawase blur offsets for ultra-smooth 2K frosted glass
+      const offsets = [1.6, 3.6, 6.2];
       offsets.forEach((off, idx) => {
         const ts = idx === 0 ? [1.0 / w, 1.0 / h] : [1.0 / bw, 1.0 / bh];
         layout.packfsKawaseBlurParams({ texelSize: ts, offset: off, tintStrength: 0.0 }, new DataView(g.blurStaging), 0);
@@ -1111,7 +1111,7 @@
           : 'video/webm';
       const stream = canvas.captureStream(60);
       const chunks = [];
-      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 });
+      const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 24_000_000 });
       activeRecorder = rec;
       state.exporting = true;
       state.globalTime = 0.0;
@@ -1421,7 +1421,7 @@
         document.getElementById('scrub-thumb').style.left = `${pctAll}%`;
         const dims = RATIO_DIMS[state.ratio];
         document.getElementById('stage-pill').textContent =
-          `SLIDE ${tl.slideIdx + 1}/5 · ${tl.slide.name.toUpperCase()} · ${dims.w}×${dims.h} HD`;
+          `SLIDE ${tl.slideIdx + 1}/5 · ${tl.slide.name.toUpperCase()} · ${dims.w}×${dims.h} 2K`;
 
         state.slides.forEach((s, idx) => {
           const el = document.getElementById(`sprog-${idx}`);

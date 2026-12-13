@@ -234,7 +234,7 @@ sdQuadBezier pos p0 p1 p2 =
       in
         qx * qx + qy * qy
     res2 =
-      if bb < 0.00002 then
+      if bb < 0.002 then
         let
           dSeg = sdCapsule pos p0 p2 0.0
         in

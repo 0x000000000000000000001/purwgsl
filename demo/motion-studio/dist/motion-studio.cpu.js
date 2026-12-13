@@ -579,7 +579,7 @@ var sdQuadBezier = /* @__PURE__ */ __name(function(pos) {
         var q = kx * (2 * kx * kx - 3 * ky) + kz;
         var h = q * q + 4 * p3;
         var res2 = (function() {
-          var $66 = bb < 2e-5;
+          var $66 = bb < 2e-3;
           if ($66) {
             var dSeg = sdCapsule(pos)(p0)(p2)(0);
             return dSeg * dSeg;
@@ -1239,17 +1239,27 @@ var shadeVectorCurve = /* @__PURE__ */ __name(function(localUv) {
             return function(endOff) {
               return function(thick) {
                 return function(animU) {
-                  var reveal = 1 - smoothstep(animU - 0.02)(animU + 0.015)(localUv.value0);
+                  var quadFade = smoothstep(0)(0.14)(minF(minF(localUv.value0)(1 - localUv.value0))(minF(localUv.value1)(1 - localUv.value1)));
+                  var prog = clampF(animU)(0)(1);
+                  var reveal = 1 - smoothstep(prog - 0.015)(prog + 0.012)(localUv.value0);
+                  var sparkVis = smoothstep(0.02)(0.1)(prog);
+                  var omp = 1 - prog;
                   var p0 = vec2(-halfM.value0 * 0.88)(-halfM.value1 * 0.55);
                   var p1 = vec2(ctrlOff.value0 * halfM.value0)(ctrlOff.value1 * halfM.value1);
                   var p2 = vec2(endOff.value0 * halfM.value0)(endOff.value1 * halfM.value1);
+                  var tipX = omp * omp * p0.value0 + 2 * omp * prog * p1.value0 + prog * prog * p2.value0;
+                  var tipY = omp * omp * p0.value1 + 2 * omp * prog * p1.value1 + prog * prog * p2.value1;
+                  var tipD = length2(sub2(localM)(vec2(tipX)(tipY)));
+                  var sparkCore = exp2(-tipD * 52) * 0.95 * sparkVis;
+                  var sparkHalo = exp2(-tipD * 18) * 0.5 * sparkVis * quadFade;
                   var d = sdQuadBezier(localM)(p0)(p1)(p2);
-                  var glowA = exp2(-maxF(0)(d) * 32) * 0.34 * reveal;
-                  var strokeA = aaFill(d - thick)(18e-4) * reveal;
-                  var outA = maxF(strokeA)(glowA);
+                  var glowA = exp2(-maxF(0)(d) * 32) * 0.42 * reveal * quadFade;
+                  var strokeA = aaFill(d - thick)(14e-4) * reveal;
+                  var outA = clampF(maxF(maxF(strokeA)(glowA))(maxF(sparkCore)(sparkHalo * 0.7)))(0)(1);
+                  var coreA = aaFill(d - thick * 0.36)(2e-3) * reveal;
                   var cB = vec3(colB.value0)(colB.value1)(colB.value2);
                   var cA = vec3(colA.value0)(colA.value1)(colA.value2);
-                  var rgb = mix3(cA)(cB)(localUv.value0);
+                  var rgb = add3(add3(mix3(cA)(cB)(localUv.value0))(scale3(coreA * 0.42 + sparkCore)(vec3(1)(1)(1))))(scale3(sparkHalo)(cB));
                   return vec4(rgb.value0)(rgb.value1)(rgb.value2)(outA);
                 };
               };
@@ -1270,33 +1280,49 @@ var shadeVectorArc = /* @__PURE__ */ __name(function(localM) {
               var pStart = vec2(0)(radius);
               var maxAng = clampF(sweepFrac * clampF(animU)(0)(1))(1e-3)(0.999) * tau2;
               var pEnd = vec2(sin2(maxAng) * radius)(cos2(maxAng) * radius);
-              var tipGlow = exp2(-length2(sub2(localM)(pEnd)) * 18) * 0.45 * (function() {
-                var $94 = animU > 0.05;
-                if ($94) {
+              var tipD = length2(sub2(localM)(pEnd));
+              var tipCore = exp2(-tipD * 58) * 0.85 * (function() {
+                var $115 = animU > 0.05;
+                if ($115) {
                   return 1;
                 }
                 ;
                 return 0;
               })();
+              var tipHalo = exp2(-tipD * 16) * 0.5 * (function() {
+                var $116 = animU > 0.05;
+                if ($116) {
+                  return 1;
+                }
+                ;
+                return 0;
+              })();
+              var distR = length2(localM);
+              var tickBand = aaFill(abs2(distR - (radius + thick * 1.45)) - 4e-3)(14e-4);
               var dTrack = sdRing(localM)(radius)(thick);
-              var trackA = aaFill(dTrack)(18e-4) * 0.24;
-              var capStart = aaFill(sdCircle(sub2(localM)(pStart))(thick))(18e-4);
-              var capEnd = aaFill(sdCircle(sub2(localM)(pEnd))(thick))(18e-4);
+              var trackA = aaFill(dTrack)(14e-4) * 0.22;
+              var capStart = aaFill(sdCircle(sub2(localM)(pStart))(thick))(14e-4);
+              var capEnd = aaFill(sdCircle(sub2(localM)(pEnd))(thick))(14e-4);
               var cB = vec3(colB.value0)(colB.value1)(colB.value2);
               var cA = vec3(colA.value0)(colA.value1)(colA.value2);
               var ang = modF(atan22(localM.value0)(localM.value1) + tau2)(tau2);
               var gradCol = mix3(cA)(cB)(clampF(ang / maxF(0.01)(maxAng))(0)(1));
               var inArc = (function() {
-                var $125 = ang <= maxAng;
-                if ($125) {
+                var $147 = ang <= maxAng;
+                if ($147) {
                   return 1;
                 }
                 ;
                 return 0;
               })();
-              var arcA = maxF(aaFill(dTrack)(18e-4) * inArc)(maxF(capStart)(capEnd));
-              var outA = maxF(trackA)(maxF(arcA)(tipGlow * 0.6));
-              var rgb = add3(mix3(vec3(0.9)(0.95)(1))(gradCol)(clampF(arcA * 1.4)(0)(1)))(scale3(tipGlow)(cB));
+              var arcA = maxF(aaFill(dTrack)(14e-4) * inArc)(maxF(capStart)(capEnd));
+              var coreRidge = aaFill(sdRing(localM)(radius)(thick * 0.32))(4e-3) * inArc * 0.28;
+              var arcCol = add3(gradCol)(scale3(coreRidge)(vec3(1)(1)(1)));
+              var baseRgb = mix3(vec3(0.88)(0.94)(1))(arcCol)(clampF(arcA * 1.25)(0)(1));
+              var rgb = add3(add3(baseRgb)(scale3(tipHalo)(cB)))(scale3(tipCore)(vec3(1)(1)(1)));
+              var tickWave = smoothstep(0.86)(0.98)(cos2(ang * 24));
+              var tickA = tickWave * tickBand * 0.38;
+              var outA = maxF(maxF(trackA)(tickA))(maxF(arcA)(maxF(tipHalo * 0.65)(tipCore)));
               return vec4(rgb.value0)(rgb.value1)(rgb.value2)(outA);
             };
           };
@@ -1314,18 +1340,19 @@ var shadeMsdfText = /* @__PURE__ */ __name(function(atlasTex) {
             return function(pxRange) {
               var cB = vec3(colB.value0)(colB.value1)(colB.value2);
               var cA = vec3(colA.value0)(colA.value1)(colA.value2);
-              var fillCol = mix3(cA)(cB)(localUv.value0);
+              var baseFill = mix3(cA)(cB)(localUv.value0);
+              var fillCol = mix3(baseFill)(vec3(1)(1)(1))(smoothstep(0.7)(0.05)(localUv.value1) * 0.14);
               var av = uvRect.value1 + localUv.value1 * uvRect.value3;
               var au = uvRect.value0 + localUv.value0 * uvRect.value2;
               var s = sample2D(atlasTex)(clampSmp)(vec2(au)(av));
               var msdfRgb = vec3(s.value0)(s.value1)(s.value2);
               var textA = msdfAlpha(msdfRgb)(pxRange);
-              var sSh = sample2D(atlasTex)(clampSmp)(vec2(au - uvRect.value2 * 18e-4)(av - uvRect.value3 * 9e-3));
+              var sSh = sample2D(atlasTex)(clampSmp)(vec2(au - uvRect.value2 * 18e-4)(av - uvRect.value3 * 0.011));
               var shRgb = vec3(sSh.value0)(sSh.value1)(sSh.value2);
-              var shA = msdfAlpha(shRgb)(pxRange * 0.38) * 0.28;
+              var shA = msdfAlpha(shRgb)(pxRange * 0.32) * 0.34;
               var outA = textA + shA * (1 - textA);
               var fgW = textA / maxF(1e-3)(outA);
-              var rgb = mix3(vec3(0.02)(0.03)(0.08))(fillCol)(fgW);
+              var rgb = mix3(vec3(0.015)(0.02)(0.06))(fillCol)(fgW);
               return vec4(rgb.value0)(rgb.value1)(rgb.value2)(outA);
             };
           };
@@ -1347,12 +1374,31 @@ var shadeMediaCard = /* @__PURE__ */ __name(function(params) {
                   var vign = 1 - smoothstep(0.55)(1)(localUv.value1) * 0.28;
                   var kbT = clampF(params.slideTime / maxF(0.5)(params.slideDuration))(0)(1);
                   var zoom = 1 - kbT * 0.11;
-                  var ku = uvRect.value0 + ((localUv.value0 - 0.5) * zoom + 0.5 + (kbT - 0.5) * 0.05) * uvRect.value2;
-                  var kv = uvRect.value1 + ((localUv.value1 - 0.5) * zoom + 0.5) * uvRect.value3;
-                  var s = sample2D(mediaTex)(clampSmp)(vec2(clampF(ku)(2e-3)(0.998))(clampF(kv)(2e-3)(0.998)));
-                  var mRgb = vec3(s.value0)(s.value1)(s.value2);
+                  var hw = maxF(0.01)(halfM.value0);
+                  var hh = maxF(0.01)(halfM.value1);
                   var d = sdRoundedBox(localM)(halfM)(cornerR);
                   var maskA = aaFill(d)(18e-4);
+                  var cardAspect = hw / hh;
+                  var scaleU = (function() {
+                    var $305 = cardAspect < 1;
+                    if ($305) {
+                      return cardAspect;
+                    }
+                    ;
+                    return 1;
+                  })();
+                  var ku = uvRect.value0 + ((localUv.value0 - 0.5) * zoom * scaleU + 0.5 + (kbT - 0.5) * 0.04) * uvRect.value2;
+                  var scaleV = (function() {
+                    var $306 = cardAspect > 1;
+                    if ($306) {
+                      return 1 / cardAspect;
+                    }
+                    ;
+                    return 1;
+                  })();
+                  var kv = uvRect.value1 + ((localUv.value1 - 0.5) * zoom * scaleV + 0.5) * uvRect.value3;
+                  var s = sample2D(mediaTex)(clampSmp)(vec2(clampF(ku)(2e-3)(0.998))(clampF(kv)(2e-3)(0.998)));
+                  var mRgb = vec3(s.value0)(s.value1)(s.value2);
                   var border = aaStroke(d + 22e-4)(22e-4)(15e-4) * 0.42;
                   var rgb = add3(scale3(vign)(mix3(mRgb)(vec3(mRgb.value0 * tRgb.value0)(mRgb.value1 * tRgb.value1)(mRgb.value2 * tRgb.value2))(0.18)))(scale3(border)(vec3(1)(1)(1)));
                   return vec4(rgb.value0)(rgb.value1)(rgb.value2)(maskA);
@@ -1365,36 +1411,56 @@ var shadeMediaCard = /* @__PURE__ */ __name(function(params) {
     };
   };
 }, "shadeMediaCard");
-var shadeGlassCard = /* @__PURE__ */ __name(function(blurTex) {
-  return function(clampSmp) {
-    return function(screenUv) {
-      return function(localM) {
-        return function(halfM) {
-          return function(tintCol) {
-            return function(cornerR) {
-              return function(borderW) {
-                return function(borderCol) {
-                  var tRgb = vec3(tintCol.value0)(tintCol.value1)(tintCol.value2);
-                  var refractUv = add2(screenUv)(scale2(45e-4)(localM));
-                  var hw = maxF(0.05)(halfM.value0);
-                  var hh = maxF(0.05)(halfM.value1);
-                  var rimCatch = smoothstep(-0.2)(1)(localM.value1 / hh * 0.72 - localM.value0 / hw * 0.28);
-                  var topSheen = smoothstep(0.18)(1)(localM.value1 / hh) * 0.16;
-                  var d = sdRoundedBox(localM)(halfM)(cornerR);
-                  var fillA = aaFill(d)(18e-4);
-                  var shadowA = (1 - smoothstep(0)(0.055)(maxF(0)(d))) * 0.3 * (1 - fillA);
-                  var outA = fillA + shadowA * (1 - fillA);
-                  var fgW = fillA / maxF(1e-3)(outA);
-                  var bw = maxF(22e-4)(borderW * 0.55);
-                  var borderMask = aaStroke(d + bw * 0.5)(bw * 0.5)(15e-4);
-                  var bgS = sample2D(blurTex)(clampSmp)(vec2(clampF(refractUv.value0)(2e-3)(0.998))(clampF(refractUv.value1)(2e-3)(0.998)));
-                  var bgRgb = vec3(bgS.value0)(bgS.value1)(bgS.value2);
-                  var frosted = add3(mix3(bgRgb)(tRgb)(tintCol.value3))(scale3(topSheen)(vec3(1)(1)(1)));
-                  var bRgb = vec3(borderCol.value0)(borderCol.value1)(borderCol.value2);
-                  var rimBoost = clampF(borderCol.value3 * (0.68 + rimCatch * 0.72))(0)(1);
-                  var rgb = mix3(frosted)(bRgb)(borderMask * rimBoost);
-                  var outRgb = mix3(vec3(0.02)(0.03)(0.08))(rgb)(fgW);
-                  return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(outA);
+var shadeGlassCard = /* @__PURE__ */ __name(function(params) {
+  return function(blurTex) {
+    return function(clampSmp) {
+      return function(screenUv) {
+        return function(localM) {
+          return function(halfM) {
+            return function(tintCol) {
+              return function(cornerR) {
+                return function(borderW) {
+                  return function(borderCol) {
+                    var tRgb = vec3(tintCol.value0)(tintCol.value1)(tintCol.value2);
+                    var sweepPos = modF(params.slideTime * 0.42 + 0.35)(2.4) - 1.2;
+                    var ry = clampF(screenUv.value1 + localM.value1 * 55e-4)(2e-3)(0.998);
+                    var rx = clampF(screenUv.value0 + localM.value0 * 55e-4)(2e-3)(0.998);
+                    var sR = sample2D(blurTex)(clampSmp)(vec2(rx)(ry));
+                    var hw = maxF(0.05)(halfM.value0);
+                    var nx = localM.value0 / hw;
+                    var hh = maxF(0.05)(halfM.value1);
+                    var ny = localM.value1 / hh;
+                    var rimCatch = smoothstep(-0.25)(1)(ny * 0.72 - nx * 0.32);
+                    var topSheen = smoothstep(0.1)(1)(ny) * 0.17;
+                    var gy = clampF(screenUv.value1 + localM.value1 * 4e-3)(2e-3)(0.998);
+                    var gx = clampF(screenUv.value0 + localM.value0 * 4e-3)(2e-3)(0.998);
+                    var sG = sample2D(blurTex)(clampSmp)(vec2(gx)(gy));
+                    var edgeFade = smoothstep(0)(0.12)(minF(1 - abs2(nx))(1 - abs2(ny)));
+                    var diag = nx * 0.65 - ny * 0.35;
+                    var shimmer = exp2(-(diag - sweepPos) * (diag - sweepPos) * 18) * 0.11;
+                    var d = sdRoundedBox(localM)(halfM)(cornerR);
+                    var dd = maxF(0)(d);
+                    var fillA = aaFill(d)(14e-4);
+                    var shadowA = (1 - smoothstep(0)(0.045)(dd)) * 0.28 * edgeFade * (1 - fillA);
+                    var outA = fillA + shadowA * (1 - fillA);
+                    var fgW = fillA / maxF(1e-3)(outA);
+                    var innerGlow = exp2(-maxF(0)(-d) * 22) * 0.1;
+                    var by = clampF(screenUv.value1 + localM.value1 * 25e-4)(2e-3)(0.998);
+                    var bx = clampF(screenUv.value0 + localM.value0 * 25e-4)(2e-3)(0.998);
+                    var sB = sample2D(blurTex)(clampSmp)(vec2(bx)(by));
+                    var bw = maxF(18e-4)(borderW * 0.48);
+                    var borderMask = aaStroke(d + bw * 0.5)(bw * 0.5)(12e-4);
+                    var bgRgb = vec3(sR.value0)(sG.value1)(sB.value2);
+                    var frostedBase = mix3(bgRgb)(tRgb)(tintCol.value3);
+                    var bRgb = vec3(borderCol.value0)(borderCol.value1)(borderCol.value2);
+                    var rimBoost = clampF(borderCol.value3 * (0.72 + rimCatch * 0.95))(0)(1);
+                    var accRgb = vec3(params.brandAccent.value0)(params.brandAccent.value1)(params.brandAccent.value2);
+                    var frosted = add3(add3(frostedBase)(scale3(topSheen + shimmer)(vec3(1)(1)(1))))(scale3(innerGlow)(accRgb));
+                    var rimCol = mix3(bRgb)(mix3(vec3(1)(1)(1))(accRgb)(0.35))(rimCatch);
+                    var rgb = mix3(frosted)(rimCol)(borderMask * rimBoost);
+                    var outRgb = mix3(vec3(0.015)(0.02)(0.06))(rgb)(fgW);
+                    return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(outA);
+                  };
                 };
               };
             };
@@ -1411,20 +1477,43 @@ var shadeBackdrop = /* @__PURE__ */ __name(function(params) {
         return function(colA) {
           return function(colB) {
             return function(waveAmp) {
-              var w1 = sin2(screenUv.value0 * 3.1 + params.globalTime * 0.65) * cos2(screenUv.value1 * 2.6 - params.globalTime * 0.48) * waveAmp;
-              var w2 = cos2((screenUv.value0 - screenUv.value1) * 3.8 + params.globalTime * 0.52) * waveAmp * 0.65;
-              var patUv = vec2(screenUv.value0 * 8 * params.aspect + params.globalTime * 0.05)(screenUv.value1 * 8 - params.globalTime * 0.035);
+              var w1 = sin2(screenUv.value0 * 3.2 + params.globalTime * 0.58) * cos2(screenUv.value1 * 2.5 - params.globalTime * 0.44) * waveAmp;
+              var w2 = cos2((screenUv.value0 - screenUv.value1) * 3.9 + params.globalTime * 0.48) * waveAmp * 0.68;
+              var w3 = sin2((screenUv.value0 + screenUv.value1) * 2.2 - params.globalTime * 0.35) * waveAmp * 0.45;
+              var pri = vec3(params.brandPrimary.value0)(params.brandPrimary.value1)(params.brandPrimary.value2);
+              var patUv = vec2(screenUv.value0 * 9 * params.aspect + params.globalTime * 0.04)(screenUv.value1 * 9 - params.globalTime * 0.028);
               var patS = sample2D(patTex)(repSmp)(patUv);
-              var patLuma = patS.value3 * 0.095;
-              var orbCenter = vec2(0.74 + sin2(params.globalTime * 0.45) * 0.12)(0.28 + cos2(params.globalTime * 0.38) * 0.1);
-              var orbDist = length2(vec2((screenUv.value0 - orbCenter.value0) * params.aspect)(screenUv.value1 - orbCenter.value1));
-              var orbGlow = exp2(-orbDist * orbDist * 3.4) * (0.34 + params.beatPulse * 0.14);
-              var gradT = clampF(screenUv.value0 * 0.55 + screenUv.value1 * 0.45 + w1 + w2)(0)(1);
+              var patLuma = patS.value3 * 0.085;
+              var o3y = 0.48 + cos2(params.globalTime * 0.31 + 0.8) * 0.16;
+              var o3x = 0.5 + sin2(params.globalTime * 0.28 + 1.4) * 0.26;
+              var o2y = 0.78 + sin2(params.globalTime * 0.4) * 0.11;
+              var o2x = 0.22 + cos2(params.globalTime * 0.34) * 0.14;
+              var o1y = 0.24 + cos2(params.globalTime * 0.36) * 0.11;
+              var o1x = 0.76 + sin2(params.globalTime * 0.42) * 0.14;
+              var gradT = clampF(screenUv.value0 * 0.52 + screenUv.value1 * 0.48 + w1 + w2 + w3)(0)(1);
+              var d3 = length2(vec2((screenUv.value0 - o3x) * params.aspect)(screenUv.value1 - o3y));
+              var g3 = exp2(-d3 * d3 * 4.5) * 0.18;
+              var d2 = length2(vec2((screenUv.value0 - o2x) * params.aspect)(screenUv.value1 - o2y));
+              var g2 = exp2(-d2 * d2 * 2.6) * (0.38 + params.beatPulse * 0.12);
+              var d1 = length2(vec2((screenUv.value0 - o1x) * params.aspect)(screenUv.value1 - o1y));
+              var g1 = exp2(-d1 * d1 * 2.9) * (0.42 + params.beatPulse * 0.16);
               var cB = vec3(colB.value0)(colB.value1)(colB.value2);
               var cA = vec3(colA.value0)(colA.value1)(colA.value2);
+              var beamPos = modF(params.globalTime * 0.14)(1.8) - 0.4;
+              var beamDist = abs2(screenUv.value0 * 0.72 + screenUv.value1 * 0.28 - beamPos);
+              var beam = exp2(-beamDist * beamDist * 26) * 0.11;
               var base = mix3(cA)(cB)(gradT);
+              var b2y = modF(0.62 - params.globalTime * 0.035 + 10)(1);
+              var b2x = modF(0.82 - params.globalTime * 0.018 + 10)(1);
+              var b2d = abs2(length2(vec2((screenUv.value0 - b2x) * params.aspect)(screenUv.value1 - b2y)) - 0.022);
+              var b2g = exp2(-b2d * 110) * 0.14;
+              var b1y = modF(0.85 - params.globalTime * 0.042 + 10)(1);
+              var b1x = modF(0.18 + params.globalTime * 0.025)(1);
+              var b1d = abs2(length2(vec2((screenUv.value0 - b1x) * params.aspect)(screenUv.value1 - b1y)) - 0.032);
+              var b1g = exp2(-b1d * 95) * 0.16;
               var acc = vec3(params.brandAccent.value0)(params.brandAccent.value1)(params.brandAccent.value2);
-              var rgb = add3(add3(base)(scale3(orbGlow)(acc)))(scale3(patLuma)(vec3(1)(1)(1)));
+              var orbs = add3(add3(scale3(g1)(acc))(scale3(g2)(pri)))(scale3(g3 + beam + b1g + b2g)(mix3(acc)(vec3(1)(1)(1))(0.55)));
+              var rgb = add3(add3(base)(orbs))(scale3(patLuma)(vec3(1)(1)(1)));
               return vec4(rgb.value0)(rgb.value1)(rgb.value2)(1);
             };
           };
@@ -1450,7 +1539,7 @@ var fsTransition = /* @__PURE__ */ __name(function(params) {
         return function(uv) {
           var vy = uv.value1 * 2 - 1;
           var vx = uv.value0 * 2 - 1;
-          var vign = 1 - (vx * vx * 0.38 + vy * vy * 0.52) * 0.1;
+          var vign = 1 - (vx * vx * 0.35 + vy * vy * 0.48) * 0.1;
           var p = clampF(params.progress)(0)(1);
           var dither = (fract(sin2(uv.value0 * 1298.98 + uv.value1 * 7823.3) * 43758.5453) - 0.5) / 255;
           var ditherV = vec3(dither)(dither)(dither);
@@ -1458,13 +1547,13 @@ var fsTransition = /* @__PURE__ */ __name(function(params) {
           var colA = sampleRgb(texA)(smp)(uv.value0)(uv.value1);
           var acc = vec3(params.accentColor.value0)(params.accentColor.value1)(params.accentColor.value2);
           var blended = (function() {
-            var $523 = p <= 1e-3;
-            if ($523) {
+            var $577 = p <= 1e-3;
+            if ($577) {
               return colA;
             }
             ;
-            var $524 = p >= 0.999;
-            if ($524) {
+            var $578 = p >= 0.999;
+            if ($578) {
               return colB;
             }
             ;
@@ -1475,20 +1564,29 @@ var fsTransition = /* @__PURE__ */ __name(function(params) {
             if (params.transition instanceof TransWipe) {
               var proj = (uv.value0 - 0.5) * cos2(params.transition.value0) + (uv.value1 - 0.5) * sin2(params.transition.value0) + 0.5;
               var pe = cubicBezier1D(0.65)(0)(0.35)(1)(p);
+              var env = sin2(p * pi2);
               var edge = pe * 1.35 - 0.175;
-              var m = 1 - smoothstep(edge - 0.04)(edge + 0.04)(proj);
-              var streak = exp2(-abs2(proj - edge) * 22) * params.transition.value1 * sin2(p * pi2);
-              return add3(mix3(colA)(colB)(m))(scale3(streak)(acc));
+              var m = 1 - smoothstep(edge - 0.032)(edge + 0.032)(proj);
+              var streak = exp2(-abs2(proj - edge) * 22) * params.transition.value1 * env;
+              var core = exp2(-abs2(proj - edge) * 85) * 0.65 * env;
+              return add3(add3(mix3(colA)(colB)(m))(scale3(streak)(acc)))(scale3(core)(vec3(1)(1)(1)));
             }
             ;
             if (params.transition instanceof TransZoomBlur) {
               var pe = cubicBezier1D(0.72)(0)(0.28)(1)(p);
-              var flash = pow3(sin2(p * pi2))(3) * 0.14;
-              var blurAmt = sin2(p * pi2) * params.transition.value0 * 0.045;
+              var env = sin2(p * pi2);
+              var flash = pow3(env)(3) * 0.16;
+              var blurAmt = env * params.transition.value0 * 0.048;
               var du = (uv.value0 - 0.5) * blurAmt;
               var dv = (uv.value1 - 0.5) * blurAmt;
-              var zA = scale3(0.3333)(add3(add3(sampleRgb(texA)(smp)(uv.value0)(uv.value1))(sampleRgb(texA)(smp)(uv.value0 - du)(uv.value1 - dv)))(sampleRgb(texA)(smp)(uv.value0 - du * 2)(uv.value1 - dv * 2)));
-              var zB = scale3(0.3333)(add3(add3(sampleRgb(texB)(smp)(uv.value0)(uv.value1))(sampleRgb(texB)(smp)(uv.value0 + du)(uv.value1 + dv)))(sampleRgb(texB)(smp)(uv.value0 + du * 2)(uv.value1 + dv * 2)));
+              var b2 = sampleRgb(texB)(smp)(uv.value0 + du * 2.1)(uv.value1 + dv * 2.1);
+              var b1 = sampleRgb(texB)(smp)(uv.value0 + du * 0.7)(uv.value1 + dv * 0.7);
+              var b0 = sampleRgb(texB)(smp)(uv.value0 + du * 1.3)(uv.value1 + dv * 1.3);
+              var zB = vec3(b2.value0)(b0.value1)(b1.value2);
+              var a2 = sampleRgb(texA)(smp)(uv.value0 - du * 2.1)(uv.value1 - dv * 2.1);
+              var a1 = sampleRgb(texA)(smp)(uv.value0 - du * 0.7)(uv.value1 - dv * 0.7);
+              var a0 = sampleRgb(texA)(smp)(uv.value0 - du * 1.3)(uv.value1 - dv * 1.3);
+              var zA = vec3(a2.value0)(a0.value1)(a1.value2);
               return add3(mix3(zA)(zB)(pe))(scale3(flash)(acc));
             }
             ;
@@ -1496,8 +1594,8 @@ var fsTransition = /* @__PURE__ */ __name(function(params) {
               var pe = cubicBezier1D(0.76)(0)(0.24)(1)(p);
               var door = pe * 0.56;
               var shiftV = (function() {
-                var $529 = uv.value1 < 0.5;
-                if ($529) {
+                var $607 = uv.value1 < 0.5;
+                if ($607) {
                   return uv.value1 + door * 0.35;
                 }
                 ;
@@ -1522,9 +1620,12 @@ var fsTransition = /* @__PURE__ */ __name(function(params) {
               return add3(mix3(colA)(colB)(inB))(scale3(ring)(acc));
             }
             ;
-            throw new Error("Failed pattern match at MotionStudio (line 600, column 9 - line 650, column 58): " + [params.transition.constructor.name]);
+            throw new Error("Failed pattern match at MotionStudio (line 693, column 9 - line 753, column 58): " + [params.transition.constructor.name]);
           })();
-          var graded = clamp3(add3(scale3(vign)(blended))(ditherV))(vec3(0)(0)(0))(vec3(1)(1)(1));
+          var vCol = scale3(vign)(blended);
+          var luma = vCol.value0 * 0.299 + vCol.value1 * 0.587 + vCol.value2 * 0.114;
+          var punch = 1 + smoothstep(0.45)(1)(luma) * 0.08;
+          var graded = clamp3(add3(scale3(punch)(vCol))(ditherV))(vec3(0)(0)(0))(vec3(1)(1)(1));
           return vec4(graded.value0)(graded.value1)(graded.value2)(1);
         };
       };
@@ -1600,26 +1701,30 @@ var fsLayer = /* @__PURE__ */ __name(function(params) {
                   }
                   ;
                   if (l.kind instanceof FrostedGlassCard) {
-                    return shadeGlassCard(blurTex)(clampSmp)(v.screenUv)(v.localMetric)(v.halfMetric)(l.colorA)(l.kind.value0)(l.kind.value1)(l.kind.value2);
+                    return shadeGlassCard(params)(blurTex)(clampSmp)(v.screenUv)(v.localMetric)(v.halfMetric)(l.colorA)(l.kind.value0)(l.kind.value1)(l.kind.value2);
                   }
                   ;
                   if (l.kind instanceof VectorPill) {
-                    var sheen = smoothstep(0.5)(0)(v.localUv.value1) * 0.14;
+                    var sheen = smoothstep(0.55)(0)(v.localUv.value1) * 0.2;
                     var d = sdRoundedBox(v.localMetric)(v.halfMetric)(l.kind.value0);
-                    var fillA = aaFill(d)(18e-4);
+                    var fillA = aaFill(d)(14e-4);
+                    var glowA = exp2(-maxF(0)(d) * 34) * 0.22 * (1 - fillA);
+                    var outA = fillA + glowA * (1 - fillA);
+                    var fgW = fillA / maxF(1e-3)(outA);
                     var cB = vec3(l.colorB.value0)(l.colorB.value1)(l.colorB.value2);
                     var cA = vec3(l.colorA.value0)(l.colorA.value1)(l.colorA.value2);
-                    var grad = mix3(cA)(cB)(v.localUv.value0 * 0.7 + v.localUv.value1 * 0.3);
+                    var grad = mix3(cA)(cB)(v.localUv.value0 * 0.65 + (1 - v.localUv.value1) * 0.35);
                     var borderM = (function() {
-                      var $627 = l.kind.value1 > 1e-3;
-                      if ($627) {
-                        return aaStroke(d + l.kind.value1 * 0.35)(l.kind.value1 * 0.35)(15e-4);
+                      var $717 = l.kind.value1 > 8e-4;
+                      if ($717) {
+                        return aaStroke(d + l.kind.value1 * 0.32)(l.kind.value1 * 0.32)(12e-4);
                       }
                       ;
                       return 0;
                     })();
-                    var rgb = mix3(add3(grad)(scale3(sheen)(vec3(1)(1)(1))))(vec3(1)(1)(1))(borderM * 0.45);
-                    return vec4(rgb.value0)(rgb.value1)(rgb.value2)(fillA);
+                    var pillCol = mix3(add3(grad)(scale3(sheen)(vec3(1)(1)(1))))(vec3(1)(1)(1))(borderM * 0.58);
+                    var rgb = mix3(grad)(pillCol)(fgW);
+                    return vec4(rgb.value0)(rgb.value1)(rgb.value2)(outA);
                   }
                   ;
                   if (l.kind instanceof VectorArc) {
@@ -1638,7 +1743,7 @@ var fsLayer = /* @__PURE__ */ __name(function(params) {
                     return shadeMediaCard(params)(mediaTex)(clampSmp)(v.localUv)(v.localMetric)(v.halfMetric)(l.colorA)(l.kind.value0)(l.kind.value1);
                   }
                   ;
-                  throw new Error("Failed pattern match at MotionStudio (line 496, column 11 - line 528, column 109): " + [l.kind.constructor.name]);
+                  throw new Error("Failed pattern match at MotionStudio (line 583, column 11 - line 621, column 109): " + [l.kind.constructor.name]);
                 })();
                 var finalA = clampF(raw.value3 * v.alpha * maskCov)(0)(1);
                 var boosted = (function() {
@@ -1658,7 +1763,7 @@ var fsLayer = /* @__PURE__ */ __name(function(params) {
                     return scale3(0.78)(vec3(raw.value0)(raw.value1)(raw.value2));
                   }
                   ;
-                  throw new Error("Failed pattern match at MotionStudio (line 535, column 15 - line 539, column 51): " + [l.blend.constructor.name]);
+                  throw new Error("Failed pattern match at MotionStudio (line 628, column 15 - line 632, column 51): " + [l.blend.constructor.name]);
                 })();
                 return vec4(boosted.value0)(boosted.value1)(boosted.value2)(finalA);
               };
@@ -1701,8 +1806,8 @@ var evalTimeline = /* @__PURE__ */ __name(function(params) {
     return function(idx) {
       var l = index(layers)(idx);
       var outFade = (function() {
-        var $710 = l.tOutStart > 0.01 && params.slideTime > l.tOutStart;
-        if ($710) {
+        var $800 = l.tOutStart > 0.01 && params.slideTime > l.tOutStart;
+        if ($800) {
           return 1 - smoothstep(l.tOutStart)(l.tOutStart + 0.32)(params.slideTime);
         }
         ;
@@ -1712,8 +1817,8 @@ var evalTimeline = /* @__PURE__ */ __name(function(params) {
       var dur = maxF(1e-3)(l.tDur);
       var normIn = clampF(elapsed / dur)(0)(1);
       var uIn = (function() {
-        var $711 = elapsed <= 0;
-        if ($711) {
+        var $801 = elapsed <= 0;
+        if ($801) {
           return 0;
         }
         ;
@@ -1727,8 +1832,8 @@ var evalTimeline = /* @__PURE__ */ __name(function(params) {
       var alphaFade = mix(l.alpha0)(l.alpha1)(clampF(normIn * 1.45)(0)(1));
       var curAlpha = clampF(alphaFade * outFade)(0)(1);
       var visAlpha = (function() {
-        var $712 = elapsed < 0;
-        if ($712) {
+        var $802 = elapsed < 0;
+        if ($802) {
           return 0;
         }
         ;

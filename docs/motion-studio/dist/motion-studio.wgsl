@@ -323,9 +323,17 @@ fn vsLayer(params: StudioParams, iid: i32, v: QuadVertex) -> LayerVaryings {
 }
 
 fn shadeBackdrop(params: StudioParams, screenUv: vec2<f32>, colA: vec4<f32>, colB: vec4<f32>, waveAmp: f32) -> vec4<f32> {
-  let orbCenter: vec2<f32> = vec2<f32>(0.74 + (sin(params.globalTime * 0.45) * 0.12), 0.28 + (cos(params.globalTime * 0.38) * 0.1));
-  let orbDist: f32 = length(vec2<f32>((screenUv.x - orbCenter.x) * params.aspect, screenUv.y - orbCenter.y));
-  let rgb: vec3<f32> = (mix(vec3<f32>(colA.x, colA.y, colA.z), vec3<f32>(colB.x, colB.y, colB.z), clamp((((screenUv.x * 0.55) + (screenUv.y * 0.45)) + ((sin((screenUv.x * 3.1) + (params.globalTime * 0.65)) * cos((screenUv.y * 2.6) - (params.globalTime * 0.48))) * waveAmp)) + ((cos(((screenUv.x - screenUv.y) * 3.8) + (params.globalTime * 0.52)) * waveAmp) * 0.65), 0.0, 1.0)) + (vec3<f32>(params.brandAccent.x, params.brandAccent.y, params.brandAccent.z) * (exp(((-orbDist) * orbDist) * 3.4) * (0.34 + (params.beatPulse * 0.14))))) + (vec3<f32>(1.0, 1.0, 1.0) * (textureSampleLevel(tex_1, smp_1, vec2<f32>(((screenUv.x * 8.0) * params.aspect) + (params.globalTime * 0.05), (screenUv.y * 8.0) - (params.globalTime * 0.035)), 0.0).w * 0.095));
+  let d3: f32 = length(vec2<f32>((screenUv.x - (0.5 + (sin((params.globalTime * 0.28) + 1.4) * 0.26))) * params.aspect, screenUv.y - (0.48 + (cos((params.globalTime * 0.31) + 0.8) * 0.16))));
+  let d2: f32 = length(vec2<f32>((screenUv.x - (0.22 + (cos(params.globalTime * 0.34) * 0.14))) * params.aspect, screenUv.y - (0.78 + (sin(params.globalTime * 0.4) * 0.11))));
+  let d1: f32 = length(vec2<f32>((screenUv.x - (0.76 + (sin(params.globalTime * 0.42) * 0.14))) * params.aspect, screenUv.y - (0.24 + (cos(params.globalTime * 0.36) * 0.11))));
+  let tmp: f32 = params.globalTime * 0.14;
+  let beamDist: f32 = abs(((screenUv.x * 0.72) + (screenUv.y * 0.28)) - ((tmp - (1.8 * floor(tmp / 1.8))) - 0.4));
+  let acc: vec3<f32> = vec3<f32>(params.brandAccent.x, params.brandAccent.y, params.brandAccent.z);
+  let tmp_1: f32 = 0.18 + (params.globalTime * 0.025);
+  let tmp_2: f32 = (0.85 - (params.globalTime * 0.042)) + 10.0;
+  let tmp_3: f32 = (0.82 - (params.globalTime * 0.018)) + 10.0;
+  let tmp_4: f32 = (0.62 - (params.globalTime * 0.035)) + 10.0;
+  let rgb: vec3<f32> = (mix(vec3<f32>(colA.x, colA.y, colA.z), vec3<f32>(colB.x, colB.y, colB.z), clamp(((((screenUv.x * 0.52) + (screenUv.y * 0.48)) + ((sin((screenUv.x * 3.2) + (params.globalTime * 0.58)) * cos((screenUv.y * 2.5) - (params.globalTime * 0.44))) * waveAmp)) + ((cos(((screenUv.x - screenUv.y) * 3.9) + (params.globalTime * 0.48)) * waveAmp) * 0.68)) + ((sin(((screenUv.x + screenUv.y) * 2.2) - (params.globalTime * 0.35)) * waveAmp) * 0.45), 0.0, 1.0)) + (((acc * (exp(((-d1) * d1) * 2.9) * (0.42 + (params.beatPulse * 0.16)))) + (vec3<f32>(params.brandPrimary.x, params.brandPrimary.y, params.brandPrimary.z) * (exp(((-d2) * d2) * 2.6) * (0.38 + (params.beatPulse * 0.12))))) + (mix(acc, vec3<f32>(1.0, 1.0, 1.0), 0.55) * ((((exp(((-d3) * d3) * 4.5) * 0.18) + (exp(((-beamDist) * beamDist) * 26.0) * 0.11)) + (exp((-abs(length(vec2<f32>((screenUv.x - (tmp_1 - (1.0 * floor(tmp_1 / 1.0)))) * params.aspect, screenUv.y - (tmp_2 - (1.0 * floor(tmp_2 / 1.0))))) - 0.032)) * 95.0) * 0.16)) + (exp((-abs(length(vec2<f32>((screenUv.x - (tmp_3 - (1.0 * floor(tmp_3 / 1.0)))) * params.aspect, screenUv.y - (tmp_4 - (1.0 * floor(tmp_4 / 1.0))))) - 0.022)) * 110.0) * 0.14))))) + (vec3<f32>(1.0, 1.0, 1.0) * (textureSampleLevel(tex_1, smp_1, vec2<f32>(((screenUv.x * 9.0) * params.aspect) + (params.globalTime * 0.04), (screenUv.y * 9.0) - (params.globalTime * 0.028)), 0.0).w * 0.085));
   return vec4<f32>(rgb.x, rgb.y, rgb.z, 1.0);
 }
 
@@ -343,41 +351,54 @@ fn Curves_aaFill(d: f32, aaWidth: f32) -> f32 {
   return 1.0 - smoothstep(-w, w, d);
 }
 
-fn shadeGlassCard(screenUv: vec2<f32>, localM: vec2<f32>, halfM: vec2<f32>, tintCol: vec4<f32>, cornerR: f32, borderW: f32, borderCol: vec4<f32>) -> vec4<f32> {
-  let refractUv: vec2<f32> = screenUv + (localM * 0.0045);
-  let hh: f32 = max(0.05, halfM.y);
+fn shadeGlassCard(params: StudioParams, screenUv: vec2<f32>, localM: vec2<f32>, halfM: vec2<f32>, tintCol: vec4<f32>, cornerR: f32, borderW: f32, borderCol: vec4<f32>) -> vec4<f32> {
+  var sweepPos: f32;
+  let tmp: f32 = (params.slideTime * 0.42) + 0.35;
+  sweepPos = (tmp - (2.4 * floor(tmp / 2.4))) - 1.2;
+  let nx: f32 = localM.x / max(0.05, halfM.x);
+  let ny: f32 = localM.y / max(0.05, halfM.y);
+  let rimCatch: f32 = smoothstep(-0.25, 1.0, (ny * 0.72) - (nx * 0.32));
+  let diag: f32 = (nx * 0.65) - (ny * 0.35);
   let d: f32 = Curves_sdRoundedBox(localM, halfM, cornerR);
-  let fillA: f32 = Curves_aaFill(d, 0.0018);
-  let outA: f32 = fillA + ((((1.0 - smoothstep(0.0, 0.055, max(0.0, d))) * 0.3) * (1.0 - fillA)) * (1.0 - fillA));
-  let bw: f32 = max(0.0022, borderW * 0.55);
-  let bgS: vec4<f32> = textureSampleLevel(tex_2, smp_0, vec2<f32>(clamp(refractUv.x, 0.002, 0.998), clamp(refractUv.y, 0.002, 0.998)), 0.0);
-  let outRgb: vec3<f32> = mix(vec3<f32>(0.02, 0.03, 0.08), mix(mix(vec3<f32>(bgS.x, bgS.y, bgS.z), vec3<f32>(tintCol.x, tintCol.y, tintCol.z), tintCol.w) + (vec3<f32>(1.0, 1.0, 1.0) * (smoothstep(0.18, 1.0, localM.y / hh) * 0.16)), vec3<f32>(borderCol.x, borderCol.y, borderCol.z), Curves_aaFill(abs(d + (bw * 0.5)) - (bw * 0.5), 0.0015) * clamp(borderCol.w * (0.68 + (smoothstep(-0.2, 1.0, ((localM.y / hh) * 0.72) - ((localM.x / max(0.05, halfM.x)) * 0.28)) * 0.72)), 0.0, 1.0)), fillA / max(0.001, outA));
+  let fillA: f32 = Curves_aaFill(d, 0.0014);
+  let outA: f32 = fillA + (((((1.0 - smoothstep(0.0, 0.045, max(0.0, d))) * 0.28) * smoothstep(0.0, 0.12, min(1.0 - abs(nx), 1.0 - abs(ny)))) * (1.0 - fillA)) * (1.0 - fillA));
+  let bw: f32 = max(0.0018, borderW * 0.48);
+  let accRgb: vec3<f32> = vec3<f32>(params.brandAccent.x, params.brandAccent.y, params.brandAccent.z);
+  let outRgb: vec3<f32> = mix(vec3<f32>(0.015, 0.02, 0.06), mix((mix(vec3<f32>(textureSampleLevel(tex_2, smp_0, vec2<f32>(clamp(screenUv.x + (localM.x * 0.0055), 0.002, 0.998), clamp(screenUv.y + (localM.y * 0.0055), 0.002, 0.998)), 0.0).x, textureSampleLevel(tex_2, smp_0, vec2<f32>(clamp(screenUv.x + (localM.x * 0.004), 0.002, 0.998), clamp(screenUv.y + (localM.y * 0.004), 0.002, 0.998)), 0.0).y, textureSampleLevel(tex_2, smp_0, vec2<f32>(clamp(screenUv.x + (localM.x * 0.0025), 0.002, 0.998), clamp(screenUv.y + (localM.y * 0.0025), 0.002, 0.998)), 0.0).z), vec3<f32>(tintCol.x, tintCol.y, tintCol.z), tintCol.w) + (vec3<f32>(1.0, 1.0, 1.0) * ((smoothstep(0.1, 1.0, ny) * 0.17) + (exp(((-(diag - sweepPos)) * (diag - sweepPos)) * 18.0) * 0.11)))) + (accRgb * (exp((-max(0.0, -d)) * 22.0) * 0.1)), mix(vec3<f32>(borderCol.x, borderCol.y, borderCol.z), mix(vec3<f32>(1.0, 1.0, 1.0), accRgb, 0.35), rimCatch), Curves_aaFill(abs(d + (bw * 0.5)) - (bw * 0.5), 0.0012) * clamp(borderCol.w * (0.72 + (rimCatch * 0.95)), 0.0, 1.0)), fillA / max(0.001, outA));
   return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, outA);
 }
 
 fn shadeVectorArc(localM: vec2<f32>, colA: vec4<f32>, colB: vec4<f32>, radius: f32, thick: f32, sweepFrac: f32, animU: f32) -> vec4<f32> {
   let maxAng: f32 = clamp(sweepFrac * clamp(animU, 0.0, 1.0), 0.001, 0.999) * 6.283185307179586;
   let pEnd: vec2<f32> = vec2<f32>(sin(maxAng) * radius, cos(maxAng) * radius);
+  let tipD: f32 = length(localM - pEnd);
   var _val7: f32;
   if (animU > 0.05) {
     _val7 = 1.0;
   } else {
     _val7 = 0.0;
   }
-  let tipGlow: f32 = (exp((-length(localM - pEnd)) * 18.0) * 0.45) * _val7;
-  let dTrack: f32 = abs(length(localM) - radius) - thick;
-  let cB: vec3<f32> = vec3<f32>(colB.x, colB.y, colB.z);
-  let tmp: f32 = atan2(localM.x, localM.y) + 6.283185307179586;
-  let ang: f32 = tmp - (6.283185307179586 * floor(tmp / 6.283185307179586));
+  let tipCore: f32 = (exp((-tipD) * 58.0) * 0.85) * _val7;
   var _val8: f32;
-  if (ang <= maxAng) {
+  if (animU > 0.05) {
     _val8 = 1.0;
   } else {
     _val8 = 0.0;
   }
-  let arcA: f32 = max(Curves_aaFill(dTrack, 0.0018) * _val8, max(Curves_aaFill(length(localM - vec2<f32>(0.0, radius)) - thick, 0.0018), Curves_aaFill(length(localM - pEnd) - thick, 0.0018)));
-  let rgb: vec3<f32> = mix(vec3<f32>(0.9, 0.95, 1.0), mix(vec3<f32>(colA.x, colA.y, colA.z), cB, clamp(ang / max(0.01, maxAng), 0.0, 1.0)), clamp(arcA * 1.4, 0.0, 1.0)) + (cB * tipGlow);
-  return vec4<f32>(rgb.x, rgb.y, rgb.z, max(Curves_aaFill(dTrack, 0.0018) * 0.24, max(arcA, tipGlow * 0.6)));
+  let tipHalo: f32 = (exp((-tipD) * 16.0) * 0.5) * _val8;
+  let dTrack: f32 = abs(length(localM) - radius) - thick;
+  let cB: vec3<f32> = vec3<f32>(colB.x, colB.y, colB.z);
+  let tmp: f32 = atan2(localM.x, localM.y) + 6.283185307179586;
+  let ang: f32 = tmp - (6.283185307179586 * floor(tmp / 6.283185307179586));
+  var inArc: f32;
+  if (ang <= maxAng) {
+    inArc = 1.0;
+  } else {
+    inArc = 0.0;
+  }
+  let arcA: f32 = max(Curves_aaFill(dTrack, 0.0014) * inArc, max(Curves_aaFill(length(localM - vec2<f32>(0.0, radius)) - thick, 0.0014), Curves_aaFill(length(localM - pEnd) - thick, 0.0014)));
+  let rgb: vec3<f32> = (mix(vec3<f32>(0.88, 0.94, 1.0), mix(vec3<f32>(colA.x, colA.y, colA.z), cB, clamp(ang / max(0.01, maxAng), 0.0, 1.0)) + (vec3<f32>(1.0, 1.0, 1.0) * ((Curves_aaFill(abs(length(localM) - radius) - (thick * 0.32), 0.004) * inArc) * 0.28)), clamp(arcA * 1.25, 0.0, 1.0)) + (cB * tipHalo)) + (vec3<f32>(1.0, 1.0, 1.0) * tipCore);
+  return vec4<f32>(rgb.x, rgb.y, rgb.z, max(max(Curves_aaFill(dTrack, 0.0014) * 0.22, (smoothstep(0.86, 0.98, cos(ang * 24.0)) * Curves_aaFill(abs(length(localM) - (radius + (thick * 1.45))) - 0.004, 0.0014)) * 0.38), max(arcA, max(tipHalo * 0.65, tipCore))));
 }
 
 fn Curves_sdCapsule(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
@@ -406,7 +427,7 @@ fn Curves_sdQuadBezier(pos: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f3
   let q: f32 = (kx * (((2.0 * kx) * kx) - (3.0 * ky))) + (kk * ((dx * ax) + (dy * ay)));
   let h: f32 = (q * q) + (((4.0 * p) * p) * p);
   var _val9: f32;
-  if (bb < 0.00002) {
+  if (bb < 0.002) {
     let dSeg: f32 = Curves_sdCapsule(pos, p0, p2, 0.0);
     _val9 = dSeg * dSeg;
   } else if (h >= 0.0) {
@@ -441,10 +462,21 @@ fn Curves_sdQuadBezier(pos: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f3
 }
 
 fn shadeVectorCurve(localUv: vec2<f32>, localM: vec2<f32>, halfM: vec2<f32>, colA: vec4<f32>, colB: vec4<f32>, ctrlOff: vec2<f32>, endOff: vec2<f32>, thick: f32, animU: f32) -> vec4<f32> {
-  let reveal: f32 = 1.0 - smoothstep(animU - 0.02, animU + 0.015, localUv.x);
-  let d: f32 = Curves_sdQuadBezier(localM, vec2<f32>((-halfM.x) * 0.88, (-halfM.y) * 0.55), vec2<f32>(ctrlOff.x * halfM.x, ctrlOff.y * halfM.y), vec2<f32>(endOff.x * halfM.x, endOff.y * halfM.y));
-  let rgb: vec3<f32> = mix(vec3<f32>(colA.x, colA.y, colA.z), vec3<f32>(colB.x, colB.y, colB.z), localUv.x);
-  return vec4<f32>(rgb.x, rgb.y, rgb.z, max(Curves_aaFill(d - thick, 0.0018) * reveal, (exp((-max(0.0, d)) * 32.0) * 0.34) * reveal));
+  let quadFade: f32 = smoothstep(0.0, 0.14, min(min(localUv.x, 1.0 - localUv.x), min(localUv.y, 1.0 - localUv.y)));
+  let prog: f32 = clamp(animU, 0.0, 1.0);
+  let reveal: f32 = 1.0 - smoothstep(prog - 0.015, prog + 0.012, localUv.x);
+  let sparkVis: f32 = smoothstep(0.02, 0.1, prog);
+  let omp: f32 = 1.0 - prog;
+  let p0: vec2<f32> = vec2<f32>((-halfM.x) * 0.88, (-halfM.y) * 0.55);
+  let p1: vec2<f32> = vec2<f32>(ctrlOff.x * halfM.x, ctrlOff.y * halfM.y);
+  let p2: vec2<f32> = vec2<f32>(endOff.x * halfM.x, endOff.y * halfM.y);
+  let tipD: f32 = length(localM - vec2<f32>((((omp * omp) * p0.x) + (((2.0 * omp) * prog) * p1.x)) + ((prog * prog) * p2.x), (((omp * omp) * p0.y) + (((2.0 * omp) * prog) * p1.y)) + ((prog * prog) * p2.y)));
+  let sparkCore: f32 = (exp((-tipD) * 52.0) * 0.95) * sparkVis;
+  let sparkHalo: f32 = ((exp((-tipD) * 18.0) * 0.5) * sparkVis) * quadFade;
+  let d: f32 = Curves_sdQuadBezier(localM, p0, p1, p2);
+  let cB: vec3<f32> = vec3<f32>(colB.x, colB.y, colB.z);
+  let rgb: vec3<f32> = (mix(vec3<f32>(colA.x, colA.y, colA.z), cB, localUv.x) + (vec3<f32>(1.0, 1.0, 1.0) * (((Curves_aaFill(d - (thick * 0.36), 0.002) * reveal) * 0.42) + sparkCore))) + (cB * sparkHalo);
+  return vec4<f32>(rgb.x, rgb.y, rgb.z, clamp(max(max(Curves_aaFill(d - thick, 0.0014) * reveal, ((exp((-max(0.0, d)) * 32.0) * 0.42) * reveal) * quadFade), max(sparkCore, sparkHalo * 0.7)), 0.0, 1.0));
 }
 
 fn Curves_median3(r: f32, g: f32, b: f32) -> f32 {
@@ -460,9 +492,9 @@ fn shadeMsdfText(localUv: vec2<f32>, colA: vec4<f32>, colB: vec4<f32>, uvRect: v
   let au: f32 = uvRect.x + (localUv.x * uvRect.z);
   let s: vec4<f32> = textureSampleLevel(tex_0, smp_0, vec2<f32>(au, av), 0.0);
   let textA: f32 = Curves_msdfAlpha(vec3<f32>(s.x, s.y, s.z), pxRange);
-  let sSh: vec4<f32> = textureSampleLevel(tex_0, smp_0, vec2<f32>(au - (uvRect.z * 0.0018), av - (uvRect.w * 0.009)), 0.0);
-  let outA: f32 = textA + ((Curves_msdfAlpha(vec3<f32>(sSh.x, sSh.y, sSh.z), pxRange * 0.38) * 0.28) * (1.0 - textA));
-  let rgb: vec3<f32> = mix(vec3<f32>(0.02, 0.03, 0.08), mix(vec3<f32>(colA.x, colA.y, colA.z), vec3<f32>(colB.x, colB.y, colB.z), localUv.x), textA / max(0.001, outA));
+  let sSh: vec4<f32> = textureSampleLevel(tex_0, smp_0, vec2<f32>(au - (uvRect.z * 0.0018), av - (uvRect.w * 0.011)), 0.0);
+  let outA: f32 = textA + ((Curves_msdfAlpha(vec3<f32>(sSh.x, sSh.y, sSh.z), pxRange * 0.32) * 0.34) * (1.0 - textA));
+  let rgb: vec3<f32> = mix(vec3<f32>(0.015, 0.02, 0.06), mix(mix(vec3<f32>(colA.x, colA.y, colA.z), vec3<f32>(colB.x, colB.y, colB.z), localUv.x), vec3<f32>(1.0, 1.0, 1.0), smoothstep(0.7, 0.05, localUv.y) * 0.14), textA / max(0.001, outA));
   return vec4<f32>(rgb.x, rgb.y, rgb.z, outA);
 }
 
@@ -470,9 +502,22 @@ fn shadeMediaCard(params: StudioParams, localUv: vec2<f32>, localM: vec2<f32>, h
   let tRgb: vec3<f32> = vec3<f32>(tintCol.x, tintCol.y, tintCol.z);
   let kbT: f32 = clamp(params.slideTime / max(0.5, params.slideDuration), 0.0, 1.0);
   let zoom: f32 = 1.0 - (kbT * 0.11);
-  let s: vec4<f32> = textureSampleLevel(tex_1, smp_0, vec2<f32>(clamp(uvRect.x + (((((localUv.x - 0.5) * zoom) + 0.5) + ((kbT - 0.5) * 0.05)) * uvRect.z), 0.002, 0.998), clamp(uvRect.y + ((((localUv.y - 0.5) * zoom) + 0.5) * uvRect.w), 0.002, 0.998)), 0.0);
-  let mRgb: vec3<f32> = vec3<f32>(s.x, s.y, s.z);
   let d: f32 = Curves_sdRoundedBox(localM, halfM, cornerR);
+  let cardAspect: f32 = max(0.01, halfM.x) / max(0.01, halfM.y);
+  var _val10: f32;
+  if (cardAspect < 1.0) {
+    _val10 = cardAspect;
+  } else {
+    _val10 = 1.0;
+  }
+  var _val11: f32;
+  if (cardAspect > 1.0) {
+    _val11 = 1.0 / cardAspect;
+  } else {
+    _val11 = 1.0;
+  }
+  let s: vec4<f32> = textureSampleLevel(tex_1, smp_0, vec2<f32>(clamp(uvRect.x + ((((((localUv.x - 0.5) * zoom) * _val10) + 0.5) + ((kbT - 0.5) * 0.04)) * uvRect.z), 0.002, 0.998), clamp(uvRect.y + (((((localUv.y - 0.5) * zoom) * _val11) + 0.5) * uvRect.w), 0.002, 0.998)), 0.0);
+  let mRgb: vec3<f32> = vec3<f32>(s.x, s.y, s.z);
   let rgb: vec3<f32> = (mix(mRgb, vec3<f32>(mRgb.x * tRgb.x, mRgb.y * tRgb.y, mRgb.z * tRgb.z), 0.18) * (1.0 - (smoothstep(0.55, 1.0, localUv.y) * 0.28))) + (vec3<f32>(1.0, 1.0, 1.0) * (Curves_aaFill(abs(d + 0.0022) - 0.0022, 0.0015) * 0.42));
   return vec4<f32>(rgb.x, rgb.y, rgb.z, Curves_aaFill(d, 0.0018));
 }
@@ -504,18 +549,21 @@ fn fsLayer(params: StudioParams, v: LayerVaryings) -> vec4<f32> {
       raw = shadeBackdrop(params, v.screenUv, l.kind.c0_0, l.kind.c0_1, l.kind.c0_2);
     }
     case 1u: {
-      raw = shadeGlassCard(v.screenUv, v.localMetric, v.halfMetric, l.colorA, l.kind.c1_0, l.kind.c1_1, l.kind.c1_2);
+      raw = shadeGlassCard(params, v.screenUv, v.localMetric, v.halfMetric, l.colorA, l.kind.c1_0, l.kind.c1_1, l.kind.c1_2);
     }
     case 2u: {
       let d: f32 = Curves_sdRoundedBox(v.localMetric, v.halfMetric, l.kind.c2_0);
+      let fillA: f32 = Curves_aaFill(d, 0.0014);
+      let outA: f32 = fillA + (((exp((-max(0.0, d)) * 34.0) * 0.22) * (1.0 - fillA)) * (1.0 - fillA));
+      let grad: vec3<f32> = mix(vec3<f32>(l.colorA.x, l.colorA.y, l.colorA.z), vec3<f32>(l.colorB.x, l.colorB.y, l.colorB.z), (v.localUv.x * 0.65) + ((1.0 - v.localUv.y) * 0.35));
       var _val6: f32;
-      if (l.kind.c2_1 > 0.001) {
-        _val6 = Curves_aaFill(abs(d + (l.kind.c2_1 * 0.35)) - (l.kind.c2_1 * 0.35), 0.0015) * 0.45;
+      if (l.kind.c2_1 > 0.0008) {
+        _val6 = Curves_aaFill(abs(d + (l.kind.c2_1 * 0.32)) - (l.kind.c2_1 * 0.32), 0.0012) * 0.58;
       } else {
         _val6 = 0.0;
       }
-      let rgb: vec3<f32> = mix(mix(vec3<f32>(l.colorA.x, l.colorA.y, l.colorA.z), vec3<f32>(l.colorB.x, l.colorB.y, l.colorB.z), (v.localUv.x * 0.7) + (v.localUv.y * 0.3)) + (vec3<f32>(1.0, 1.0, 1.0) * (smoothstep(0.5, 0.0, v.localUv.y) * 0.14)), vec3<f32>(1.0, 1.0, 1.0), _val6);
-      raw = vec4<f32>(rgb.x, rgb.y, rgb.z, Curves_aaFill(d, 0.0018));
+      let rgb: vec3<f32> = mix(grad, mix(grad + (vec3<f32>(1.0, 1.0, 1.0) * (smoothstep(0.55, 0.0, v.localUv.y) * 0.2)), vec3<f32>(1.0, 1.0, 1.0), _val6), fillA / max(0.001, outA));
+      raw = vec4<f32>(rgb.x, rgb.y, rgb.z, outA);
     }
     case 3u: {
       raw = shadeVectorArc(v.localMetric, l.colorA, l.colorB, l.kind.c3_0, l.kind.c3_1, l.kind.c3_2, v.animU);
@@ -573,48 +621,51 @@ fn fsTransition(params: fsTransitionParams, uv: vec2<f32>) -> vec4<f32> {
   let colB: vec3<f32> = sampleRgb_2(uv.x, uv.y);
   let colA: vec3<f32> = sampleRgb(uv.x, uv.y);
   let acc: vec3<f32> = vec3<f32>(params.accentColor.x, params.accentColor.y, params.accentColor.z);
-  var _val10: vec3<f32>;
+  var _val12: vec3<f32>;
   if (p <= 0.001) {
-    _val10 = colA;
+    _val12 = colA;
   } else if (p >= 0.999) {
-    _val10 = colB;
+    _val12 = colB;
   } else {
     switch (params.transition.tag) {
       case 0u: {
-        _val10 = mix(colA, colB, smoothstep(0.0, 1.0, p));
+        _val12 = mix(colA, colB, smoothstep(0.0, 1.0, p));
       }
       case 1u: {
         let proj: f32 = (((uv.x - 0.5) * cos(params.transition.c1_0)) + ((uv.y - 0.5) * sin(params.transition.c1_0))) + 0.5;
+        let env: f32 = sin(p * 3.141592653589793);
         let edge: f32 = (Curves_cubicBezier1D(0.65, 0.0, 0.35, 1.0, p) * 1.35) - 0.175;
-        _val10 = mix(colA, colB, 1.0 - smoothstep(edge - 0.04, edge + 0.04, proj)) + (acc * ((exp((-abs(proj - edge)) * 22.0) * params.transition.c1_1) * sin(p * 3.141592653589793)));
+        _val12 = (mix(colA, colB, 1.0 - smoothstep(edge - 0.032, edge + 0.032, proj)) + (acc * ((exp((-abs(proj - edge)) * 22.0) * params.transition.c1_1) * env))) + (vec3<f32>(1.0, 1.0, 1.0) * ((exp((-abs(proj - edge)) * 85.0) * 0.65) * env));
       }
       case 2u: {
-        let blurAmt: f32 = (sin(p * 3.141592653589793) * params.transition.c2_0) * 0.045;
+        let env_1: f32 = sin(p * 3.141592653589793);
+        let blurAmt: f32 = (env_1 * params.transition.c2_0) * 0.048;
         let du: f32 = (uv.x - 0.5) * blurAmt;
         let dv: f32 = (uv.y - 0.5) * blurAmt;
-        _val10 = mix(((sampleRgb(uv.x, uv.y) + sampleRgb(uv.x - du, uv.y - dv)) + sampleRgb(uv.x - (du * 2.0), uv.y - (dv * 2.0))) * 0.3333, ((sampleRgb_2(uv.x, uv.y) + sampleRgb_2(uv.x + du, uv.y + dv)) + sampleRgb_2(uv.x + (du * 2.0), uv.y + (dv * 2.0))) * 0.3333, Curves_cubicBezier1D(0.72, 0.0, 0.28, 1.0, p)) + (acc * (pow(sin(p * 3.141592653589793), 3.0) * 0.14));
+        _val12 = mix(vec3<f32>(sampleRgb(uv.x - (du * 2.1), uv.y - (dv * 2.1)).x, sampleRgb(uv.x - (du * 1.3), uv.y - (dv * 1.3)).y, sampleRgb(uv.x - (du * 0.7), uv.y - (dv * 0.7)).z), vec3<f32>(sampleRgb_2(uv.x + (du * 2.1), uv.y + (dv * 2.1)).x, sampleRgb_2(uv.x + (du * 1.3), uv.y + (dv * 1.3)).y, sampleRgb_2(uv.x + (du * 0.7), uv.y + (dv * 0.7)).z), Curves_cubicBezier1D(0.72, 0.0, 0.28, 1.0, p)) + (acc * (pow(env_1, 3.0) * 0.16));
       }
       case 3u: {
         let door: f32 = Curves_cubicBezier1D(0.76, 0.0, 0.24, 1.0, p) * 0.56;
         let distY: f32 = abs(uv.y - 0.5);
-        var _val11: f32;
+        var _val13: f32;
         if (uv.y < 0.5) {
-          _val11 = uv.y + (door * 0.35);
+          _val13 = uv.y + (door * 0.35);
         } else {
-          _val11 = uv.y - (door * 0.35);
+          _val13 = uv.y - (door * 0.35);
         }
-        _val10 = mix(sampleRgb(uv.x, _val11), colB, 1.0 - smoothstep(door - 0.012, door + 0.012, distY)) + (acc * ((exp((-abs(distY - door)) * 42.0) * params.transition.c3_0) * sin(p * 3.141592653589793)));
+        _val12 = mix(sampleRgb(uv.x, _val13), colB, 1.0 - smoothstep(door - 0.012, door + 0.012, distY)) + (acc * ((exp((-abs(distY - door)) * 42.0) * params.transition.c3_0) * sin(p * 3.141592653589793)));
       }
       default: {
         let dy: f32 = uv.y - 0.5;
         let dx: f32 = (uv.x - 0.5) * params.aspect;
         let r: f32 = sqrt((dx * dx) + (dy * dy));
         let curR: f32 = Curves_cubicBezier1D(0.68, 0.0, 0.32, 1.0, p) * (sqrt(((0.25 * params.aspect) * params.aspect) + 0.25) + 0.05);
-        _val10 = mix(colA, colB, 1.0 - smoothstep(curR - 0.018, curR + 0.018, r)) + (acc * ((exp((-abs(r - curR)) * 34.0) * 0.65) * sin(p * 3.141592653589793)));
+        _val12 = mix(colA, colB, 1.0 - smoothstep(curR - 0.018, curR + 0.018, r)) + (acc * ((exp((-abs(r - curR)) * 34.0) * 0.65) * sin(p * 3.141592653589793)));
       }
     }
   }
-  let graded: vec3<f32> = clamp((_val10 * (1.0 - ((((vx * vx) * 0.38) + ((vy * vy) * 0.52)) * 0.1))) + vec3<f32>(dither, dither, dither), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
+  let vCol: vec3<f32> = _val12 * (1.0 - ((((vx * vx) * 0.35) + ((vy * vy) * 0.48)) * 0.1));
+  let graded: vec3<f32> = clamp((vCol * (1.0 + (smoothstep(0.45, 1.0, ((vCol.x * 0.299) + (vCol.y * 0.587)) + (vCol.z * 0.114)) * 0.08))) + vec3<f32>(dither, dither, dither), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
   return vec4<f32>(graded.x, graded.y, graded.z, 1.0);
 }
 

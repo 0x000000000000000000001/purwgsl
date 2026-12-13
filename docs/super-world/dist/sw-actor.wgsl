@@ -334,7 +334,7 @@ fn fsActor(params: WorldParams, v: ActorVaryings) -> vec4<f32> {
     let base: vec3<f32> = pow(vec3<f32>(texS.x, texS.y, texS.z), vec3<f32>(2.15, 2.15, 2.15)) * v.tint;
     _val1 = (base * ((amb * 1.05) + (lt.sunCol * (wrapDiff * shadowVis)))) + ((lt.sunCol * (((pow(max(0.0, dot(n, halfDir)), 36.0) * 0.38) * shadowVis) + (rim * 0.18))) + ((base * vec3<f32>(1.15, 0.9, 0.35)) * (v.glow * (0.65 + (1.15 * lt.nightFactor)))));
   } else if (v.partId == 7i) {
-    _val1 = (tintLin * ((amb * 0.72) + (lt.sunCol * (wrapDiff * shadowVis)))) + ((vec3<f32>(1.28, 1.04, 0.42) * ((pow(max(0.0, dot(n, halfDir)), 38.0) * 0.8125) + (pow(max(0.0, dot(n, halfDir)), 160.0) * 0.8525000000000001))) + (mix(vec3<f32>(0.9, 0.58, 0.06), lt.skyHorizon, clamp((reflect(viewDir * -1.0, n).y * 0.5) + 0.5, 0.0, 1.0)) * (0.24 + (fres * 0.38))));
+    _val1 = ((tintLin * vec3<f32>(0.94, 0.72, 0.18)) * ((amb * 0.55) + (lt.sunCol * ((wrapDiff * shadowVis) * 1.12)))) + ((vec3<f32>(1.38, 1.16, 0.52) * ((pow(max(0.0, dot(n, halfDir)), 34.0) * 0.9425) + (pow(max(0.0, dot(n, halfDir)), 160.0) * 1.276))) + (mix(vec3<f32>(0.62, 0.34, 0.02), vec3<f32>(1.25, 1.08, 0.55), clamp((reflect(viewDir * -1.0, n).y * 0.5) + 0.5, 0.0, 1.0)) * (0.18 + (fres * 0.42))));
   } else {
     _val1 = (tintLin * ((amb * 1.08) + (lt.sunCol * (wrapDiff * shadowVis)))) + ((lt.sunCol * (((pow(max(0.0, dot(n, halfDir)), 24.0) * 0.32) * shadowVis) + ((pow(max(0.0, dot(n, halfDir)), 96.0) * 0.42) * rawShadow))) + (((lt.sunCol * 0.45) + vec3<f32>(0.55, 0.55, 0.55)) * (rim * 0.36)));
   }

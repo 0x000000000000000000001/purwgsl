@@ -376,43 +376,39 @@ shadeWorldSky params (Vec2 u v) =
       (0.5 + 0.5 * Math.cos (6.283 * (rbPhase + 0.33)))
       (0.5 + 0.5 * Math.cos (6.283 * (rbPhase + 0.67)))
 
-    -- Stylized plump Nintendo Switch parallax cumulus cloud puffs!
-    scrollFar = camX * 0.008 + params.time * 0.006
-    cx1 = Math.fract (u * 2.1 + scrollFar)
+    -- Stylized plump Nintendo Switch parallax cumulus clouds (5-puff rich volumetric shading!)
+    scrollFar = camX * 0.007 + params.time * 0.005
+    cx1 = Math.fract (u * 1.9 + scrollFar)
     cy1 = 1.0 - v
-    p1 = Math.maxF
-      (cloudPuff cx1 cy1 0.36 0.73 0.16 0.068)
-      ( Math.maxF
-          (cloudPuff cx1 cy1 0.48 0.77 0.14 0.082)
-          (cloudPuff cx1 cy1 0.60 0.73 0.15 0.064)
-      )
-    scrollNear = camX * 0.015 + params.time * 0.011
-    cx2 = Math.fract (u * 1.45 + scrollNear + 0.37)
-    p2 = Math.maxF
-      (cloudPuff cx2 cy1 0.28 0.59 0.15 0.056)
-      ( Math.maxF
-          (cloudPuff cx2 cy1 0.41 0.63 0.13 0.070)
-          (cloudPuff cx2 cy1 0.54 0.59 0.14 0.054)
-      )
+    p1a = Math.maxF (cloudPuff cx1 cy1 0.28 0.74 0.14 0.058) (cloudPuff cx1 cy1 0.40 0.79 0.14 0.084)
+    p1b = Math.maxF (cloudPuff cx1 cy1 0.53 0.77 0.15 0.076) (cloudPuff cx1 cy1 0.66 0.73 0.13 0.054)
+    p1 = Math.maxF p1a p1b
+    scrollNear = camX * 0.013 + params.time * 0.009
+    cx2 = Math.fract (u * 1.35 + scrollNear + 0.41)
+    p2a = Math.maxF (cloudPuff cx2 cy1 0.24 0.61 0.13 0.048) (cloudPuff cx2 cy1 0.37 0.66 0.13 0.070)
+    p2b = Math.maxF (cloudPuff cx2 cy1 0.50 0.63 0.14 0.062) (cloudPuff cx2 cy1 0.61 0.59 0.12 0.046)
+    p2 = Math.maxF p2a p2b
     cloudAlpha = Math.clampF (Math.maxF p1 p2) 0.0 1.0
-    cloudTopShade = Math.smoothstep 0.52 0.80 cy1
-    cloudColor = mix3 lt.cloudShadow lt.cloudLight (0.35 + 0.65 * cloudTopShade)
+    cloudTopShade = Math.smoothstep 0.54 0.83 cy1
+    cloudColor = mix3 lt.cloudShadow lt.cloudLight (0.28 + 0.72 * cloudTopShade)
 
-    -- Soft painterly distant mountain silhouettes along the far horizon!
-    mX = rx * 2.8 + camX * 0.025
+    -- Layered painterly distant alpine mountain silhouettes with sunlit snow-capped peaks!
+    mX = rx * 2.6 + camX * 0.022
     mRidge =
-      0.04
-        + 0.075 * Math.sin (mX * 1.15 + 0.6)
-        + 0.042 * Math.cos (mX * 2.45 - 0.8)
+      0.045
+        + 0.082 * Math.sin (mX * 1.15 + 0.6)
+        + 0.046 * Math.cos (mX * 2.45 - 0.8)
         + 0.022 * Math.sin (mX * 4.30 + 1.2)
-    mMask = 1.0 - Math.smoothstep (mRidge - 0.008) (mRidge + 0.008) ry
-    mCol = mix3 (scale3 0.74 lt.fogCol) lt.skyMid 0.32
+    mMask = 1.0 - Math.smoothstep (mRidge - 0.006) (mRidge + 0.006) ry
+    snowBand = Math.smoothstep (mRidge - 0.042) (mRidge - 0.010) ry * Math.smoothstep 0.085 0.135 mRidge
+    mSlope = mix3 (scale3 0.66 lt.fogCol) lt.skyMid 0.36
+    mCol = mix3 mSlope (scale3 1.08 lt.cloudLight) (snowBand * 0.72)
 
     c0 = add3 skyBase sunCol
     c1 = add3 c0 (scale3 (starMask * 1.4) (vec3 0.94 0.96 1.08))
-    c2 = add3 c1 (scale3 (rbBand * 0.16) rbCol)
-    c3 = mix3 c2 cloudColor (cloudAlpha * 0.92)
-    c4 = mix3 c3 mCol (mMask * 0.72)
+    c2 = add3 c1 (scale3 (rbBand * 0.18) rbCol)
+    c3 = mix3 c2 cloudColor (cloudAlpha * 0.94)
+    c4 = mix3 c3 mCol (mMask * 0.78)
     mapped = acesTonemap c4
     outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
   in
@@ -666,6 +662,76 @@ vsWorld params v =
     , partId: v.partId
     }
 
+shadeCastleEnamel :: ThemeLight -> Vec3 -> Vec3 -> Vec3 -> Vec3 -> Number -> Number -> Number -> Number -> Number -> Vec3
+shadeCastleEnamel lt n viewDir halfDir tintLin wy ndotl shadowVis fres rawShadow =
+  let
+    ndoth = Math.maxF 0.0 (dot3 n halfDir)
+    wrapDiff = Math.clampF ((ndotl + 0.18) / 1.18) 0.0 1.0
+    ny = case n of Vec3 _ y _ -> y
+    amb = mix3 lt.ambientGround lt.ambientSky (Math.clampF (ny * 0.5 + 0.5) 0.0 1.0)
+    rim = fres * (0.35 + 0.65 * Math.maxF 0.0 (ndotl + 0.3))
+    tr = case tintLin of Vec3 r _ _ -> r
+    tg = case tintLin of Vec3 _ g _ -> g
+    tb = case tintLin of Vec3 _ _ b -> b
+    isGold = tr > 0.72 && tg > 0.38 && tb < 0.12
+    isRoof = tr > 0.40 && tg < 0.08 && wy > 6.5
+    shingle = if isRoof then 0.88 + 0.14 * Math.sin (wy * 11.5) else 1.0
+    base = scale3 shingle tintLin
+    refl = reflect3 (scale3 (-1.0) viewDir) n
+    skyRefl = mix3 (vec3 0.95 0.66 0.12) lt.skyHorizon (Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0)
+    goldK1 = if isGold then 1.15 else 0.52
+    goldK2 = if isGold then 1.65 else 0.72
+    spec1 = Math.pow ndoth 36.0 * goldK1 * shadowVis
+    spec2 = Math.pow ndoth 140.0 * goldK2 * rawShadow
+    specTint = if isGold then vec3 1.32 1.08 0.48 else add3 (scale3 0.35 base) (vec3 0.65 0.65 0.65)
+    envBounce = if isGold then scale3 (0.22 + fres * 0.36) skyRefl else scale3 (rim * 0.26) lt.sunCol
+  in
+    add3 (mul3 base (add3 (scale3 0.84 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+      (add3 (scale3 (spec1 + spec2) specTint) envBounce)
+
+shadeMeadowRiver :: ThemeLight -> Number -> Vec3 -> Vec3 -> Number -> Vec3
+shadeMeadowRiver lt t worldPos viewDir rawShadow =
+  let
+    wx = case worldPos of Vec3 x _ _ -> x
+    wz = case worldPos of Vec3 _ _ z -> z
+    w1 = Math.sin (wx * 1.9 + wz * 0.8 + t * 2.2)
+    w2 = Math.cos (wz * 2.4 - wx * 1.1 - t * 1.8)
+    w3 = Math.sin ((wx * 2.7 - wz * 3.1) + t * 3.0)
+    w4 = Math.cos ((wx * 4.6 + wz * 4.2) - t * 3.7)
+    wn = normalize3 (vec3 ((w1 * 0.5 + w3 * 0.35 + w4 * 0.2) * 0.11) 1.0 ((w2 * 0.5 - w3 * 0.35 + w4 * 0.2) * 0.11))
+    wHalf = normalize3 (add3 lt.sunDir viewDir)
+    whDot = Math.maxF 0.0 (dot3 wn wHalf)
+    sparkle = Math.pow whDot 160.0 * 2.6 * rawShadow + Math.pow whDot 28.0 * 0.22 * rawShadow
+    wfres = Math.pow (1.0 - Math.maxF 0.0 (dot3 wn viewDir)) 2.6
+    cWeb = Math.abs (Math.sin (wx * 1.7 + w2 * 0.9 + t * 1.2) + Math.cos (wz * 1.9 + w1 * 0.9 - t * 1.0))
+    caustic = 0.84 + (1.0 - Math.smoothstep 0.0 0.45 cWeb) * 0.26
+    depthT = Math.clampF ((negate wz + 2.5) / 14.0) 0.0 1.0
+    waterBase = scale3 caustic (mix3 (vec3 0.03 0.46 0.68) (vec3 0.01 0.20 0.56) depthT)
+    dBank1 = Math.minF (Math.abs (wx - 36.0)) (Math.abs (wx - 39.5))
+    dBank2 = Math.minF (Math.abs (wx - 74.0)) (Math.abs (wx - 83.0))
+    dBank = Math.minF dBank1 dBank2
+    foamWave = 0.65 + 0.25 * Math.sin (wz * 2.8 + t * 2.8) + 0.15 * w3
+    foam = (1.0 - Math.smoothstep 0.18 (0.72 * foamWave) dBank) * Math.smoothstep (-4.5) (-1.5) wz
+    skyBounce = mix3 lt.skyHorizon lt.skyZenith 0.42
+    wCol = mix3 waterBase skyBounce (0.16 + wfres * 0.48)
+    withFoam = mix3 wCol (scale3 1.06 lt.cloudLight) (foam * 0.72)
+  in
+    add3 withFoam (scale3 sparkle lt.sunCol)
+
+shadeRollingHill :: ThemeLight -> Vec3 -> Vec3 -> Vec3 -> Number -> Number -> Vec3
+shadeRollingHill lt worldPos amb tint wrapDiff rim =
+  let
+    wx = case worldPos of Vec3 x _ _ -> x
+    wy = case worldPos of Vec3 _ y _ -> y
+    diag1 = Math.sin ((wx + wy * 0.72) * 0.92)
+    diag2 = Math.cos ((wx - wy * 0.72) * 0.92)
+    hillPat = 0.86 + 0.15 * (diag1 * diag2)
+    heightGrad = Math.clampF ((wy + 2.0) / 14.0) 0.0 1.0
+    hillBase = scale3 hillPat (mul3 (mix3 (vec3 0.05 0.30 0.12) (vec3 0.20 0.60 0.16) heightGrad) tint)
+  in
+    add3 (mul3 hillBase (add3 (scale3 1.04 amb) (scale3 (wrapDiff * 0.92) lt.sunCol)))
+      (scale3 (rim * 0.36) (mix3 lt.sunCol (vec3 0.75 1.02 0.48) 0.45))
+
 fsWorld :: WorldParams -> Texture2D -> Texture2D -> Sampler -> WorldVaryings -> Vec4
 fsWorld params atlasTex shadowTex smp v =
   let
@@ -674,6 +740,7 @@ fsWorld params atlasTex shadowTex smp v =
     viewDir = normalize3 (sub3 params.cameraPos v.worldPos)
     halfDir = normalize3 (add3 lt.sunDir viewDir)
     wx = case v.worldPos of Vec3 x _ _ -> x
+    wy = case v.worldPos of Vec3 _ y _ -> y
     wz = case v.worldPos of Vec3 _ _ z -> z
     ny = case n of Vec3 _ y _ -> y
 
@@ -683,9 +750,9 @@ fsWorld params atlasTex shadowTex smp v =
 
     -- Real-time 5-tap PCF soft shadow (`tex_1`) with crisp Nintendo Switch contrast!
     rawShadow = computeSoftShadow params.lightViewProj shadowTex smp v.worldPos n lt.sunDir
-    shadowVis = 0.20 + 0.80 * rawShadow
+    shadowVis = 0.22 + 0.78 * rawShadow
 
-    -- Convert untextured vertex sRGB colors to linear so pipes, castle spires & finials pop richly!
+    -- Convert untextured vertex sRGB colors to linear so pipes, castle spires, stained glass & finials pop richly!
     tintLin = pow3 (clamp3 v.tint (vec3 0.0 0.0 0.0) (vec3 1.5 1.5 1.5)) (vec3 2.2 2.2 2.2)
 
     -- Switch-style lively wrap diffuse + soft hemisphere ambient + sunny rim!
@@ -693,91 +760,79 @@ fsWorld params atlasTex shadowTex smp v =
     wrapDiff = Math.clampF ((ndotl + 0.18) / 1.18) 0.0 1.0
     hemi = Math.clampF (ny * 0.5 + 0.5) 0.0 1.0
     amb = mix3 lt.ambientGround lt.ambientSky hemi
-    fres = Math.pow (1.0 - Math.maxF 0.0 (dot3 n viewDir)) 3.2
+    ndotv = Math.maxF 0.0 (dot3 n viewDir)
+    fres = Math.pow (1.0 - ndotv) 3.0
     rim = fres * (0.35 + 0.65 * Math.maxF 0.0 (ndotl + 0.3))
+    ndoth = Math.maxF 0.0 (dot3 n halfDir)
 
     shaded = case v.partId of
-      -- 0: Lush Nintendo Emerald Grass Turf, Bushes & Rolling Hills (PBR grass atlas)
+      -- 0: Lush Sun-Dappled Nintendo Emerald Grass Turf, Multi-Puff Bushes & Topiaries!
       0 ->
         let
-          base = mul3 texLin v.tint
-          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 18.0 * 0.14 * rawShadow
-          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol))) (scale3 (spec + rim * 0.20) lt.sunCol)
+          dapple = 0.88 + 0.14 * Math.sin (wx * 0.44 + wz * 0.36) * Math.cos (wx * 0.19 - wz * 0.42)
+          base = scale3 dapple (mul3 (mul3 texLin (vec3 0.86 0.94 0.76)) v.tint)
+          velvet = Math.pow (1.0 - ndotv) 2.2 * 0.18 * (0.4 + 0.6 * wrapDiff)
+          spec = Math.pow ndoth 20.0 * 0.12 * rawShadow
         in
-          lit
+          add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (spec + rim * 0.18) lt.sunCol) (scale3 velvet (vec3 0.28 0.58 0.16)))
 
-      -- 1: Earth Cliffs, Limestone Castle, Staircases, Picket Fences & CC0 Tree Bark
+      -- 1: Warm Sunlit Castle Limestone Masonry, Layered Canyon Cliffs, Wood & Bark!
       1 ->
         let
-          base = mul3 texLin v.tint
-          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 24.0 * 0.12 * rawShadow
-          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol))) (scale3 (spec + rim * 0.10) lt.sunCol)
+          strata = 0.88 + 0.16 * Math.sin (wy * 3.4 + Math.sin (wx * 0.52) * 0.85)
+          topsoilAO = Math.smoothstep (-1.25) (-0.28) wy
+          cliffMod = if wy < -0.15 then strata * (1.0 - topsoilAO * 0.32) else 0.96 + 0.05 * Math.sin (wx * 0.9 + wy * 0.7)
+          base = scale3 cliffMod (mul3 texLin v.tint)
+          spec = Math.pow ndoth 28.0 * 0.16 * rawShadow
         in
-          lit
+          add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol))) (scale3 (spec + rim * 0.12) lt.sunCol)
 
-      -- 2: Glossy Ceramic Emerald Warp Pipes (iconic Mario dual-specular ceramic sheen!)
+      -- 2: Glossy Lacquered Ceramic Emerald Warp Pipes (bold Nintendo dual-specular sheen!)
       2 ->
         let
-          base = tintLin
-          -- Broad porcelain glaze + sharp classic vertical highlight band!
-          specBroad = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 22.0 * 0.55 * shadowVis
-          specSharp = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 120.0 * 1.15 * rawShadow
+          base = mul3 tintLin (vec3 0.88 0.96 0.88)
+          specBroad = Math.pow ndoth 24.0 * 0.62 * shadowVis
+          specSharp = Math.pow ndoth 140.0 * 1.45 * rawShadow
           refl = reflect3 (scale3 (-1.0) viewDir) n
           skyRefl = mix3 lt.skyHorizon lt.skyZenith (Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0)
-          lit = add3 (mul3 base (add3 amb (scale3 (wrapDiff * shadowVis) lt.sunCol)))
-            (add3 (scale3 (specBroad + specSharp) (vec3 1.0 1.0 1.0)) (scale3 (fres * 0.22) skyRefl))
         in
-          lit
+          add3 (mul3 base (add3 (scale3 0.88 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
+            (add3 (scale3 (specBroad + specSharp) (vec3 1.02 1.04 1.02)) (scale3 (fres * 0.28) skyRefl))
 
-      -- 3: Glossy Metallic Flagpole, Golden Finial & Crimson Fairytale Castle Spires
+      -- 3: Glazed Fairytale Crimson Roof Shingles, Gleaming 24k Gold Spires, Banners & Flowers!
       3 ->
-        let
-          base = tintLin
-          spec = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 64.0 * 1.05 * shadowVis
-          lit = add3 (mul3 base (add3 (scale3 0.85 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
-            (scale3 (spec + rim * 0.30) (add3 (scale3 0.55 base) (vec3 0.45 0.45 0.45)))
-        in
-          lit
+        shadeCastleEnamel lt n viewDir halfDir tintLin wy ndotl shadowVis fres rawShadow
 
-      -- 4: Real 3D CC0 Photogrammetry Tree Foliage (subsurface backlit sunlit leaves!)
+      -- 4: Real 3D CC0 Photogrammetry Tree Foliage (sunlit subsurface backlit leaves!)
       4 ->
         let
           base = mul3 texLin v.tint
-          backlit = Math.pow (Math.maxF 0.0 (dot3 (scale3 (-1.0) viewDir) lt.sunDir)) 3.0 * 0.42 * rawShadow
-          sss = scale3 (backlit + Math.maxF 0.0 (0.35 - ndotl) * 0.16) (mul3 base (vec3 1.18 1.25 0.65))
-          lit = add3 (mul3 base (add3 (scale3 1.08 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol))) sss
+          backlit = Math.pow (Math.maxF 0.0 (dot3 (scale3 (-1.0) viewDir) lt.sunDir)) 3.0 * 0.44 * rawShadow
+          sss = scale3 (backlit + Math.maxF 0.0 (0.35 - ndotl) * 0.18) (mul3 base (vec3 1.18 1.26 0.62))
         in
-          lit
+          add3 (mul3 base (add3 (scale3 1.08 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol))) sss
 
-      -- 5: Shimmering Animated Crystal Meadow Brook
+      -- 5: Crystal Switch Meadow River (turquoise depth, animated shoreline foam, caustics & diamond sparkles!)
       5 ->
-        let
-          w1 = Math.sin (wx * 2.4 + Math.sin (wz * 1.3) * 1.4 + params.time * 2.6)
-          w2 = Math.cos (wz * 2.9 - Math.cos (wx * 1.6) * 1.3 - params.time * 2.1)
-          w3 = Math.sin ((wx - wz) * 3.8 + params.time * 3.2)
-          wn = normalize3 (vec3 ((w1 + w3 * 0.4) * 0.14) 1.0 ((w2 - w3 * 0.4) * 0.14))
-          wHalf = normalize3 (add3 lt.sunDir viewDir)
-          sparkle = Math.pow (Math.maxF 0.0 (dot3 wn wHalf)) 64.0 * 1.85 * rawShadow
-          wfres = Math.pow (1.0 - Math.maxF 0.0 (dot3 wn viewDir)) 2.4
-          caustic = 0.80 + 0.24 * (w1 * w2)
-          waterBase = scale3 caustic (vec3 0.02 0.28 0.64)
-          skyBounce = mix3 lt.skyHorizon lt.skyZenith 0.50
-          glint = Math.smoothstep 0.55 0.96 (w1 * w2)
-          lit = add3 (add3 (mix3 waterBase skyBounce (0.20 + wfres * 0.44)) (scale3 sparkle lt.sunCol)) (scale3 (glint * 0.24) (vec3 0.72 0.94 1.0))
-        in
-          lit
+        shadeMeadowRiver lt params.time v.worldPos viewDir rawShadow
 
-      -- 6: Warm Glowing Kingdom Castle Windows
+      -- 6: Radiant Castle Stained-Glass Rose Window, Arched Windows & Cozy Glowing Lanterns!
+      6 ->
+        let
+          flicker = 0.94 + 0.08 * Math.sin (params.time * 3.4 + wx * 1.7 + wy * 0.9)
+          boost = (1.08 + 1.15 * lt.nightFactor) * flicker
+          glassCol = mul3 tintLin (vec3 1.15 1.12 1.08)
+        in
+          add3 (scale3 boost glassCol) (scale3 (rim * 0.28) lt.sunCol)
+
+      -- 7: Iconic Stylized Nintendo Switch Rolling Background Hills!
       _ ->
-        let
-          glowStrength = 0.95 + 1.45 * lt.nightFactor + 0.15 * Math.sin (params.time * 2.6 + wx)
-        in
-          scale3 glowStrength (vec3 1.25 0.76 0.18)
+        shadeRollingHill lt v.worldPos amb v.tint wrapDiff rim
 
-    -- Gentle Switch aerial perspective haze for distant hills & trees (keeps foreground razor-crisp!)
-    depthDist = Math.maxF 0.0 (negate wz - 4.0)
-    fogAmt = Math.clampF (1.0 - Math.exp (negate depthDist * 0.022)) 0.0 0.58
-    -- Soft ground contact AO gradient near y = 0 for extra Switch diorama polish
+    -- Gentle Switch aerial perspective haze for distant hills & trees (keeps foreground & castle razor-crisp!)
+    depthDist = Math.maxF 0.0 (negate wz - 5.5)
+    fogAmt = Math.clampF (1.0 - Math.exp (negate depthDist * 0.020)) 0.0 0.56
     hazeCol = mix3 shaded lt.fogCol fogAmt
     mapped = acesTonemap hazeCol
     outRgb = pow3 (clamp3 mapped (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)) (vec3 (1.0 / 2.2) (1.0 / 2.2) (1.0 / 2.2))
@@ -852,13 +907,15 @@ fsActor params atlasTex shadowTex smp v =
       -- 7: Gleaming Sculpted Metallic 24k Gold Coin / Platform Trim / Castle Flag Star!
       7 ->
         let
-          base = tintLin
-          spec1 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 38.0 * 1.25
-          spec2 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 160.0 * 1.55
+          -- Deep rich burnished 24k Nintendo gold with high specular contrast!
+          base = mul3 tintLin (vec3 0.94 0.72 0.18)
+          spec1 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 34.0 * 1.45
+          spec2 = Math.pow (Math.maxF 0.0 (dot3 n halfDir)) 160.0 * 2.20
           refl = reflect3 (scale3 (-1.0) viewDir) n
-          envCol = mix3 (vec3 0.90 0.58 0.06) lt.skyHorizon (Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0)
-          lit = add3 (mul3 base (add3 (scale3 0.72 amb) (scale3 (wrapDiff * shadowVis) lt.sunCol)))
-            (add3 (scale3 (spec1 * 0.65 + spec2 * 0.55) (vec3 1.28 1.04 0.42)) (scale3 (0.24 + fres * 0.38) envCol))
+          reflY = Math.clampF ((case refl of Vec3 _ y _ -> y) * 0.5 + 0.5) 0.0 1.0
+          envCol = mix3 (vec3 0.62 0.34 0.02) (vec3 1.25 1.08 0.55) reflY
+          lit = add3 (mul3 base (add3 (scale3 0.55 amb) (scale3 (wrapDiff * shadowVis * 1.12) lt.sunCol)))
+            (add3 (scale3 (spec1 * 0.65 + spec2 * 0.58) (vec3 1.38 1.16 0.52)) (scale3 (0.18 + fres * 0.42) envCol))
         in
           lit
 

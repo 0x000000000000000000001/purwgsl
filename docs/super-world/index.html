@@ -805,8 +805,8 @@
           showBanner('NEW JOURNEY', ['Sunny Meadow', 'Sunset Hills', 'Starlight Night'][themeIdx], 2.2);
           return;
         }
-        state.camX += (Math.min(WORLD_1_1.castleX - 2.0, h.x + 2.5) - state.camX) * Math.min(1, dt * 4.0);
-        state.camY += (4.0 - state.camY) * Math.min(1, dt * 3.0);
+        state.camX += (Math.min(WORLD_1_1.castleX - 1.2, h.x + 2.8) - state.camX) * Math.min(1, dt * 4.0);
+        state.camY += (5.4 - state.camY) * Math.min(1, dt * 3.0);
         return;
       }
 
@@ -1311,12 +1311,15 @@
 
     function buildFrameCamera(aspect) {
       const h = state.hero;
+      // Gently pull back camera when admiring the Grand Fairytale Kingdom Palace finale!
+      const castleBlend = Math.max(0, Math.min(1, (state.camX - 103.0) / 11.0));
+      const camZ = 13.8 + castleBlend * 7.8;
       const eye = closeUpCam
         ? [h.x + h.facing * 0.55, h.y + 1.45, 5.2]
-        : [state.camX, state.camY + 1.38, 13.8];
+        : [state.camX, state.camY + 1.38 + castleBlend * 0.9, camZ];
       const target = closeUpCam
         ? [h.x + h.facing * 0.15, h.y + 0.96, 0.0]
-        : [state.camX, state.camY - 0.12, 0.0];
+        : [state.camX, state.camY - 0.12 + castleBlend * 0.7, 0.0];
       const view = mat4LookAt(eye, target, [0, 1, 0]);
       const proj = mat4Perspective((42 * Math.PI) / 180, aspect, 0.2, 220.0);
       const viewProj = mat4Mul(proj, view);

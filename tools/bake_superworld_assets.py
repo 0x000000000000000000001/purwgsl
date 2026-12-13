@@ -444,6 +444,350 @@ class MeshBuilder:
         # Dark hollow disk inside top of pipe
         self.add_cylinder_y(cx, y_top - 0.56, y_top - 0.50, cz, radius * 0.78, radius * 0.78, 16, dark_inside, part_id=2, cap_top=True)
 
+    def add_lathe_y(self, cx, cz, profile, segs, part_id, tile=None):
+        """Smooth surface of revolution around Y from list of (radius, y, rgb_tint) rings."""
+        sv = len(self.pos)
+        si = len(self.indices)
+        n_rings = len(profile)
+        for ri, (rad, y, col) in enumerate(profile):
+            v_coord = ri / max(1, n_rings - 1)
+            for s in range(segs + 1):
+                u = s / segs
+                a = u * math.pi * 2.0
+                ca, sa = math.cos(a), math.sin(a)
+                uv = remap_uv(1.0 - abs(u * 2.0 - 1.0), 1.0 - v_coord, tile) if tile else (u, v_coord)
+                self.add_v((cx + ca * rad, y, cz + sa * rad), (ca, 0.25, sa), uv, col, part_id=part_id)
+        st = segs + 1
+        for r in range(n_rings - 1):
+            for s in range(segs):
+                a = sv + r * st + s
+                b = a + 1
+                c = a + st
+                d = c + 1
+                self.indices.extend((a, c, b, b, c, d))
+        self.smooth_normals(sv, si)
+
+    def add_fairytale_roof(self, cx, y0, cz, r_base, height, roof_col=(0.94, 0.09, 0.14), gold_col=(1.12, 0.86, 0.16), segs=22):
+        """Graceful bell-curved Peach-style fairytale spire roof with gold eaves trim, spire collar, orb & pennant."""
+        # Golden decorative eaves ring collar
+        self.add_lathe_y(cx, cz, [
+            (r_base * 1.02, y0 - 0.18, gold_col),
+            (r_base * 1.12, y0 - 0.08, gold_col),
+            (r_base * 1.12, y0 + 0.06, gold_col),
+            (r_base * 1.06, y0 + 0.12, gold_col),
+        ], segs, part_id=3)
+        # Concave flared bell-curve spire profile (iconic Nintendo fairytale chateau silhouette!)
+        prof = []
+        steps = 11
+        for k in range(steps + 1):
+            t = k / steps
+            # Flared wide eaves curving smoothly inward to a crisp spire tip
+            rad = r_base * 1.14 * ((1.0 - t) ** 1.48) + 0.025 * t
+            # Slight rich gradient darkening at eaves, brightening toward crest
+            sh = 0.86 + 0.20 * t
+            col = (roof_col[0] * sh, roof_col[1] * sh, roof_col[2] * sh)
+            prof.append((rad, y0 + 0.06 + t * height, col))
+        self.add_lathe_y(cx, cz, prof, segs, part_id=3)
+        # Decorative golden mid-roof band
+        t_mid = 0.28
+        r_mid = r_base * 1.14 * ((1.0 - t_mid) ** 1.48) + 0.045
+        y_mid = y0 + 0.06 + t_mid * height
+        self.add_cylinder_y(cx, y_mid - 0.06, y_mid + 0.06, cz, r_mid, r_mid * 0.96, segs, gold_col, part_id=3, cap_top=False)
+        # Gleaming golden finial mast, double orb & cute mini crimson turret pennant!
+        y_tip = y0 + 0.06 + height
+        self.add_cylinder_y(cx, y_tip - 0.08, y_tip + 0.95, cz, 0.055, 0.032, 10, gold_col, part_id=3)
+        self.add_sphere(cx, y_tip + 0.16, cz, 0.22, 0.22, 0.22, 10, 8, gold_col, part_id=3)
+        self.add_sphere(cx, y_tip + 0.98, cz, 0.13, 0.13, 0.13, 10, 8, gold_col, part_id=3)
+        # Tiny triangular crimson royal turret pennant waving to +X
+        pb = len(self.pos)
+        for z_off, nz in ((0.025, 1), (-0.025, -1)):
+            self.add_v((cx + 0.04, y_tip + 0.86, cz + z_off), (0, 0, nz), (0.5, 0.5), roof_col, part_id=3)
+            self.add_v((cx + 0.92, y_tip + 0.68, cz + z_off), (0, 0, nz), (0.5, 0.5), gold_col, part_id=3)
+            self.add_v((cx + 0.04, y_tip + 0.48, cz + z_off), (0, 0, nz), (0.5, 0.5), roof_col, part_id=3)
+        self.indices.extend((pb, pb + 1, pb + 2, pb + 3, pb + 5, pb + 4))
+
+    def add_arched_window(self, cx, cy, cz, w, h, frame_col, glass_col, mullion_col):
+        """Sculpted recessed Romanesque arched window with stone sill, arch frame, cross mullions & glowing glass."""
+        hw = w * 0.5
+        hh = h * 0.5
+        arch_y = cy + hh * 0.35
+        # Glowing arched glass pane (`partId = 6` luminous glass tinted by glass_col!)
+        self.add_box(cx, cy - hh * 0.15, cz + 0.04, w * 0.86, h * 0.68, 0.06, glass_col, part_id=6)
+        ac = self.add_v((cx, arch_y, cz + 0.075), (0, 0, 1), (0.5, 0.5), glass_col, part_id=6)
+        st = len(self.pos)
+        segs = 10
+        for k in range(segs + 1):
+            a = (k / segs) * math.pi
+            self.add_v((cx + math.cos(a) * hw * 0.86, arch_y + math.sin(a) * hw * 0.86, cz + 0.075), (0, 0, 1), (0.5, 0.5), glass_col, part_id=6)
+        for k in range(segs):
+            self.indices.extend((ac, st + k, st + k + 1))
+        # Sculpted stone surround (left/right jambs + thick projecting stone sill + curved stone arch!)
+        self.add_beveled_block(cx, cy - hh - 0.04, cz + 0.14, w + 0.36, 0.18, 0.28, 0.03, frame_col, part_id=1, tile=TILE_CASTLE)
+        self.add_beveled_block(cx - hw - 0.07, cy - hh * 0.14, cz + 0.11, 0.18, h * 0.72, 0.20, 0.03, frame_col, part_id=1, tile=TILE_CASTLE)
+        self.add_beveled_block(cx + hw + 0.07, cy - hh * 0.14, cz + 0.11, 0.18, h * 0.72, 0.20, 0.03, frame_col, part_id=1, tile=TILE_CASTLE)
+        for k in range(7):
+            a = (k / 6.0) * math.pi
+            self.add_beveled_block(cx + math.cos(a) * (hw + 0.06), arch_y + math.sin(a) * (hw + 0.06), cz + 0.12, 0.20, 0.18, 0.20, 0.03, frame_col, part_id=1, tile=TILE_CASTLE)
+        # Crisp dark-gold cross mullions (`+` lattice!)
+        self.add_box(cx, cy + 0.02, cz + 0.10, 0.075, h * 0.96, 0.06, mullion_col, part_id=3)
+        self.add_box(cx, cy - 0.02, cz + 0.10, w * 0.88, 0.075, 0.06, mullion_col, part_id=3)
+        self.add_box(cx, arch_y, cz + 0.10, w * 0.88, 0.07, 0.06, mullion_col, part_id=3)
+
+    def add_rose_window(self, cx, cy, cz, radius):
+        """Iconic Peach-style radiant Stained-Glass Rose Window with sculpted gold tracery & jewel petals!"""
+        gold = (1.14, 0.88, 0.18)
+        stone = (1.16, 1.12, 1.04)
+        # 12 jewel-toned stained-glass petals radiating from a golden core (`partId = 6` glowing!)
+        jewels = [
+            (0.20, 0.56, 1.38),  # Royal sapphire
+            (1.36, 0.24, 0.34),  # Ruby crimson
+            (1.38, 1.04, 0.24),  # Sunlit amber gold
+            (0.20, 1.06, 0.58),  # Emerald
+        ]
+        n_petals = 12
+        for k in range(n_petals):
+            a0 = (k / n_petals) * math.pi * 2.0
+            a1 = ((k + 1) / n_petals) * math.pi * 2.0
+            am = 0.5 * (a0 + a1)
+            col = jewels[k % len(jewels)]
+            # Triangle fan wedge for each stained-glass petal
+            v0 = self.add_v((cx, cy, cz + 0.07), (0, 0, 1), (0.5, 0.5), (1.35, 1.18, 0.45), part_id=6)
+            v1 = self.add_v((cx + math.cos(a0) * radius * 0.88, cy + math.sin(a0) * radius * 0.88, cz + 0.07), (0, 0, 1), (0.5, 0.5), col, part_id=6)
+            v2 = self.add_v((cx + math.cos(a1) * radius * 0.88, cy + math.sin(a1) * radius * 0.88, cz + 0.07), (0, 0, 1), (0.5, 0.5), col, part_id=6)
+            self.indices.extend((v0, v1, v2))
+            # Sculpted golden spoke mullion along each petal boundary
+            self.add_capsule(
+                (cx, cy, cz + 0.10),
+                (cx + math.cos(a0) * radius * 0.94, cy + math.sin(a0) * radius * 0.94, cz + 0.10),
+                0.032, 0.032, 6, gold, part_id=3
+            )
+            # Outer carved limestone & gold ring blocks
+            self.add_beveled_block(
+                cx + math.cos(am) * (radius * 1.04), cy + math.sin(am) * (radius * 1.04), cz + 0.12,
+                radius * 0.54, radius * 0.24, 0.22, 0.03, stone, part_id=1, tile=TILE_CASTLE
+            )
+            self.add_sphere(cx + math.cos(a0) * (radius * 0.92), cy + math.sin(a0) * (radius * 0.92), cz + 0.14, 0.08, 0.08, 0.08, 6, 5, gold, part_id=3)
+        # Inner golden rosette hub
+        self.add_sphere(cx, cy, cz + 0.12, radius * 0.24, radius * 0.24, 0.08, 10, 8, gold, part_id=3)
+        self.add_sphere(cx, cy, cz + 0.16, radius * 0.13, radius * 0.13, 0.06, 8, 6, (1.40, 1.25, 0.55), part_id=6)
+
+    def add_lush_bush(self, bx, by, bz, scale=1.0):
+        """Multi-puff Nintendo Switch sculpted topiary bush with colorful meadow blossoms!"""
+        puffs = [
+            ( 0.00, 0.68,  0.00, 1.05, 0.78, 0.78, (0.94, 1.14, 0.72)),
+            (-0.78, 0.48,  0.12, 0.76, 0.58, 0.66, (0.86, 1.08, 0.68)),
+            ( 0.78, 0.48,  0.10, 0.74, 0.56, 0.64, (0.98, 1.18, 0.74)),
+            (-0.38, 0.88, -0.05, 0.62, 0.52, 0.56, (1.06, 1.24, 0.78)),
+            ( 0.36, 0.86,  0.04, 0.58, 0.48, 0.54, (1.08, 1.26, 0.80)),
+            (-1.20, 0.32,  0.16, 0.48, 0.38, 0.44, (0.82, 1.04, 0.66)),
+            ( 1.20, 0.30,  0.14, 0.46, 0.36, 0.42, (0.92, 1.12, 0.70)),
+        ]
+        for ox, oy, oz, rx, ry, rz, tint in puffs:
+            self.add_sphere(bx + ox * scale, by + oy * scale, bz + oz * scale, rx * scale, ry * scale, rz * scale, 8, 5, tint, part_id=0, tile=TILE_GRASS)
+        # Cute colorful flowers nestled on the front of the bush!
+        blossoms = [
+            (-0.55, 0.62, 0.64, (1.05, 0.24, 0.32)),
+            ( 0.12, 0.92, 0.60, (1.12, 0.96, 0.20)),
+            ( 0.62, 0.56, 0.62, (1.02, 1.02, 1.06)),
+            (-0.18, 0.48, 0.72, (0.34, 0.72, 1.12)),
+        ]
+        for ox, oy, oz, bcol in blossoms:
+            self.add_sphere(bx + ox * scale, by + oy * scale, bz + oz * scale, 0.11 * scale, 0.11 * scale, 0.08 * scale, 5, 3, bcol, part_id=3)
+            self.add_sphere(bx + ox * scale, by + oy * scale, bz + (oz + 0.05) * scale, 0.045 * scale, 0.045 * scale, 0.045 * scale, 4, 3, (1.18, 0.95, 0.16), part_id=3)
+
+    def add_wildflower(self, fx, fy, fz, petal_col, h=0.42):
+        """Charming 3D Switch meadow wildflower with curved green stem, 5 petals & golden center."""
+        stem_col = (0.14, 0.64, 0.20)
+        self.add_cylinder_y(fx, fy, fy + h, fz, 0.028, 0.022, 5, stem_col, part_id=2, cap_top=False)
+        for k in range(5):
+            a = k * (math.pi * 2.0 / 5.0)
+            self.add_sphere(fx + math.cos(a) * 0.085, fy + h + 0.02, fz + math.sin(a) * 0.085, 0.068, 0.036, 0.068, 5, 3, petal_col, part_id=3)
+        self.add_sphere(fx, fy + h + 0.04, fz, 0.055, 0.045, 0.055, 5, 3, (1.16, 0.92, 0.14), part_id=3)
+
+    def add_meadow_toadstool(self, tx, ty, tz, scale=1.0):
+        """Cute fairytale red-spotted toadstool clustered near trees & rocks!"""
+        self.add_cylinder_y(tx, ty, ty + 0.28 * scale, tz, 0.09 * scale, 0.07 * scale, 6, (0.98, 0.90, 0.76), part_id=3)
+        self.add_sphere(tx, ty + 0.30 * scale, tz, 0.24 * scale, 0.15 * scale, 0.24 * scale, 8, 5, (0.96, 0.12, 0.14), part_id=3)
+        for ox, oy, oz in ((0.0, 0.43, 0.0), (0.16, 0.33, 0.06), (-0.15, 0.32, 0.08), (0.04, 0.33, 0.17)):
+            self.add_sphere(tx + ox * scale, ty + oy * scale, tz + oz * scale, 0.065 * scale, 0.055 * scale, 0.065 * scale, 5, 3, (1.02, 1.00, 0.96), part_id=3)
+
+    def add_signpost(self, sx, sy, sz):
+        """Handcrafted wooden Kingdom trail arrow signpost pointing toward the Castle!"""
+        wood = (1.16, 1.04, 0.88)
+        self.add_cylinder_y(sx, sy, sy + 1.45, sz, 0.09, 0.08, 8, wood, part_id=1, tile=TILE_WOOD)
+        self.add_beveled_block(sx + 0.14, sy + 1.18, sz + 0.08, 1.05, 0.42, 0.10, 0.03, (1.24, 1.12, 0.92), part_id=1, tile=TILE_WOOD)
+        # Crimson directional arrow tip pointing +X
+        self.add_box(sx + 0.22, sy + 1.18, sz + 0.14, 0.52, 0.11, 0.03, (0.94, 0.12, 0.14), part_id=3)
+        self.add_sphere(sx + 0.50, sy + 1.18, sz + 0.14, 0.12, 0.14, 0.03, 6, 4, (0.94, 0.12, 0.14), part_id=3)
+        self.add_sphere(sx, sy + 1.48, sz, 0.11, 0.11, 0.11, 8, 6, (1.10, 0.86, 0.18), part_id=3)
+
+    def add_fairytale_castle(self, cx):
+        """Grand Switch-Style Fairytale Royal Palace (Peach's Castle meets PureScript Kingdom)!"""
+        ivory = (1.14, 1.10, 1.04)
+        trim  = (1.22, 1.18, 1.10)
+        plinth = (0.94, 0.90, 0.84)
+        crimson = (0.94, 0.09, 0.15)
+        royal_blue = (0.12, 0.34, 0.92)
+        gold = (1.14, 0.88, 0.16)
+        dark_wood = (0.64, 0.46, 0.34)
+        iron = (0.18, 0.20, 0.24)
+        warm_glass = (1.38, 1.14, 0.54)
+
+        # 1. Grand Stepped Limestone Courtyard Apron & 3 Wide Royal Entrance Steps!
+        self.add_tiled_slab(cx - 6.6, cx + 6.6, 0.0, 0.24, -4.4, 3.6, TILE_CASTLE, 2.4, (1.08, 1.05, 1.00), part_id=1)
+        for st_i, (sw, sd, sh) in enumerate(((3.8, 3.35, 0.42), (3.3, 3.00, 0.60), (2.9, 2.68, 0.78))):
+            self.add_beveled_block(cx, sh - 0.10, sd - 0.35, sw, 0.22, 0.78, 0.04, trim, part_id=1, tile=TILE_CASTLE)
+        # Plush Royal Crimson & Gold-Trimmed Velvet Carpet Runner unrolling down the palace steps!
+        self.add_box(cx, 0.26, 2.85, 1.56, 0.05, 1.65, gold, part_id=3)
+        self.add_box(cx, 0.275, 2.85, 1.32, 0.05, 1.68, crimson, part_id=3)
+        for sy, sz in ((0.52, 2.95), (0.70, 2.62), (0.86, 2.30)):
+            self.add_box(cx, sy, sz, 1.52, 0.05, 0.42, gold, part_id=3)
+            self.add_box(cx, sy + 0.015, sz, 1.28, 0.05, 0.44, crimson, part_id=3)
+
+        # 2. Lower Grand Palace Keep with Sculpted Stone Plinth, Buttresses & Cornice Molding!
+        self.add_tiled_slab(cx - 4.7, cx + 4.7, 0.24, 1.05, -3.9, 2.42, TILE_CASTLE, 2.4, plinth, part_id=1)
+        self.add_tiled_slab(cx - 4.5, cx + 4.5, 1.05, 5.75, -3.7, 2.25, TILE_CASTLE, 2.5, ivory, part_id=1)
+        # Sculpted projecting horizontal limestone cornice & golden royal frieze band!
+        self.add_beveled_block(cx, 5.78, -0.72, 9.50, 0.32, 6.45, 0.06, trim, part_id=1, tile=TILE_CASTLE)
+        self.add_box(cx, 5.52, 2.28, 8.95, 0.16, 0.12, gold, part_id=3)
+        # Vertical limestone facade pilasters flanking the grand portal
+        for px in (-2.55, 2.55):
+            self.add_beveled_block(cx + px, 3.30, 2.28, 0.56, 4.75, 0.34, 0.05, trim, part_id=1, tile=TILE_CASTLE)
+            self.add_beveled_block(cx + px, 5.56, 2.32, 0.72, 0.26, 0.44, 0.04, gold, part_id=3, tile=TILE_CASTLE)
+
+        # 3. Grand Sculpted Gothic-Arched Royal Oak Double-Doors (recessed deep inside portal!)
+        # Deep arched stone portal recess + warm dark interior shadow reveal
+        self.add_box(cx, 2.10, 2.18, 2.24, 3.05, 0.16, (0.04, 0.04, 0.06), part_id=2)
+        # Carved Oak Double Doors (`TILE_WOOD`) recessed slightly inside the arch (`z = +2.24`)
+        for side in (-1, 1):
+            dx = cx + side * 0.52
+            self.add_beveled_block(dx, 2.02, 2.25, 1.00, 2.72, 0.14, 0.03, dark_wood, part_id=1, tile=TILE_WOOD)
+            # Decorative arched dark-iron door straps & gleaming brass ring knockers!
+            for hy in (1.28, 2.05, 2.78):
+                self.add_box(dx, hy, 2.33, 0.88, 0.09, 0.04, iron, part_id=3)
+            self.add_sphere(cx + side * 0.22, 2.04, 2.36, 0.11, 0.11, 0.05, 8, 6, gold, part_id=3)
+        # Semicircular stained-glass fanlight transom above the oak double doors!
+        fc = self.add_v((cx, 3.32, 2.27), (0, 0, 1), (0.5, 0.5), (1.35, 1.15, 0.45), part_id=6)
+        fst = len(self.pos)
+        for k in range(13):
+            a = (k / 12.0) * math.pi
+            self.add_v((cx + math.cos(a) * 1.06, 3.32 + math.sin(a) * 1.02, 2.27), (0, 0, 1), (0.5, 0.5), warm_glass, part_id=6)
+        for k in range(12):
+            self.indices.extend((fc, fst + k, fst + k + 1))
+        for k in range(5):
+            a = ((k + 1) / 6.0) * math.pi
+            self.add_capsule((cx, 3.32, 2.30), (cx + math.cos(a) * 1.06, 3.32 + math.sin(a) * 1.02, 2.30), 0.03, 0.03, 6, gold, part_id=3)
+        # Heavy carved limestone arch voussoirs + golden royal keystone crown!
+        for k in range(11):
+            a = (k / 10.0) * math.pi
+            is_key = (k == 5)
+            self.add_beveled_block(
+                cx + math.cos(a) * 1.24, 3.32 + math.sin(a) * 1.18, 2.34,
+                0.42 if is_key else 0.34, 0.48 if is_key else 0.32, 0.30 if is_key else 0.26, 0.04,
+                gold if is_key else trim, part_id=3 if is_key else 1, tile=TILE_CASTLE
+            )
+        for sy in (1.12, 1.80, 2.48, 3.12):
+            self.add_beveled_block(cx - 1.24, sy, 2.34, 0.36, 0.64, 0.28, 0.04, trim, part_id=1, tile=TILE_CASTLE)
+            self.add_beveled_block(cx + 1.24, sy, 2.34, 0.36, 0.64, 0.28, 0.04, trim, part_id=1, tile=TILE_CASTLE)
+        # Twin glowing wall-mounted Royal Torch Lanterns flanking the grand portal (exposed warm lantern globe!)
+        for side in (-1, 1):
+            lx = cx + side * 1.82
+            self.add_box(lx, 2.95, 2.42, 0.09, 0.09, 0.34, iron, part_id=3)
+            self.add_cylinder_y(lx, 2.66, 2.78, 2.58, 0.13, 0.17, 8, iron, part_id=3)
+            self.add_sphere(lx, 3.00, 2.58, 0.18, 0.24, 0.18, 8, 6, (1.48, 1.12, 0.38), part_id=6)
+            self.add_cylinder_y(lx, 3.22, 3.48, 2.58, 0.24, 0.03, 8, gold, part_id=3)
+
+        # 4. Flowing Crimson & Royal-Blue Heraldic Banners draped on the front palace walls!
+        for side, bcol in ((-1, crimson), (1, royal_blue)):
+            bx = cx + side * 2.55
+            # Golden horizontal banner rod
+            self.add_cylinder_y(bx, 4.78, 4.86, 2.52, 0.56, 0.56, 6, gold, part_id=3)
+            self.add_box(bx, 4.82, 2.50, 1.06, 0.10, 0.10, gold, part_id=3)
+            # Banner cloth + gold trim + central gold diamond PureScript crest!
+            self.add_box(bx, 3.55, 2.48, 0.84, 2.42, 0.06, gold, part_id=3)
+            self.add_box(bx, 3.58, 2.50, 0.72, 2.28, 0.06, bcol, part_id=3)
+            self.add_sphere(bx, 3.85, 2.55, 0.22, 0.28, 0.04, 8, 6, gold, part_id=3)
+
+        # 5. Upper Royal Keep + Iconic Stained-Glass Rose Window + Battlements!
+        self.add_tiled_slab(cx - 2.95, cx + 2.95, 5.90, 9.75, -2.75, 1.55, TILE_CASTLE, 2.3, ivory, part_id=1)
+        self.add_beveled_block(cx, 9.80, -0.60, 6.40, 0.30, 4.75, 0.05, trim, part_id=1, tile=TILE_CASTLE)
+        self.add_box(cx, 9.56, 1.58, 5.95, 0.15, 0.12, gold, part_id=3)
+        # Centerpiece Peach-style Stained-Glass Rose Window right above the grand lower keep!
+        self.add_rose_window(cx, 7.80, 1.56, 1.06)
+        # Flanking upper recessed arched mullioned windows
+        self.add_arched_window(cx - 1.98, 7.75, 1.54, 0.72, 1.24, trim, warm_glass, gold)
+        self.add_arched_window(cx + 1.98, 7.75, 1.54, 0.72, 1.24, trim, warm_glass, gold)
+
+        # Lower & upper sculpted stone crenellations with angled capstones
+        for bx in (-3.25, -2.05, -0.85, 0.85, 2.05, 3.25):
+            self.add_beveled_block(cx + bx, 6.26, 2.15, 0.76, 0.68, 0.56, 0.05, trim, part_id=1, tile=TILE_CASTLE)
+        for bx in (-2.25, -1.15, 0.0, 1.15, 2.25):
+            self.add_beveled_block(cx + bx, 10.22, 1.48, 0.68, 0.62, 0.50, 0.05, trim, part_id=1, tile=TILE_CASTLE)
+
+        # 6. Twin Grand Front Flanking Round Towers (corbelled gallery + mullioned arched windows + bell-curve spires!)
+        for side in (-1, 1):
+            tx = cx + side * 4.55
+            tz = 1.65
+            # Molded stone base plinth + cylindrical ivory tower shaft + stone belly band
+            self.add_cylinder_y(tx, 0.24, 1.25, tz, 1.56, 1.42, 20, plinth, part_id=1, tile=TILE_CASTLE)
+            self.add_cylinder_y(tx, 1.25, 6.95, tz, 1.38, 1.32, 20, ivory, part_id=1, tile=TILE_CASTLE)
+            self.add_cylinder_y(tx, 4.15, 4.35, tz, 1.44, 1.44, 20, trim, part_id=1, tile=TILE_CASTLE)
+            # Overhanging corbelled gallery collar (`y = 6.95..7.55`)
+            self.add_lathe_y(tx, tz, [
+                (1.32, 6.90, trim),
+                (1.48, 7.15, trim),
+                (1.52, 7.50, ivory),
+                (1.58, 7.58, trim),
+            ], 20, part_id=1, tile=TILE_CASTLE)
+            # Recessed arched mullioned windows on front of each tower (two levels!)
+            self.add_arched_window(tx, 5.45, tz + 1.26, 0.76, 1.22, trim, warm_glass, gold)
+            self.add_arched_window(tx, 2.75, tz + 1.30, 0.66, 1.05, trim, warm_glass, gold)
+            # Graceful curved royal-crimson fairytale spire roof + golden finial & pennant!
+            self.add_fairytale_roof(tx, 7.60, tz, 1.52, 3.85, roof_col=crimson, gold_col=gold, segs=22)
+
+        # 7. Two Tall Rear Flanking Chateau Spires (creates rich multi-layered 3D palace skyline!)
+        for side in (-1, 1):
+            tx = cx + side * 3.65
+            tz = -2.45
+            self.add_cylinder_y(tx, 0.24, 9.25, tz, 1.22, 1.12, 16, ivory, part_id=1, tile=TILE_CASTLE)
+            self.add_cylinder_y(tx, 9.10, 9.45, tz, 1.26, 1.28, 16, trim, part_id=1, tile=TILE_CASTLE)
+            self.add_fairytale_roof(tx, 9.45, tz, 1.26, 3.45, roof_col=crimson, gold_col=gold, segs=18)
+
+        # 8. Majestic Soaring Central Royal Bell-Tower (open arched belfry + golden bell + tall fairytale spire!)
+        cz_mid = -0.55
+        self.add_cylinder_y(cx, 9.75, 10.65, cz_mid, 1.66, 1.56, 20, ivory, part_id=1, tile=TILE_CASTLE)
+        self.add_cylinder_y(cx, 10.55, 10.78, cz_mid, 1.72, 1.72, 20, gold, part_id=3)
+        # 6 slender ivory columns forming an open sunlit royal belfry gallery (`y = 10.78..12.65`)
+        for k in range(6):
+            a = (k / 6.0) * math.pi * 2.0 + 0.25
+            self.add_cylinder_y(cx + math.cos(a) * 1.34, 10.78, 12.65, cz_mid + math.sin(a) * 1.34, 0.16, 0.14, 8, trim, part_id=1, tile=TILE_CASTLE)
+        # Gleaming Royal Golden Bell hanging inside the open belfry!
+        self.add_lathe_y(cx, cz_mid, [
+            (0.62, 11.15, gold),
+            (0.46, 11.48, gold),
+            (0.42, 11.95, gold),
+            (0.28, 12.20, gold),
+            (0.08, 12.35, gold),
+        ], 14, part_id=3)
+        self.add_sphere(cx, 11.14, cz_mid, 0.16, 0.16, 0.16, 8, 6, (1.28, 1.02, 0.22), part_id=3)
+        # Belfry upper crown ring + grand sweeping crimson spire rising to y = 17.6!
+        self.add_cylinder_y(cx, 12.58, 12.92, cz_mid, 1.68, 1.74, 20, trim, part_id=1, tile=TILE_CASTLE)
+        self.add_fairytale_roof(cx, 12.92, cz_mid, 1.72, 4.45, roof_col=crimson, gold_col=gold, segs=24)
+
+        # 9. Ornamental Royal Courtyard Cypress Topiaries & Golden Courtyard Lantern Pillars!
+        for side in (-1, 1):
+            px = cx + side * 6.05
+            # Carved stone planter pot + tiered emerald cypress topiary
+            self.add_cylinder_y(px, 0.24, 0.92, 2.75, 0.34, 0.48, 10, trim, part_id=1, tile=TILE_CASTLE)
+            self.add_sphere(px, 1.32, 2.75, 0.50, 0.56, 0.50, 10, 8, (0.88, 1.12, 0.68), part_id=0, tile=TILE_GRASS)
+            self.add_sphere(px, 2.02, 2.75, 0.38, 0.46, 0.38, 10, 7, (0.98, 1.20, 0.74), part_id=0, tile=TILE_GRASS)
+            self.add_sphere(px, 2.60, 2.75, 0.22, 0.30, 0.22, 8, 6, (1.08, 1.26, 0.80), part_id=0, tile=TILE_GRASS)
+            # Courtyard balustrade lantern post
+            lx = cx + side * 3.15
+            self.add_beveled_block(lx, 0.72, 3.25, 0.48, 0.96, 0.48, 0.05, trim, part_id=1, tile=TILE_CASTLE)
+            self.add_sphere(lx, 1.42, 3.25, 0.24, 0.28, 0.24, 10, 8, (1.42, 1.12, 0.42), part_id=6)
+            self.add_cylinder_y(lx, 1.66, 1.88, 3.25, 0.28, 0.03, 10, gold, part_id=3)
+
 
 # =============================================================================
 # SINGLE SOURCE OF TRUTH: Handcrafted World 1-1 ("Meadow Kingdom", x in [-6..126])
@@ -599,87 +943,85 @@ def build_static_world(lvl):
     for st in lvl["stairs"]:
         m.add_beveled_block(st["x"], st["y"], 0.0, 1.0, 1.0, 1.4, 0.08, (1.16, 1.14, 1.10), part_id=1, tile=TILE_CASTLE)
 
-    # 5. End-of-Level Metallic Flagpole & Beveled Stone Pedestal (`x = 109.5`)
+    # 5. Ornate End-of-Level Metallic Flagpole & Stepped Stone Pedestal (`x = 109.5`)
     fx = lvl["flagX"]
-    m.add_beveled_block(fx, 0.5, 0.0, 1.1, 1.0, 1.1, 0.09, (1.18, 1.14, 1.08), part_id=1, tile=TILE_CASTLE)
-    m.add_cylinder_y(fx, 1.0, lvl["flagTopY"], 0.0, 0.11, 0.09, 14, (0.92, 0.96, 1.02), part_id=3)
-    # Gleaming golden orb finial atop flagpole!
-    m.add_sphere(fx, lvl["flagTopY"] + 0.34, 0.0, 0.36, 0.36, 0.36, 14, 10, (1.28, 1.02, 0.18), part_id=3)
+    m.add_beveled_block(fx, 0.32, 0.0, 1.36, 0.64, 1.36, 0.08, (1.16, 1.12, 1.06), part_id=1, tile=TILE_CASTLE)
+    m.add_beveled_block(fx, 0.78, 0.0, 1.02, 0.44, 1.02, 0.07, (1.22, 1.18, 1.12), part_id=1, tile=TILE_CASTLE)
+    m.add_cylinder_y(fx, 0.98, 1.18, 0.0, 0.30, 0.20, 14, (1.14, 0.88, 0.16), part_id=3)
+    m.add_cylinder_y(fx, 1.15, lvl["flagTopY"], 0.0, 0.11, 0.09, 14, (0.94, 0.98, 1.04), part_id=3)
+    # Gleaming golden orb finial with royal collar atop flagpole!
+    m.add_cylinder_y(fx, lvl["flagTopY"] - 0.12, lvl["flagTopY"] + 0.06, 0.0, 0.20, 0.24, 14, (1.14, 0.88, 0.16), part_id=3)
+    m.add_sphere(fx, lvl["flagTopY"] + 0.36, 0.0, 0.38, 0.38, 0.38, 14, 10, (1.28, 1.02, 0.18), part_id=3)
 
-    # 6. Fairytale Switch-Style Kingdom Castle (`x = 117.5`)!
-    cx = lvl["castleX"]
-    # Lower main fortress keep (`castle_brick_01`) + warm terracotta stone plinth
-    m.add_tiled_slab(cx - 4.2, cx + 4.2, 0.0, 5.2, -3.6, 2.2, TILE_CASTLE, 2.6, (1.16, 1.13, 1.08), part_id=1)
-    # Upper central tower keep
-    m.add_tiled_slab(cx - 2.4, cx + 2.4, 5.2, 8.8, -2.6, 1.4, TILE_CASTLE, 2.4, (1.18, 1.15, 1.10), part_id=1)
-    # Iconic recessed dark arched castle doorway (`z = +2.22`) framed by beveled limestone arch + golden crest!
-    m.add_box(cx, 1.45, 2.21, 2.0, 2.9, 0.08, (0.03, 0.03, 0.05), part_id=2)
-    # Flat semicircular dark arch fan (no bulging sphere!)
-    ac_idx = m.add_v((cx, 2.90, 2.255), (0, 0, 1), (0.5, 0.5), (0.03, 0.03, 0.05), part_id=2)
-    arch_segs = 14
-    a_start = len(m.pos)
-    for k in range(arch_segs + 1):
-        ang = (k / arch_segs) * math.pi
-        m.add_v((cx + math.cos(ang) * 1.00, 2.90 + math.sin(ang) * 0.95, 2.255), (0, 0, 1), (0.5, 0.5), (0.03, 0.03, 0.05), part_id=2)
-    for k in range(arch_segs):
-        m.indices.extend((ac_idx, a_start + k, a_start + k + 1))
-    # Limestone arch voussoir stones framing the castle entrance + golden royal emblem!
-    for k in range(9):
-        ang = (k / 8.0) * math.pi
-        m.add_beveled_block(cx + math.cos(ang) * 1.18, 2.90 + math.sin(ang) * 1.12, 2.28, 0.36, 0.34, 0.24, 0.04, (1.18, 1.14, 1.06), part_id=1, tile=TILE_CASTLE)
-    for sy in (0.45, 1.15, 1.85, 2.55):
-        m.add_beveled_block(cx - 1.18, sy, 2.28, 0.34, 0.66, 0.24, 0.04, (1.18, 1.14, 1.06), part_id=1, tile=TILE_CASTLE)
-        m.add_beveled_block(cx + 1.18, sy, 2.28, 0.34, 0.66, 0.24, 0.04, (1.18, 1.14, 1.06), part_id=1, tile=TILE_CASTLE)
-    # Golden royal crest medallion above doorway
-    m.add_sphere(cx, 4.45, 2.30, 0.34, 0.34, 0.14, 12, 8, (1.02, 0.80, 0.14), part_id=3)
-    # Castle crenellations (battlements along lower & upper roofs)
-    for bx in (-3.6, -2.2, -0.8, 0.8, 2.2, 3.6):
-        m.add_beveled_block(cx + bx, 5.55, 2.0, 0.78, 0.72, 0.62, 0.05, (1.20, 1.16, 1.10), part_id=1, tile=TILE_CASTLE)
-    for bx in (-1.8, -0.6, 0.6, 1.8):
-        m.add_beveled_block(cx + bx, 9.15, 1.2, 0.70, 0.68, 0.56, 0.05, (1.20, 1.16, 1.10), part_id=1, tile=TILE_CASTLE)
-    # Twin fairytale round castle turrets with glossy royal-crimson conical roofs + golden spires!
-    for tx, tz, th, tr in ((cx - 4.1, 1.6, 6.8, 1.25), (cx + 4.1, 1.6, 6.8, 1.25), (cx, -0.6, 9.6, 1.55)):
-        m.add_cylinder_y(tx, 0.0, th, tz, tr, tr * 0.96, 18, (1.18, 1.15, 1.10), part_id=1, tile=TILE_CASTLE)
-        # Glossy royal-crimson fairytale spire cone (`partId = 3` glossy enamel)
-        m.add_cylinder_y(tx, th - 0.1, th + tr * 2.35, tz, tr * 1.28, 0.03, 20, (0.94, 0.10, 0.14), part_id=3)
-        m.add_sphere(tx, th + tr * 2.35, tz, 0.24, 0.24, 0.24, 10, 8, (1.02, 0.80, 0.14), part_id=3)
-    # Warm glowing castle windows (`partId = 6`)
-    for wx, wy in ((cx - 1.1, 7.0), (cx + 1.1, 7.0), (cx - 4.1, 4.4), (cx + 4.1, 4.4)):
-        m.add_box(wx, wy, 1.65 if wy > 6 else 2.85, 0.65, 1.05, 0.25, (1.32, 1.08, 0.52), part_id=6)
+    # 6. Grand Fairytale Peach-Style Switch Kingdom Palace (`x = 117.5`)!
+    m.add_fairytale_castle(lvl["castleX"])
 
-    # 7. White Picket Fences, Wooden Signposts & Lush Puffball Bushes along the background edge (`z = -2.2`)
+    # 7. White Picket Fences, Handcrafted Signposts, Lush Multi-Puff Bushes, Wildflowers & Toadstools!
     for fx0 in (1.5, 18.0, 41.5, 64.0, 84.5):
         for k in range(5):
             px = fx0 + k * 0.72
             py = 1.5 if 62.0 <= px <= 74.0 else 0.0
-            m.add_box(px, py + 0.52, -2.25, 0.16, 1.04, 0.10, (1.22, 1.20, 1.15), part_id=1, tile=TILE_WOOD)
+            m.add_beveled_block(px, py + 0.54, -2.25, 0.17, 1.08, 0.11, 0.02, (1.24, 1.22, 1.16), part_id=1, tile=TILE_WOOD)
         py = 1.5 if 62.0 <= fx0 <= 74.0 else 0.0
-        m.add_box(fx0 + 1.44, py + 0.34, -2.22, 3.2, 0.12, 0.08, (1.20, 1.18, 1.14), part_id=1, tile=TILE_WOOD)
-        m.add_box(fx0 + 1.44, py + 0.76, -2.22, 3.2, 0.12, 0.08, (1.20, 1.18, 1.14), part_id=1, tile=TILE_WOOD)
+        m.add_box(fx0 + 1.44, py + 0.34, -2.20, 3.2, 0.12, 0.08, (1.22, 1.20, 1.14), part_id=1, tile=TILE_WOOD)
+        m.add_box(fx0 + 1.44, py + 0.76, -2.20, 3.2, 0.12, 0.08, (1.22, 1.20, 1.14), part_id=1, tile=TILE_WOOD)
 
-    # Cozy plump rounded Nintendo Switch background bushes & colorful meadow flowers!
+    # Wooden Kingdom Arrow Signposts at start, terrace, and finale!
+    for sx, sy, sz in ((-0.8, 0.0, -1.65), (41.0, 0.0, -1.65), (63.4, 1.5, -1.65), (84.2, 0.0, -1.65)):
+        m.add_signpost(sx, sy, sz)
+
+    # Lush multi-puff Nintendo Switch bushes dotted with blossoms!
     bush_spots = [
-        (3.5, 0.0, -2.1), (12.5, 0.0, -2.2), (26.5, 0.0, -2.1), (34.0, 0.0, -2.2),
-        (46.0, 0.0, -2.2), (56.5, 0.0, -2.1), (66.5, 1.5, -2.2), (71.5, 1.5, -2.1),
-        (88.5, 0.0, -2.2), (98.5, 0.0, -2.1), (112.5, 0.0, -2.1),
+        (3.5, 0.0, -2.1, 1.05), (12.5, 0.0, -2.2, 0.95), (26.5, 0.0, -2.1, 1.02), (34.0, 0.0, -2.2, 0.92),
+        (46.0, 0.0, -2.2, 1.05), (56.5, 0.0, -2.1, 0.96), (66.5, 1.5, -2.2, 0.98), (71.5, 1.5, -2.1, 0.92),
+        (88.5, 0.0, -2.2, 1.02), (98.5, 0.0, -2.1, 0.95), (107.0, 0.0, -2.2, 0.88),
     ]
-    for bx, by, bz in bush_spots:
-        m.add_sphere(bx, by + 0.65, bz, 1.25, 0.85, 0.85, 12, 8, (0.98, 1.18, 0.80), part_id=0, tile=TILE_GRASS)
-        m.add_sphere(bx - 0.85, by + 0.45, bz + 0.1, 0.85, 0.62, 0.72, 10, 7, (0.92, 1.14, 0.76), part_id=0, tile=TILE_GRASS)
-        m.add_sphere(bx + 0.85, by + 0.45, bz + 0.1, 0.82, 0.58, 0.70, 10, 7, (1.04, 1.22, 0.84), part_id=0, tile=TILE_GRASS)
+    for bx, by, bz, bsc in bush_spots:
+        m.add_lush_bush(bx, by, bz, scale=bsc)
 
-    # 8. Iconic Nintendo Switch Layered Rolling Background Hills (`z in [-14..-32]`)!
+    # Colorful 3D Meadow Wildflowers & Cute Red-Spotted Toadstools across every slab!
+    flower_palette = [
+        (1.06, 1.04, 1.08),  # White daisy
+        (1.08, 0.22, 0.30),  # Red poppy
+        (1.14, 0.92, 0.18),  # Golden buttercup
+        (0.32, 0.70, 1.12),  # Sky-blue blossom
+        (1.04, 0.44, 0.82),  # Pink clover
+    ]
+    for g in lvl["grounds"]:
+        gx0, gx1, gy = g["x0"], g["x1"], g["y"]
+        x_cur = gx0 + 1.4
+        f_idx = 0
+        while x_cur < gx1 - 1.4:
+            # Avoid overlapping the grand castle courtyard footprint
+            if not (110.5 <= x_cur <= 124.5):
+                fz = 2.05 + (rng() - 0.5) * 0.55 if (f_idx % 2 == 0) else -1.55 - rng() * 0.75
+                fcol = flower_palette[int(rng() * len(flower_palette)) % len(flower_palette)]
+                m.add_wildflower(x_cur + (rng() - 0.5) * 0.6, gy, fz, fcol, h=0.32 + rng() * 0.18)
+                if f_idx % 5 == 2:
+                    m.add_meadow_toadstool(x_cur + 0.55, gy, -1.75 - rng() * 0.45, scale=0.85 + rng() * 0.35)
+            x_cur += 3.5 + rng() * 1.8
+            f_idx += 1
+
+    # 8. Iconic Nintendo Switch Layered Rolling Background Hills (`partId = 7` stylized Mario Hills!)
     hills = [
-        (-4, -14, 7.5, 13.0, (0.86, 1.18, 0.78)),
-        (14, -18, 11.5, 17.5, (0.76, 1.12, 0.76)),
-        (34, -15, 8.8, 14.0, (0.90, 1.20, 0.76)),
-        (54, -20, 13.5, 19.5, (0.72, 1.08, 0.80)),
-        (76, -16, 10.2, 15.5, (0.86, 1.18, 0.76)),
-        (96, -19, 12.0, 18.0, (0.76, 1.12, 0.78)),
-        (118, -22, 14.0, 21.0, (0.80, 1.14, 0.78)),
+        # Near sunlit emerald hills (`z in [-12..-18]`)
+        (-4,  -13, 7.2,  11.8, (0.94, 1.14, 0.76)),
+        (14,  -16, 10.6, 15.8, (0.86, 1.10, 0.74)),
+        (34,  -14, 8.6,  12.8, (0.96, 1.16, 0.74)),
+        (54,  -17, 12.0, 17.0, (0.84, 1.08, 0.76)),
+        (76,  -15, 9.8,  14.2, (0.92, 1.14, 0.74)),
+        (96,  -17, 11.4, 16.5, (0.86, 1.10, 0.76)),
+        (120, -19, 13.0, 18.2, (0.88, 1.12, 0.76)),
+        # Distant tall teal-emerald mountain peaks (`z in [-26..-34]`) for deep parallax!
+        (4,   -28, 14.0, 23.0, (0.64, 0.98, 0.84)),
+        (26,  -30, 16.0, 25.5, (0.60, 0.94, 0.86)),
+        (48,  -28, 15.0, 24.0, (0.66, 0.98, 0.84)),
+        (70,  -32, 17.5, 27.0, (0.58, 0.92, 0.86)),
+        (94,  -29, 15.5, 24.5, (0.64, 0.96, 0.84)),
+        (116, -31, 16.5, 26.0, (0.62, 0.95, 0.86)),
     ]
     for hx, hz, h_rad_x, h_tall, htint in hills:
-        m.add_sphere(hx, -4.5, hz, h_rad_x, h_tall, h_rad_x * 0.65, 18, 12, htint, part_id=0, tile=TILE_GRASS)
+        m.add_sphere(hx, -4.5, hz, h_rad_x, h_tall, h_rad_x * 0.62, 14, 9, htint, part_id=7, tile=TILE_GRASS)
 
     # 9. 14 Real CC0 Poly Haven Photogrammetry Background Trees (`island_tree_02`, bark + real 3D leaves!)
     g_tree, read_tree = load_gltf(os.path.join(PH_DIR, "island_tree_02", "island_tree_02_1k.gltf"))
@@ -702,14 +1044,14 @@ def build_static_world(lvl):
     vkeys = sorted(voxels.keys())
     tree_leaves_sel = []
     layer = 0
-    while len(tree_leaves_sel) < 340:
+    while len(tree_leaves_sel) < 150:
         added = 0
         for vk in vkeys:
             lst = voxels[vk]
             if layer < len(lst):
                 tree_leaves_sel.append(lst[layer])
                 added += 1
-                if len(tree_leaves_sel) >= 340:
+                if len(tree_leaves_sel) >= 150:
                     break
         if added == 0:
             break
@@ -756,9 +1098,19 @@ def build_static_world(lvl):
         for p, n, uv in zip(tpw, tnw, tuw):
             wp = (tx + (p[0] * cy + p[2] * sy) * tsc, ty + p[1] * tsc, tz + (-p[0] * sy + p[2] * cy) * tsc)
             wn = v_norm((n[0] * cy + n[2] * sy, n[1], -n[0] * sy + n[2] * cy))
-            m.add_v(wp, wn, remap_uv(uv[0], uv[1], TILE_BARK), (1.12, 1.04, 0.94), part_id=1)
+            m.add_v(wp, wn, remap_uv(uv[0], uv[1], TILE_BARK), (1.18, 0.94, 0.74), part_id=1)
         for vi in tiw:
             m.indices.append(bv + vi)
+        # Lush Switch sunlit foliage crowns nestled inside each rotated tree's branch canopy + real 3D leaves!
+        for ox, oy, oz, rx, ry, rz, ctint in (
+            ( 0.15, 2.15,  0.05, 1.10, 0.72, 1.02, (0.86, 1.14, 0.64)),
+            (-0.75, 1.95,  0.22, 0.78, 0.56, 0.74, (0.80, 1.10, 0.62)),
+            ( 0.85, 2.02, -0.18, 0.82, 0.58, 0.78, (0.96, 1.20, 0.70)),
+            ( 0.18, 2.55,  0.10, 0.76, 0.52, 0.72, (1.04, 1.24, 0.72)),
+        ):
+            rox = (ox * cy + oz * sy) * tsc * 0.52
+            roz = (-ox * sy + oz * cy) * tsc * 0.52
+            m.add_sphere(tx + rox, ty + oy * tsc, tz + roz, rx * tsc * 0.52, ry * tsc * 0.46, rz * tsc * 0.52, 8, 5, ctint, part_id=0, tile=TILE_GRASS)
         for lpts, lnrms, luvs, lt in leaf_template:
             lv = len(m.pos)
             for p, n, uv in zip(lpts, lnrms, luvs):
@@ -767,7 +1119,26 @@ def build_static_world(lvl):
                 m.add_v(wp, wn, uv, lt, part_id=4)
             m.indices.extend((lv, lv + 1, lv + 2, lv, lv + 2, lv + 3, lv + 1, lv + 4, lv + 2, lv + 2, lv + 4, lv + 3))
 
-    print(f"[sw-bake] Static World 1-1 Diorama (incl. 12 CC0 trees & castle): {len(m.pos)}v, {len(m.indices)//3}t")
+    # 10. Sculpted Mossy Meadow Boulders & Warm Glowing Lantern Posts near checkpoints and bridges!
+    for rx, ry, rz, rsc in (
+        (0.5, 0.0, -2.35, 0.72), (17.2, 0.0, -2.4, 0.65), (34.8, 0.0, -2.15, 0.82),
+        (40.2, 0.0, -2.2, 0.78), (61.2, 0.0, -2.2, 0.70), (73.2, 1.5, -2.2, 0.76),
+        (83.6, 0.0, -2.2, 0.80), (108.0, 0.0, -2.3, 0.74),
+    ):
+        m.add_sphere(rx, ry + 0.28 * rsc, rz, 0.72 * rsc, 0.44 * rsc, 0.58 * rsc, 9, 6, (0.96, 0.94, 0.90), part_id=1, tile=TILE_CASTLE)
+        m.add_sphere(rx + 0.45 * rsc, ry + 0.18 * rsc, rz + 0.18 * rsc, 0.46 * rsc, 0.30 * rsc, 0.42 * rsc, 8, 5, (0.90, 0.88, 0.84), part_id=1, tile=TILE_CASTLE)
+        # Soft emerald moss cap on boulder top
+        m.add_sphere(rx, ry + 0.54 * rsc, rz, 0.56 * rsc, 0.16 * rsc, 0.44 * rsc, 8, 5, (0.86, 1.14, 0.66), part_id=0, tile=TILE_GRASS)
+
+    for lx, ly in ((1.0, 0.0), (35.2, 0.0), (40.5, 0.0), (62.8, 1.5), (73.2, 1.5), (83.8, 0.0), (107.6, 0.0)):
+        lz = -2.05
+        m.add_cylinder_y(lx, ly, ly + 2.35, lz, 0.09, 0.075, 8, (0.88, 0.72, 0.56), part_id=1, tile=TILE_WOOD)
+        m.add_box(lx + 0.22, ly + 2.28, lz, 0.55, 0.09, 0.09, (0.88, 0.72, 0.56), part_id=1, tile=TILE_WOOD)
+        m.add_cylinder_y(lx + 0.44, ly + 1.72, ly + 1.82, lz, 0.13, 0.16, 8, (0.20, 0.22, 0.26), part_id=3)
+        m.add_sphere(lx + 0.44, ly + 1.98, lz, 0.17, 0.22, 0.17, 8, 6, (1.48, 1.12, 0.38), part_id=6)
+        m.add_cylinder_y(lx + 0.44, ly + 2.15, ly + 2.34, lz, 0.23, 0.03, 8, (1.14, 0.88, 0.16), part_id=3)
+
+    print(f"[sw-bake] Static World 1-1 Diorama (Fairytale Palace + Flora + 12 CC0 trees): {len(m.pos)}v, {len(m.indices)//3}t")
     return m
 
 
@@ -961,10 +1332,14 @@ def build_super_mushroom_mesh():
 # =============================================================================
 def build_moving_platform_mesh():
     m = MeshBuilder()
-    m.add_beveled_block(0.0, 0.0, 0.0, 1.0, 0.42, 1.6, 0.06, (1.18, 1.10, 0.98), part_id=6, tile=TILE_WOOD)
-    # Gleaming gold trim end-caps
-    m.add_box(-0.48, 0.0, 0.0, 0.08, 0.44, 1.64, (1.28, 1.02, 0.16), part_id=7)
-    m.add_box( 0.48, 0.0, 0.0, 0.08, 0.44, 1.64, (1.28, 1.02, 0.16), part_id=7)
+    # Sculpted beveled honey-oak bridge deck + recessed iron rim brackets + gleaming gold rivets & underside support beam!
+    m.add_beveled_block(0.0, 0.04, 0.0, 1.0, 0.34, 1.65, 0.05, (1.16, 1.02, 0.86), part_id=6, tile=TILE_WOOD)
+    m.add_beveled_block(0.0, -0.18, 0.0, 0.88, 0.16, 1.32, 0.03, (0.78, 0.62, 0.46), part_id=6, tile=TILE_WOOD)
+    # Gleaming gold trim end-caps & corner rivets
+    for sx in (-0.48, 0.48):
+        m.add_box(sx, 0.04, 0.0, 0.09, 0.38, 1.72, (1.18, 0.90, 0.16), part_id=7)
+        for sz in (-0.62, 0.62):
+            m.add_sphere(sx, 0.22, sz, 0.06, 0.05, 0.06, 7, 5, (1.28, 1.02, 0.22), part_id=7)
     print(f"[sw-bake] Moving Platform: {len(m.pos)}v, {len(m.indices)//3}t")
     return m
 
@@ -994,7 +1369,7 @@ def build_flag_mesh():
 def pack_mesh_chunk(m):
     vc = len(m.pos)
     ic = len(m.indices)
-    assert vc <= 65535, f"Mesh chunk vertex count {vc} > 65535!"
+    use_u32 = 1 if vc > 65535 else 0
     min_x = min(p[0] for p in m.pos)
     min_y = min(p[1] for p in m.pos)
     min_z = min(p[2] for p in m.pos)
@@ -1006,7 +1381,7 @@ def pack_mesh_chunk(m):
     sz = max(1e-5, max_z - min_z)
 
     out = bytearray()
-    out += struct.pack("<III6f", vc, ic, 0, min_x, min_y, min_z, max_x, max_y, max_z)
+    out += struct.pack("<III6f", vc, ic, use_u32, min_x, min_y, min_z, max_x, max_y, max_z)
     pv = struct.Struct("<3H2H3bB3BB").pack
     for p, n, uv, tint, pid in zip(m.pos, m.norm, m.uv, m.tint, m.part):
         px = int(clamp((p[0] - min_x) / sx * 65535.0 + 0.5, 0, 65535))
@@ -1024,7 +1399,8 @@ def pack_mesh_chunk(m):
         out += pv(px, py, pz, uq, vq, nx, ny, nz, pid, tr, tg, tb, 0)
     if len(out) % 4 != 0:
         out += b"\x00" * (4 - (len(out) % 4))
-    out += struct.pack(f"<{ic}H", *m.indices)
+    idx_fmt = f"<{ic}I" if use_u32 else f"<{ic}H"
+    out += struct.pack(idx_fmt, *m.indices)
     if len(out) % 4 != 0:
         out += b"\x00" * (4 - (len(out) % 4))
     return bytes(out)
@@ -1071,8 +1447,11 @@ under the CC0 1.0 Universal Public Domain license:
 - Rock Moss Set 01 (`rock_moss_set_01`): https://polyhaven.com/a/rock_moss_set_01
 - Island Tree 02 (`island_tree_02`): https://polyhaven.com/a/island_tree_02
 
-Sculpted articulated characters, warp pipes, beveled blocks, coins, and castle
-baked by `tools/bake_superworld_assets.py`.
+Sculpted articulated characters, warp pipes, beveled blocks, coins, and fairytale
+kingdom palace baked by `tools/bake_superworld_assets.py`.
+Original 16k-triangle PureScript Mascot Hero (`hero-pack.bin`, `hero-atlas.jpg`)
+featuring the official PureScript logo mark, QEM-decimated and rigged with a
+14-bone GPU skeletal skinning hierarchy.
 """
     with open(OUT_CREDITS, "w", encoding="utf-8") as cf:
         cf.write(credits)

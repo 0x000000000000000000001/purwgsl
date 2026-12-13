@@ -85,13 +85,13 @@ fn shadeWorldSky(params: WorldParams, v: vec2<f32>) -> vec4<f32> {
   let rayDir: vec3<f32> = purwgsl_normalize3(vec3<f32>(clipFar.x * invW, clipFar.y * invW, clipFar.z * invW) - params.cameraPos);
   let upT: f32 = clamp((rayDir.y * 1.45) + 0.18, 0.0, 1.0);
   let sunDot: f32 = max(0.0, dot(rayDir, lt.sunDir));
-  let mX: f32 = (rayDir.x * 2.8) + (params.cameraPos.x * 0.025);
-  let mRidge: f32 = ((0.04 + (0.075 * sin((mX * 1.15) + 0.6))) + (0.042 * cos((mX * 2.45) - 0.8))) + (0.022 * sin((mX * 4.3) + 1.2));
+  let mX: f32 = (rayDir.x * 2.6) + (params.cameraPos.x * 0.022);
+  let mRidge: f32 = ((0.045 + (0.082 * sin((mX * 1.15) + 0.6))) + (0.046 * cos((mX * 2.45) - 0.8))) + (0.022 * sin((mX * 4.3) + 1.2));
   let rbX: f32 = (v.x - 0.72) + (sin(params.cameraPos.x * 0.006) * 0.08);
   let rbR: f32 = sqrt((rbX * rbX) + (rbY * rbY));
   let rbPhase: f32 = clamp((rbR - 0.38) / 0.12, 0.0, 1.0);
-  let cx1: f32 = fract(((v.x * 2.1) + (params.cameraPos.x * 0.008)) + (params.time * 0.006));
-  let cx2: f32 = fract((((v.x * 1.45) + (params.cameraPos.x * 0.015)) + (params.time * 0.011)) + 0.37);
+  let cx1: f32 = fract(((v.x * 1.9) + (params.cameraPos.x * 0.007)) + (params.time * 0.005));
+  let cx2: f32 = fract((((v.x * 1.35) + (params.cameraPos.x * 0.013)) + (params.time * 0.009)) + 0.41);
   let starCellU: f32 = fract((v.x + (params.cameraPos.x * 0.002)) * 140.0) - 0.5;
   let starDist: f32 = sqrt((starCellU * starCellU) + (starCellV * starCellV));
   let starHash: f32 = fract(sin((floor((v.x + (params.cameraPos.x * 0.002)) * 140.0) * 127.1) + (floor(v.y * 82.0) * 311.7)) * 43758.5453);
@@ -102,7 +102,7 @@ fn shadeWorldSky(params: WorldParams, v: vec2<f32>) -> vec4<f32> {
   } else {
     _val0 = 0.0;
   }
-  let outRgb: vec3<f32> = pow(clamp(acesTonemap(mix(mix(((mix(mix(lt.skyHorizon, lt.skyMid, smoothstep(0.0, 0.48, upT)), lt.skyZenith, smoothstep(0.34, 0.96, upT)) + ((lt.sunCol * ((pow(sunDot, 14.0) * 0.36) + (pow(sunDot, 96.0) * 0.55))) + (vec3<f32>(1.15, 1.1, 0.95) * (smoothstep(0.9965, 0.9988, sunDot) * 2.2)))) + (vec3<f32>(0.94, 0.96, 1.08) * _val0)) + (vec3<f32>(0.5 + (0.5 * cos(6.283 * (rbPhase + 0.0))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.33))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.67)))) * ((((1.0 - smoothstep(0.0, 0.065, abs(rbR - 0.44))) * (1.0 - lt.nightFactor)) * smoothstep(0.0, 0.16, rayDir.y)) * 0.16)), mix(lt.cloudShadow, lt.cloudLight, 0.35 + (0.65 * smoothstep(0.52, 0.8, cy1))), clamp(max(max(cloudPuff(cx1, cy1, 0.36, 0.73, 0.16, 0.068), max(cloudPuff(cx1, cy1, 0.48, 0.77, 0.14, 0.082), cloudPuff(cx1, cy1, 0.6, 0.73, 0.15, 0.064))), max(cloudPuff(cx2, cy1, 0.28, 0.59, 0.15, 0.056), max(cloudPuff(cx2, cy1, 0.41, 0.63, 0.13, 0.07), cloudPuff(cx2, cy1, 0.54, 0.59, 0.14, 0.054)))), 0.0, 1.0) * 0.92), mix(lt.fogCol * 0.74, lt.skyMid, 0.32), (1.0 - smoothstep(mRidge - 0.008, mRidge + 0.008, rayDir.y)) * 0.72)), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
+  let outRgb: vec3<f32> = pow(clamp(acesTonemap(mix(mix(((mix(mix(lt.skyHorizon, lt.skyMid, smoothstep(0.0, 0.48, upT)), lt.skyZenith, smoothstep(0.34, 0.96, upT)) + ((lt.sunCol * ((pow(sunDot, 14.0) * 0.36) + (pow(sunDot, 96.0) * 0.55))) + (vec3<f32>(1.15, 1.1, 0.95) * (smoothstep(0.9965, 0.9988, sunDot) * 2.2)))) + (vec3<f32>(0.94, 0.96, 1.08) * _val0)) + (vec3<f32>(0.5 + (0.5 * cos(6.283 * (rbPhase + 0.0))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.33))), 0.5 + (0.5 * cos(6.283 * (rbPhase + 0.67)))) * ((((1.0 - smoothstep(0.0, 0.065, abs(rbR - 0.44))) * (1.0 - lt.nightFactor)) * smoothstep(0.0, 0.16, rayDir.y)) * 0.18)), mix(lt.cloudShadow, lt.cloudLight, 0.28 + (0.72 * smoothstep(0.54, 0.83, cy1))), clamp(max(max(max(cloudPuff(cx1, cy1, 0.28, 0.74, 0.14, 0.058), cloudPuff(cx1, cy1, 0.4, 0.79, 0.14, 0.084)), max(cloudPuff(cx1, cy1, 0.53, 0.77, 0.15, 0.076), cloudPuff(cx1, cy1, 0.66, 0.73, 0.13, 0.054))), max(max(cloudPuff(cx2, cy1, 0.24, 0.61, 0.13, 0.048), cloudPuff(cx2, cy1, 0.37, 0.66, 0.13, 0.07)), max(cloudPuff(cx2, cy1, 0.5, 0.63, 0.14, 0.062), cloudPuff(cx2, cy1, 0.61, 0.59, 0.12, 0.046)))), 0.0, 1.0) * 0.94), mix(mix(lt.fogCol * 0.66, lt.skyMid, 0.36), lt.cloudLight * 1.08, (smoothstep(mRidge - 0.042, mRidge - 0.01, rayDir.y) * smoothstep(0.085, 0.135, mRidge)) * 0.72), (1.0 - smoothstep(mRidge - 0.006, mRidge + 0.006, rayDir.y)) * 0.78)), vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0)), vec3<f32>(0.45454545454545453, 0.45454545454545453, 0.45454545454545453));
   return vec4<f32>(outRgb.x, outRgb.y, outRgb.z, 1.0);
 }
 

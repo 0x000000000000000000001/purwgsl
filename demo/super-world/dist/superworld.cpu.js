@@ -979,7 +979,7 @@ var vsSparkle = /* @__PURE__ */ __name(function(params) {
             };
           }
           ;
-          throw new Error("Failed pattern match at SuperWorld (line 1024, column 14 - line 1038, column 68): " + [sp.kind.constructor.name]);
+          throw new Error("Failed pattern match at SuperWorld (line 1081, column 14 - line 1095, column 68): " + [sp.kind.constructor.name]);
         })();
         var tLife = clampF(sp.life / maxF(0.05)(sp.maxLife))(0)(1);
         var s = sin2(sp.phase);
@@ -1163,7 +1163,7 @@ var stepSparkle = /* @__PURE__ */ __name(function(params) {
         return vec3(sp.vel.value0 * 0.95)(sp.vel.value1 - 5.2 * params.dt)(sp.vel.value2 * 0.95);
       }
       ;
-      throw new Error("Failed pattern match at SuperWorld (line 979, column 19 - line 990, column 64): " + [sp.kind.constructor.name]);
+      throw new Error("Failed pattern match at SuperWorld (line 1036, column 19 - line 1047, column 64): " + [sp.kind.constructor.name]);
     })();
     var nextPos = add3(sp.pos)(scale3(params.dt)(nextVel));
     return {
@@ -1198,6 +1198,123 @@ var shadowTap = /* @__PURE__ */ __name(function(shadowTex) {
     };
   };
 }, "shadowTap");
+var shadeRollingHill = /* @__PURE__ */ __name(function(lt) {
+  return function(worldPos) {
+    return function(amb) {
+      return function(tint) {
+        return function(wrapDiff) {
+          return function(rim) {
+            var heightGrad = clampF((worldPos.value1 + 2) / 14)(0)(1);
+            var diag2 = cos2((worldPos.value0 - worldPos.value1 * 0.72) * 0.92);
+            var diag1 = sin2((worldPos.value0 + worldPos.value1 * 0.72) * 0.92);
+            var hillPat = 0.86 + 0.15 * (diag1 * diag2);
+            var hillBase = scale3(hillPat)(mul3(mix3(vec3(0.05)(0.3)(0.12))(vec3(0.2)(0.6)(0.16))(heightGrad))(tint));
+            return add3(mul3(hillBase)(add3(scale3(1.04)(amb))(scale3(wrapDiff * 0.92)(lt.sunCol))))(scale3(rim * 0.36)(mix3(lt.sunCol)(vec3(0.75)(1.02)(0.48))(0.45)));
+          };
+        };
+      };
+    };
+  };
+}, "shadeRollingHill");
+var shadeMeadowRiver = /* @__PURE__ */ __name(function(lt) {
+  return function(t) {
+    return function(worldPos) {
+      return function(viewDir) {
+        return function(rawShadow) {
+          var wHalf = normalize3(add3(lt.sunDir)(viewDir));
+          var w4 = cos2(worldPos.value0 * 4.6 + worldPos.value2 * 4.2 - t * 3.7);
+          var w3 = sin2(worldPos.value0 * 2.7 - worldPos.value2 * 3.1 + t * 3);
+          var w2 = cos2(worldPos.value2 * 2.4 - worldPos.value0 * 1.1 - t * 1.8);
+          var w1 = sin2(worldPos.value0 * 1.9 + worldPos.value2 * 0.8 + t * 2.2);
+          var wn = normalize3(vec3((w1 * 0.5 + w3 * 0.35 + w4 * 0.2) * 0.11)(1)((w2 * 0.5 - w3 * 0.35 + w4 * 0.2) * 0.11));
+          var wfres = pow3(1 - maxF(0)(dot3(wn)(viewDir)))(2.6);
+          var whDot = maxF(0)(dot3(wn)(wHalf));
+          var sparkle = pow3(whDot)(160) * 2.6 * rawShadow + pow3(whDot)(28) * 0.22 * rawShadow;
+          var skyBounce = mix3(lt.skyHorizon)(lt.skyZenith)(0.42);
+          var foamWave = 0.65 + 0.25 * sin2(worldPos.value2 * 2.8 + t * 2.8) + 0.15 * w3;
+          var depthT = clampF((-worldPos.value2 + 2.5) / 14)(0)(1);
+          var dBank2 = minF(abs2(worldPos.value0 - 74))(abs2(worldPos.value0 - 83));
+          var dBank1 = minF(abs2(worldPos.value0 - 36))(abs2(worldPos.value0 - 39.5));
+          var dBank = minF(dBank1)(dBank2);
+          var foam = (1 - smoothstep(0.18)(0.72 * foamWave)(dBank)) * smoothstep(-4.5)(-1.5)(worldPos.value2);
+          var cWeb = abs2(sin2(worldPos.value0 * 1.7 + w2 * 0.9 + t * 1.2) + cos2(worldPos.value2 * 1.9 + w1 * 0.9 - t * 1));
+          var caustic = 0.84 + (1 - smoothstep(0)(0.45)(cWeb)) * 0.26;
+          var waterBase = scale3(caustic)(mix3(vec3(0.03)(0.46)(0.68))(vec3(0.01)(0.2)(0.56))(depthT));
+          var wCol = mix3(waterBase)(skyBounce)(0.16 + wfres * 0.48);
+          var withFoam = mix3(wCol)(scale3(1.06)(lt.cloudLight))(foam * 0.72);
+          return add3(withFoam)(scale3(sparkle)(lt.sunCol));
+        };
+      };
+    };
+  };
+}, "shadeMeadowRiver");
+var shadeCastleEnamel = /* @__PURE__ */ __name(function(lt) {
+  return function(n) {
+    return function(viewDir) {
+      return function(halfDir) {
+        return function(tintLin) {
+          return function(wy) {
+            return function(ndotl) {
+              return function(shadowVis) {
+                return function(fres) {
+                  return function(rawShadow) {
+                    var wrapDiff = clampF((ndotl + 0.18) / 1.18)(0)(1);
+                    var rim = fres * (0.35 + 0.65 * maxF(0)(ndotl + 0.3));
+                    var refl = reflect3(scale3(-1)(viewDir))(n);
+                    var skyRefl = mix3(vec3(0.95)(0.66)(0.12))(lt.skyHorizon)(clampF(refl.value1 * 0.5 + 0.5)(0)(1));
+                    var ndoth = maxF(0)(dot3(n)(halfDir));
+                    var isRoof = tintLin.value0 > 0.4 && (tintLin.value1 < 0.08 && wy > 6.5);
+                    var shingle = (function() {
+                      if (isRoof) {
+                        return 0.88 + 0.14 * sin2(wy * 11.5);
+                      }
+                      ;
+                      return 1;
+                    })();
+                    var isGold = tintLin.value0 > 0.72 && (tintLin.value1 > 0.38 && tintLin.value2 < 0.12);
+                    var goldK2 = (function() {
+                      if (isGold) {
+                        return 1.65;
+                      }
+                      ;
+                      return 0.72;
+                    })();
+                    var spec2 = pow3(ndoth)(140) * goldK2 * rawShadow;
+                    var goldK1 = (function() {
+                      if (isGold) {
+                        return 1.15;
+                      }
+                      ;
+                      return 0.52;
+                    })();
+                    var spec1 = pow3(ndoth)(36) * goldK1 * shadowVis;
+                    var envBounce = (function() {
+                      if (isGold) {
+                        return scale3(0.22 + fres * 0.36)(skyRefl);
+                      }
+                      ;
+                      return scale3(rim * 0.26)(lt.sunCol);
+                    })();
+                    var base = scale3(shingle)(tintLin);
+                    var specTint = (function() {
+                      if (isGold) {
+                        return vec3(1.32)(1.08)(0.48);
+                      }
+                      ;
+                      return add3(scale3(0.35)(base))(vec3(0.65)(0.65)(0.65));
+                    })();
+                    var amb = mix3(lt.ambientGround)(lt.ambientSky)(clampF(n.value1 * 0.5 + 0.5)(0)(1));
+                    return add3(mul3(base)(add3(scale3(0.84)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(spec1 + spec2)(specTint))(envBounce));
+                  };
+                };
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+}, "shadeCastleEnamel");
 var rotZ = /* @__PURE__ */ __name(function(x) {
   return function(y) {
     return function(px) {
@@ -1241,8 +1358,8 @@ var deformActorVertex = /* @__PURE__ */ __name(function(params) {
   return function(a) {
     return function(v) {
       var spinYaw = (function() {
-        var $136 = a.animMode === 3;
-        if ($136) {
+        var $177 = a.animMode === 3;
+        if ($177) {
           return a.yaw + a.animPhase;
         }
         ;
@@ -1252,8 +1369,8 @@ var deformActorVertex = /* @__PURE__ */ __name(function(params) {
       var localAnim = (function() {
         if (a.animMode === 1) {
           var runBlend = (function() {
-            var $162 = a.state < 1.5;
-            if ($162) {
+            var $203 = a.state < 1.5;
+            if ($203) {
               return clampF(a.state)(0)(1);
             }
             ;
@@ -1479,13 +1596,13 @@ var vsActor = /* @__PURE__ */ __name(function(params) {
         var def = deformActorVertex(params)(a)(v);
         var clipPos = mulMat4Vec4(params.viewProj)(vec4(def.worldPos.value0)(def.worldPos.value1)(def.worldPos.value2)(1));
         var glow = (function() {
-          var $198 = a.kind === 1;
-          if ($198) {
+          var $239 = a.kind === 1;
+          if ($239) {
             return 0.22 + 0.14 * sin2(params.time * 4.2 + def.worldPos.value0 * 0.8);
           }
           ;
-          var $199 = a.kind === 2;
-          if ($199) {
+          var $240 = a.kind === 2;
+          if ($240) {
             return 0.25;
           }
           ;
@@ -1534,8 +1651,8 @@ var computeSoftShadow = /* @__PURE__ */ __name(function(lightVP) {
             var sz = lp.value2 * invW;
             var bias = 24e-4 + 38e-4 * (1 - ndotl);
             var cmp = sz - bias;
-            var $266 = su > 0.01 && (su < 0.99 && (sv > 0.01 && (sv < 0.99 && (sz > 0 && sz < 0.998))));
-            if ($266) {
+            var $307 = su > 0.01 && (su < 0.99 && (sv > 0.01 && (sv < 0.99 && (sz > 0 && sz < 0.998))));
+            if ($307) {
               var s4 = shadowTap(shadowTex)(smp)(su + stepUV)(sv + stepUV)(cmp);
               var s3 = shadowTap(shadowTex)(smp)(su - stepUV)(sv + stepUV)(cmp);
               var s2 = shadowTap(shadowTex)(smp)(su + stepUV)(sv - stepUV)(cmp);
@@ -1688,11 +1805,13 @@ var fsActor = /* @__PURE__ */ __name(function(params) {
             }
             ;
             if (v.partId === 7) {
-              var spec2 = pow3(maxF(0)(dot3(n)(halfDir)))(160) * 1.55;
-              var spec1 = pow3(maxF(0)(dot3(n)(halfDir)))(38) * 1.25;
+              var spec2 = pow3(maxF(0)(dot3(n)(halfDir)))(160) * 2.2;
+              var spec1 = pow3(maxF(0)(dot3(n)(halfDir)))(34) * 1.45;
               var refl = reflect3(scale3(-1)(viewDir))(n);
-              var envCol = mix3(vec3(0.9)(0.58)(0.06))(lt.skyHorizon)(clampF(refl.value1 * 0.5 + 0.5)(0)(1));
-              var lit = add3(mul3(tintLin)(add3(scale3(0.72)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(spec1 * 0.65 + spec2 * 0.55)(vec3(1.28)(1.04)(0.42)))(scale3(0.24 + fres * 0.38)(envCol)));
+              var reflY = clampF(refl.value1 * 0.5 + 0.5)(0)(1);
+              var envCol = mix3(vec3(0.62)(0.34)(0.02))(vec3(1.25)(1.08)(0.55))(reflY);
+              var base = mul3(tintLin)(vec3(0.94)(0.72)(0.18));
+              var lit = add3(mul3(base)(add3(scale3(0.55)(amb))(scale3(wrapDiff * shadowVis * 1.12)(lt.sunCol))))(add3(scale3(spec1 * 0.65 + spec2 * 0.58)(vec3(1.38)(1.16)(0.52)))(scale3(0.18 + fres * 0.42)(envCol)));
               return lit;
             }
             ;
@@ -1811,74 +1930,77 @@ var fsWorld = /* @__PURE__ */ __name(function(params) {
           var texS = sample2D(atlasTex)(smp)(v.uv);
           var texLin = pow32(vec3(texS.value0)(texS.value1)(texS.value2))(vec3(2.15)(2.15)(2.15));
           var n = normalize3(v.normal);
+          var ndotv = maxF(0)(dot3(n)(viewDir));
           var lt = themeLight(params.theme);
           var ndotl = dot3(n)(lt.sunDir);
           var wrapDiff = clampF((ndotl + 0.18) / 1.18)(0)(1);
           var rawShadow = computeSoftShadow(params.lightViewProj)(shadowTex)(smp)(v.worldPos)(n)(lt.sunDir);
-          var shadowVis = 0.2 + 0.8 * rawShadow;
+          var shadowVis = 0.22 + 0.78 * rawShadow;
           var hemi = clampF(n.value1 * 0.5 + 0.5)(0)(1);
           var halfDir = normalize3(add3(lt.sunDir)(viewDir));
-          var fres = pow3(1 - maxF(0)(dot3(n)(viewDir)))(3.2);
+          var ndoth = maxF(0)(dot3(n)(halfDir));
+          var fres = pow3(1 - ndotv)(3);
           var rim = fres * (0.35 + 0.65 * maxF(0)(ndotl + 0.3));
-          var depthDist = maxF(0)(-v.worldPos.value2 - 4);
-          var fogAmt = clampF(1 - exp2(-depthDist * 0.022))(0)(0.58);
+          var depthDist = maxF(0)(-v.worldPos.value2 - 5.5);
+          var fogAmt = clampF(1 - exp2(-depthDist * 0.02))(0)(0.56);
           var amb = mix3(lt.ambientGround)(lt.ambientSky)(hemi);
           var shaded = (function() {
             if (v.partId === 0) {
-              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(18) * 0.14 * rawShadow;
-              var base = mul3(texLin)(v.tint);
-              var lit = add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.2)(lt.sunCol));
-              return lit;
+              var velvet = pow3(1 - ndotv)(2.2) * 0.18 * (0.4 + 0.6 * wrapDiff);
+              var spec = pow3(ndoth)(20) * 0.12 * rawShadow;
+              var dapple = 0.88 + 0.14 * sin2(v.worldPos.value0 * 0.44 + v.worldPos.value2 * 0.36) * cos2(v.worldPos.value0 * 0.19 - v.worldPos.value2 * 0.42);
+              var base = scale3(dapple)(mul3(mul3(texLin)(vec3(0.86)(0.94)(0.76)))(v.tint));
+              return add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(spec + rim * 0.18)(lt.sunCol))(scale3(velvet)(vec3(0.28)(0.58)(0.16))));
             }
             ;
             if (v.partId === 1) {
-              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(24) * 0.12 * rawShadow;
-              var base = mul3(texLin)(v.tint);
-              var lit = add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.1)(lt.sunCol));
-              return lit;
+              var topsoilAO = smoothstep(-1.25)(-0.28)(v.worldPos.value1);
+              var strata = 0.88 + 0.16 * sin2(v.worldPos.value1 * 3.4 + sin2(v.worldPos.value0 * 0.52) * 0.85);
+              var spec = pow3(ndoth)(28) * 0.16 * rawShadow;
+              var cliffMod = (function() {
+                var $630 = v.worldPos.value1 < -0.15;
+                if ($630) {
+                  return strata * (1 - topsoilAO * 0.32);
+                }
+                ;
+                return 0.96 + 0.05 * sin2(v.worldPos.value0 * 0.9 + v.worldPos.value1 * 0.7);
+              })();
+              var base = scale3(cliffMod)(mul3(texLin)(v.tint));
+              return add3(mul3(base)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.12)(lt.sunCol));
             }
             ;
             if (v.partId === 2) {
-              var specSharp = pow3(maxF(0)(dot3(n)(halfDir)))(120) * 1.15 * rawShadow;
-              var specBroad = pow3(maxF(0)(dot3(n)(halfDir)))(22) * 0.55 * shadowVis;
+              var specSharp = pow3(ndoth)(140) * 1.45 * rawShadow;
+              var specBroad = pow3(ndoth)(24) * 0.62 * shadowVis;
               var refl = reflect3(scale3(-1)(viewDir))(n);
               var skyRefl = mix3(lt.skyHorizon)(lt.skyZenith)(clampF(refl.value1 * 0.5 + 0.5)(0)(1));
-              var lit = add3(mul3(tintLin)(add3(amb)(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(specBroad + specSharp)(vec3(1)(1)(1)))(scale3(fres * 0.22)(skyRefl)));
-              return lit;
+              var base = mul3(tintLin)(vec3(0.88)(0.96)(0.88));
+              return add3(mul3(base)(add3(scale3(0.88)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(add3(scale3(specBroad + specSharp)(vec3(1.02)(1.04)(1.02)))(scale3(fres * 0.28)(skyRefl)));
             }
             ;
             if (v.partId === 3) {
-              var spec = pow3(maxF(0)(dot3(n)(halfDir)))(64) * 1.05 * shadowVis;
-              var lit = add3(mul3(tintLin)(add3(scale3(0.85)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(scale3(spec + rim * 0.3)(add3(scale3(0.55)(tintLin))(vec3(0.45)(0.45)(0.45))));
-              return lit;
+              return shadeCastleEnamel(lt)(n)(viewDir)(halfDir)(tintLin)(v.worldPos.value1)(ndotl)(shadowVis)(fres)(rawShadow);
             }
             ;
             if (v.partId === 4) {
               var base = mul3(texLin)(v.tint);
-              var backlit = pow3(maxF(0)(dot3(scale3(-1)(viewDir))(lt.sunDir)))(3) * 0.42 * rawShadow;
-              var sss = scale3(backlit + maxF(0)(0.35 - ndotl) * 0.16)(mul3(base)(vec3(1.18)(1.25)(0.65)));
-              var lit = add3(mul3(base)(add3(scale3(1.08)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(sss);
-              return lit;
+              var backlit = pow3(maxF(0)(dot3(scale3(-1)(viewDir))(lt.sunDir)))(3) * 0.44 * rawShadow;
+              var sss = scale3(backlit + maxF(0)(0.35 - ndotl) * 0.18)(mul3(base)(vec3(1.18)(1.26)(0.62)));
+              return add3(mul3(base)(add3(scale3(1.08)(amb))(scale3(wrapDiff * shadowVis)(lt.sunCol))))(sss);
             }
             ;
             if (v.partId === 5) {
-              var wHalf = normalize3(add3(lt.sunDir)(viewDir));
-              var w3 = sin2((v.worldPos.value0 - v.worldPos.value2) * 3.8 + params.time * 3.2);
-              var w2 = cos2(v.worldPos.value2 * 2.9 - cos2(v.worldPos.value0 * 1.6) * 1.3 - params.time * 2.1);
-              var w1 = sin2(v.worldPos.value0 * 2.4 + sin2(v.worldPos.value2 * 1.3) * 1.4 + params.time * 2.6);
-              var wn = normalize3(vec3((w1 + w3 * 0.4) * 0.14)(1)((w2 - w3 * 0.4) * 0.14));
-              var wfres = pow3(1 - maxF(0)(dot3(wn)(viewDir)))(2.4);
-              var sparkle = pow3(maxF(0)(dot3(wn)(wHalf)))(64) * 1.85 * rawShadow;
-              var skyBounce = mix3(lt.skyHorizon)(lt.skyZenith)(0.5);
-              var glint = smoothstep(0.55)(0.96)(w1 * w2);
-              var caustic = 0.8 + 0.24 * (w1 * w2);
-              var waterBase = scale3(caustic)(vec3(0.02)(0.28)(0.64));
-              var lit = add3(add3(mix3(waterBase)(skyBounce)(0.2 + wfres * 0.44))(scale3(sparkle)(lt.sunCol)))(scale3(glint * 0.24)(vec3(0.72)(0.94)(1)));
-              return lit;
+              return shadeMeadowRiver(lt)(params.time)(v.worldPos)(viewDir)(rawShadow);
             }
             ;
-            var glowStrength = 0.95 + 1.45 * lt.nightFactor + 0.15 * sin2(params.time * 2.6 + v.worldPos.value0);
-            return scale3(glowStrength)(vec3(1.25)(0.76)(0.18));
+            if (v.partId === 6) {
+              var glassCol = mul3(tintLin)(vec3(1.15)(1.12)(1.08));
+              var flicker = 0.94 + 0.08 * sin2(params.time * 3.4 + v.worldPos.value0 * 1.7 + v.worldPos.value1 * 0.9);
+              var boost = (1.08 + 1.15 * lt.nightFactor) * flicker;
+              return add3(scale3(boost)(glassCol))(scale3(rim * 0.28)(lt.sunCol));
+            }
+            ;
+            return shadeRollingHill(lt)(v.worldPos)(amb)(v.tint)(wrapDiff)(rim);
           })();
           var hazeCol = mix3(shaded)(lt.fogCol)(fogAmt);
           var mapped = acesTonemap(hazeCol);
@@ -1897,10 +2019,10 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var ndcY = 1 - v.value1 * 2;
     var ndcX = v.value0 * 2 - 1;
     var lt = themeLight(params.theme);
-    var mCol = mix3(scale3(0.74)(lt.fogCol))(lt.skyMid)(0.32);
+    var mSlope = mix3(scale3(0.66)(lt.fogCol))(lt.skyMid)(0.36);
     var cy1 = 1 - v.value1;
-    var cloudTopShade = smoothstep(0.52)(0.8)(cy1);
-    var cloudColor = mix3(lt.cloudShadow)(lt.cloudLight)(0.35 + 0.65 * cloudTopShade);
+    var cloudTopShade = smoothstep(0.54)(0.83)(cy1);
+    var cloudColor = mix3(lt.cloudShadow)(lt.cloudLight)(0.28 + 0.72 * cloudTopShade);
     var clipFar = mulMat4Vec4(params.invViewProj)(vec4(ndcX)(ndcY)(1)(1));
     var invW = 1 / maxF(1e-4)(abs2(clipFar.value3));
     var fx = clipFar.value0 * invW;
@@ -1914,20 +2036,26 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var sunDisc = smoothstep(0.9965)(0.9988)(sunDot);
     var sunHalo = pow3(sunDot)(14) * 0.36 + pow3(sunDot)(96) * 0.55;
     var sunCol = add3(scale3(sunHalo)(lt.sunCol))(scale3(sunDisc * 2.2)(vec3(1.15)(1.1)(0.95)));
-    var mX = rayDir.value0 * 2.8 + params.cameraPos.value0 * 0.025;
-    var mRidge = 0.04 + 0.075 * sin2(mX * 1.15 + 0.6) + 0.042 * cos2(mX * 2.45 - 0.8) + 0.022 * sin2(mX * 4.3 + 1.2);
-    var mMask = 1 - smoothstep(mRidge - 8e-3)(mRidge + 8e-3)(rayDir.value1);
+    var mX = rayDir.value0 * 2.6 + params.cameraPos.value0 * 0.022;
+    var mRidge = 0.045 + 0.082 * sin2(mX * 1.15 + 0.6) + 0.046 * cos2(mX * 2.45 - 0.8) + 0.022 * sin2(mX * 4.3 + 1.2);
+    var mMask = 1 - smoothstep(mRidge - 6e-3)(mRidge + 6e-3)(rayDir.value1);
+    var snowBand = smoothstep(mRidge - 0.042)(mRidge - 0.01)(rayDir.value1) * smoothstep(0.085)(0.135)(mRidge);
+    var mCol = mix3(mSlope)(scale3(1.08)(lt.cloudLight))(snowBand * 0.72);
     var rbX = v.value0 - 0.72 + sin2(params.cameraPos.value0 * 6e-3) * 0.08;
     var rbR = sqrt2(rbX * rbX + rbY * rbY);
     var rbBand = (1 - smoothstep(0)(0.065)(abs2(rbR - 0.44))) * (1 - lt.nightFactor) * smoothstep(0)(0.16)(rayDir.value1);
     var rbPhase = clampF((rbR - 0.38) / 0.12)(0)(1);
     var rbCol = vec3(0.5 + 0.5 * cos2(6.283 * (rbPhase + 0)))(0.5 + 0.5 * cos2(6.283 * (rbPhase + 0.33)))(0.5 + 0.5 * cos2(6.283 * (rbPhase + 0.67)));
-    var scrollFar = params.cameraPos.value0 * 8e-3 + params.time * 6e-3;
-    var cx1 = fract(v.value0 * 2.1 + scrollFar);
-    var p1 = maxF(cloudPuff(cx1)(cy1)(0.36)(0.73)(0.16)(0.068))(maxF(cloudPuff(cx1)(cy1)(0.48)(0.77)(0.14)(0.082))(cloudPuff(cx1)(cy1)(0.6)(0.73)(0.15)(0.064)));
-    var scrollNear = params.cameraPos.value0 * 0.015 + params.time * 0.011;
-    var cx2 = fract(v.value0 * 1.45 + scrollNear + 0.37);
-    var p2 = maxF(cloudPuff(cx2)(cy1)(0.28)(0.59)(0.15)(0.056))(maxF(cloudPuff(cx2)(cy1)(0.41)(0.63)(0.13)(0.07))(cloudPuff(cx2)(cy1)(0.54)(0.59)(0.14)(0.054)));
+    var scrollFar = params.cameraPos.value0 * 7e-3 + params.time * 5e-3;
+    var cx1 = fract(v.value0 * 1.9 + scrollFar);
+    var p1a = maxF(cloudPuff(cx1)(cy1)(0.28)(0.74)(0.14)(0.058))(cloudPuff(cx1)(cy1)(0.4)(0.79)(0.14)(0.084));
+    var p1b = maxF(cloudPuff(cx1)(cy1)(0.53)(0.77)(0.15)(0.076))(cloudPuff(cx1)(cy1)(0.66)(0.73)(0.13)(0.054));
+    var p1 = maxF(p1a)(p1b);
+    var scrollNear = params.cameraPos.value0 * 0.013 + params.time * 9e-3;
+    var cx2 = fract(v.value0 * 1.35 + scrollNear + 0.41);
+    var p2a = maxF(cloudPuff(cx2)(cy1)(0.24)(0.61)(0.13)(0.048))(cloudPuff(cx2)(cy1)(0.37)(0.66)(0.13)(0.07));
+    var p2b = maxF(cloudPuff(cx2)(cy1)(0.5)(0.63)(0.14)(0.062))(cloudPuff(cx2)(cy1)(0.61)(0.59)(0.12)(0.046));
+    var p2 = maxF(p2a)(p2b);
     var cloudAlpha = clampF(maxF(p1)(p2))(0)(1);
     var starCellU = fract((v.value0 + params.cameraPos.value0 * 2e-3) * 140) - 0.5;
     var starDist = sqrt2(starCellU * starCellU + starCellV * starCellV);
@@ -1935,8 +2063,8 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     var starHash = fract(sin2(starU * 127.1 + starV * 311.7) * 43758.5453);
     var twinkle = 0.65 + 0.35 * sin2(params.time * 3.4 + starHash * 28);
     var starMask = (function() {
-      var $635 = starHash > 0.972 && rayDir.value1 > 0.02;
-      if ($635) {
+      var $681 = starHash > 0.972 && rayDir.value1 > 0.02;
+      if ($681) {
         return (1 - smoothstep(0.04)(0.24)(starDist)) * twinkle * lt.nightFactor;
       }
       ;
@@ -1944,9 +2072,9 @@ var shadeWorldSky = /* @__PURE__ */ __name(function(params) {
     })();
     var c0 = add3(skyBase)(sunCol);
     var c1 = add3(c0)(scale3(starMask * 1.4)(vec3(0.94)(0.96)(1.08)));
-    var c2 = add3(c1)(scale3(rbBand * 0.16)(rbCol));
-    var c3 = mix3(c2)(cloudColor)(cloudAlpha * 0.92);
-    var c4 = mix3(c3)(mCol)(mMask * 0.72);
+    var c2 = add3(c1)(scale3(rbBand * 0.18)(rbCol));
+    var c3 = mix3(c2)(cloudColor)(cloudAlpha * 0.94);
+    var c4 = mix3(c3)(mCol)(mMask * 0.78);
     var mapped = acesTonemap(c4);
     var outRgb = pow32(clamp3(mapped)(vec3(0)(0)(0))(vec3(1)(1)(1)))(vec3(1 / 2.2)(1 / 2.2)(1 / 2.2));
     return vec4(outRgb.value0)(outRgb.value1)(outRgb.value2)(1);

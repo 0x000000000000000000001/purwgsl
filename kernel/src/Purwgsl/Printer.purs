@@ -7,6 +7,7 @@ module Purwgsl.Printer
 import Prelude
 
 import Data.Array as Array
+import Data.Int.Bits as Bits
 import Data.Maybe (Maybe(..))
 import Data.Number as Number
 import Data.String as String
@@ -106,6 +107,7 @@ printParam p =
 printType :: WgslType -> String
 printType = case _ of
   TF32 -> "f32"
+  TF64 -> "f64"
   TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
@@ -199,7 +201,10 @@ printTopExpr = case _ of
 printExpr :: WgslExpr -> String
 printExpr = case _ of
   ELitF32 n -> formatFloat n
-  ELitI32 i -> show i <> "i"
+  ELitF64 n -> formatFloat64 n
+  ELitI32 i ->
+    let i32 = Bits.or i 0
+    in if i32 == -2147483648 then "bitcast<i32>(1u << 31u)" else show i32 <> "i"
   ELitU32 u -> show u <> "u"
   ELitBool b -> if b then "true" else "false"
   EVar v -> v
@@ -228,3 +233,14 @@ formatFloat n
         hasDotOrExp = String.contains (Pattern ".") s || String.contains (Pattern "e") s || String.contains (Pattern "E") s
       in
         if hasDotOrExp then s else s <> ".0"
+
+formatFloat64 :: Number -> String
+formatFloat64 n
+  | Number.isNaN n = "0.0lf"
+  | not (Number.isFinite n) = if n > 0.0 then "1.7976931348623157e308lf" else "-1.7976931348623157e308lf"
+  | otherwise =
+      let
+        s = show n
+        hasDotOrExp = String.contains (Pattern ".") s || String.contains (Pattern "e") s || String.contains (Pattern "E") s
+      in
+        (if hasDotOrExp then s else s <> ".0") <> "lf"

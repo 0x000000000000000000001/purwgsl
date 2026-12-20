@@ -7,7 +7,9 @@ module Purwgsl.Types
   , NewtypeInfo
   , emptyRegistry
   , setRegistryEnableF16
+  , setRegistryEmitNativeF64
   , registerDataDecls
+  , seedStandardDataDecls
   , registerNewtypes
   , resolveExprType
   , registerNamedRecord
@@ -39,7 +41,7 @@ import Data.Set as Set
 import Data.String as String
 import Data.String.Pattern (Pattern(..))
 import Data.Tuple (Tuple(..))
-import PureScript.Backend.Optimizer.CoreFn (DataDecl, ExprType(..), ModuleName)
+import PureScript.Backend.Optimizer.CoreFn (DataDecl, ExprType(..), ModuleName(..))
 import PureScript.Backend.Optimizer.Substitute (substituteExprType)
 import Purwgsl.WgslAst (WgslStruct, WgslType(..), sanitizeIdent)
 
@@ -92,6 +94,7 @@ type TypeRegistry =
   , compactEnums :: Map String (Array String)
   , ctorToEnum :: Map String { enumFqn :: String, tag :: Int, ctors :: Array String }
   , enableF16 :: Boolean
+  , emitNativeF64 :: Boolean
   }
 
 emptyRegistry :: TypeRegistry
@@ -107,10 +110,14 @@ emptyRegistry =
   , compactEnums: Map.empty
   , ctorToEnum: Map.empty
   , enableF16: false
+  , emitNativeF64: false
   }
 
 setRegistryEnableF16 :: Boolean -> TypeRegistry -> TypeRegistry
 setRegistryEnableF16 flag reg = reg { enableF16 = flag }
+
+setRegistryEmitNativeF64 :: Boolean -> TypeRegistry -> TypeRegistry
+setRegistryEmitNativeF64 flag reg = reg { emitNativeF64 = flag }
 
 -- | Register CoreFn newtype type/constructor FQNs for guaranteed zero-cost WGSL erasure.
 registerNewtypes :: NewtypeInfo -> TypeRegistry -> TypeRegistry
@@ -152,6 +159,48 @@ registerDataDecls modName decls reg =
             }
       else r1
 
+-- | Seed standard PureScript prelude ADTs (`Maybe`, `Ordering`, `Tuple`, `Either`)
+-- | so single-module kernel compilation (where external stdlib `BackendModule`s are
+-- | omitted) still resolves their exact WGSL sum/product layouts cleanly.
+seedStandardDataDecls :: TypeRegistry -> TypeRegistry
+seedStandardDataDecls =
+  registerDataDecls (ModuleName "Data.Maybe")
+    [ { name: "Maybe"
+      , vars: [ "a" ]
+      , constructors:
+          [ { name: "Nothing", fields: [] }
+          , { name: "Just", fields: [ TypeVar "a" ] }
+          ]
+      }
+    ]
+    >>> registerDataDecls (ModuleName "Data.Ordering")
+      [ { name: "Ordering"
+        , vars: []
+        , constructors:
+            [ { name: "LT", fields: [] }
+            , { name: "GT", fields: [] }
+            , { name: "EQ", fields: [] }
+            ]
+        }
+      ]
+    >>> registerDataDecls (ModuleName "Data.Tuple")
+      [ { name: "Tuple"
+        , vars: [ "a", "b" ]
+        , constructors:
+            [ { name: "Tuple", fields: [ TypeVar "a", TypeVar "b" ] }
+            ]
+        }
+      ]
+    >>> registerDataDecls (ModuleName "Data.Either")
+      [ { name: "Either"
+        , vars: [ "a", "b" ]
+        , constructors:
+            [ { name: "Left", fields: [ TypeVar "a" ] }
+            , { name: "Right", fields: [ TypeVar "b" ] }
+            ]
+        }
+      ]
+
 stripTypeWrappers :: ExprType -> ExprType
 stripTypeWrappers = case _ of
   ForAll _ inner -> stripTypeWrappers inner
@@ -170,6 +219,7 @@ extractFuncSignature ty = case stripTypeWrappers ty of
 wgslTypeKey :: WgslType -> String
 wgslTypeKey = case _ of
   TF32 -> "f32"
+  TF64 -> "f64"
   TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
@@ -240,7 +290,7 @@ registerNamedRecord preferredName rawTy reg = case unwrapNewtypeType reg rawTy o
 -- | structs (records, product ADTs, sum ADTs) in dependency-first order.
 resolveExprType :: ExprType -> TypeRegistry -> Either String (Tuple WgslType TypeRegistry)
 resolveExprType rawTy reg = case stripTypeWrappers rawTy of
-  Number -> Right (Tuple TF32 reg)
+  Number -> Right (Tuple (if reg.emitNativeF64 then TF64 else TF32) reg)
   Int -> Right (Tuple TI32 reg)
   Boolean -> Right (Tuple TBool reg)
   Unit -> Right (Tuple TU32 reg)
@@ -261,6 +311,8 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
   ADT "Purwgsl.Atomic.AtomicU32Buffer" _ _ -> Right (Tuple (TArray TAtomicU32 Nothing) reg)
   ADT "Purwgsl.Atomic.AtomicI32Buffer" _ _ -> Right (Tuple (TArray TAtomicI32 Nothing) reg)
   ADT "Purwgsl.UInt.UInt" _ _ -> Right (Tuple TU32 reg)
+  ADT "Data.Float32.Float32" _ _ -> Right (Tuple TF32 reg)
+  ADT _ [ "Data", "Float32", "Float32" ] _ -> Right (Tuple TF32 reg)
   ADT "Purwgsl.Half.Half" _ _ -> Right (Tuple (if reg.enableF16 then TF16 else TF32) reg)
   ADT "Purwgsl.Half.Vec4h" _ _ -> Right (Tuple (if reg.enableF16 then TVec4h else TVec4) reg)
   ADT "Purwgsl.FixedArray.FixedArray" _ [ nTy, elemTy ] ->
@@ -271,7 +323,7 @@ resolveExprType rawTy reg = case stripTypeWrappers rawTy of
           Right (Tuple (TArray elemWgsl (Just n)) reg1)
         _ -> Left ("Purwgsl.FixedArray size must be a positive integer Symbol, got: \"" <> nStr <> "\"")
       other -> Left ("Purwgsl.FixedArray first type argument must be a type-level Symbol (e.g. \"9\"), got: " <> showTypeBrief other)
-  ADT "Prim.Number" _ _ -> Right (Tuple TF32 reg)
+  ADT "Prim.Number" _ _ -> Right (Tuple (if reg.emitNativeF64 then TF64 else TF32) reg)
   ADT "Prim.Int" _ _ -> Right (Tuple TI32 reg)
   ADT "Prim.Boolean" _ _ -> Right (Tuple TBool reg)
   ADT "Data.Unit.Unit" _ _ -> Right (Tuple TU32 reg)
@@ -540,3 +592,4 @@ showTypeBrief = case _ of
   Record _ -> "Record"
   ForAll _ _ -> "ForAll"
   ConstrainedType _ _ -> "ConstrainedType"
+  TypeLam _ _ -> "TypeLam"

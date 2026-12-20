@@ -24,6 +24,8 @@ data BuiltinLowering
   = BuiltinFn String Int
   | BuiltinUnary String
   | BuiltinBinOp String
+  | BuiltinCmpOp String
+  | BuiltinCastExactF32
   | BuiltinMatVecMul WgslType
   | BuiltinScale -- scale s v -> (v * s)
   | BuiltinField String
@@ -41,6 +43,10 @@ data BuiltinLowering
   | BuiltinTexDims Int
   | BuiltinArrayLength
   | BuiltinArrayIndex
+  | BuiltinSafeArrayIndex
+  | BuiltinSafeArrayIndexImpl
+  | BuiltinIntDiv
+  | BuiltinIntMod
   | BuiltinFixedArrayCtor
   | BuiltinFixedArrayIndex
   | BuiltinFixedArrayLength
@@ -78,6 +84,9 @@ builtinConstMap = Map.fromFoldable
   , Tuple (qIdent "Data.Number" "pi") (ELitF32 3.141592653589793)
   , Tuple (qIdent "Data.Number" "tau") (ELitF32 6.283185307179586)
   , Tuple (qIdent "Data.Number" "e") (ELitF32 2.718281828459045)
+  , Tuple (qIdent "Data.Float32" "zero") (ELitF32 0.0)
+  , Tuple (qIdent "Data.Float32" "one") (ELitF32 1.0)
+  , Tuple (qIdent "Data.Float32" "pi") (ELitF32 3.141592653589793)
   ]
 
 builtinMap :: Map (Qualified Ident) BuiltinLowering
@@ -224,6 +233,33 @@ builtinMap = Map.fromFoldable
   , Tuple (qIdent "Data.Int" "toNumber") (BuiltinCast "f32")
   , Tuple (qIdent "Data.Int" "floor") BuiltinFloorToInt
 
+  -- Data.Float32 explicit binary32 opt-in interop
+  , Tuple (qIdent "Data.Float32" "fromNumber") BuiltinCastExactF32
+  , Tuple (qIdent "Data.Float32" "fromInt") BuiltinCastExactF32
+  , Tuple (qIdent "Data.Float32" "toNumber") (BuiltinCast "f32")
+  , Tuple (qIdent "Data.Float32" "add") (BuiltinBinOp "+")
+  , Tuple (qIdent "Data.Float32" "sub") (BuiltinBinOp "-")
+  , Tuple (qIdent "Data.Float32" "mul") (BuiltinBinOp "*")
+  , Tuple (qIdent "Data.Float32" "div") (BuiltinBinOp "/")
+  , Tuple (qIdent "Data.Float32" "negate") (BuiltinUnary "-")
+  , Tuple (qIdent "Data.Float32" "eq") (BuiltinCmpOp "==")
+  , Tuple (qIdent "Data.Float32" "notEq") (BuiltinCmpOp "!=")
+  , Tuple (qIdent "Data.Float32" "lt") (BuiltinCmpOp "<")
+  , Tuple (qIdent "Data.Float32" "lte") (BuiltinCmpOp "<=")
+  , Tuple (qIdent "Data.Float32" "gt") (BuiltinCmpOp ">")
+  , Tuple (qIdent "Data.Float32" "gte") (BuiltinCmpOp ">=")
+  , Tuple (qIdent "Data.Float32" "sqrt") (BuiltinFn "sqrt" 1)
+  , Tuple (qIdent "Data.Float32" "abs") (BuiltinFn "abs" 1)
+  , Tuple (qIdent "Data.Float32" "min") (BuiltinFn "min" 2)
+  , Tuple (qIdent "Data.Float32" "max") (BuiltinFn "max" 2)
+  , Tuple (qIdent "Data.Float32" "clamp") (BuiltinFn "clamp" 3)
+  , Tuple (qIdent "Data.Float32" "floor") (BuiltinFn "floor" 1)
+  , Tuple (qIdent "Data.Float32" "ceil") (BuiltinFn "ceil" 1)
+  , Tuple (qIdent "Data.Float32" "round") (BuiltinFn "round" 1)
+  , Tuple (qIdent "Data.Float32" "sin") (BuiltinFn "sin" 1)
+  , Tuple (qIdent "Data.Float32" "cos") (BuiltinFn "cos" 1)
+  , Tuple (qIdent "Data.Float32" "floorToInt") BuiltinFloorToInt
+
   -- Purwgsl.Mat (Mat2, Mat3 & Mat4)
   , Tuple (qIdent "Purwgsl.Mat" "mat2") (BuiltinFn "mat2x2<f32>" 2)
   , Tuple (qIdent "Purwgsl.Mat" "Mat2") (BuiltinFn "mat2x2<f32>" 2)
@@ -246,6 +282,15 @@ builtinMap = Map.fromFoldable
   -- Purwgsl.Buffer (read-only storage buffers)
   , Tuple (qIdent "Purwgsl.Buffer" "length") BuiltinArrayLength
   , Tuple (qIdent "Purwgsl.Buffer" "index") BuiltinArrayIndex
+
+  -- Data.Array (read-only storage buffers with exact logical bounds)
+  , Tuple (qIdent "Data.Array" "length") BuiltinArrayLength
+  , Tuple (qIdent "Data.Array" "index") BuiltinSafeArrayIndex
+  , Tuple (qIdent "Data.Array" "indexImpl") BuiltinSafeArrayIndexImpl
+
+  -- Data.EuclideanRing (exact Euclidean 32-bit int division & modulo)
+  , Tuple (qIdent "Data.EuclideanRing" "intDiv") BuiltinIntDiv
+  , Tuple (qIdent "Data.EuclideanRing" "intMod") BuiltinIntMod
 
   -- Purwgsl.Texture (2D & 3D hardware-sampled textures + storage image compute)
   , Tuple (qIdent "Purwgsl.Texture" "sample2D") BuiltinSampleLevel

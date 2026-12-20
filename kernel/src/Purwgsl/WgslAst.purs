@@ -27,6 +27,7 @@ import Data.Tuple (Tuple)
 
 data WgslType
   = TF32
+  | TF64
   | TF16
   | TI32
   | TU32
@@ -88,6 +89,7 @@ type WgslBinding =
 
 data WgslExpr
   = ELitF32 Number
+  | ELitF64 Number
   | ELitI32 Int
   | ELitU32 Int
   | ELitBool Boolean
@@ -155,6 +157,7 @@ isStructType = case _ of
 zeroExprForType :: WgslType -> WgslExpr
 zeroExprForType = case _ of
   TF32 -> ELitF32 0.0
+  TF64 -> ELitF64 0.0
   TF16 -> ECall "f16" [ ELitF32 0.0 ]
   TI32 -> ELitI32 0
   TU32 -> ELitU32 0

@@ -61,8 +61,8 @@ const CHARTS = [
     maxVal: 350,
     ticks: [0, 50, 100, 150, 200, 250, 300, 350],
     rows: [
-      { label: "purwgsl Metal (WIP)", value: 2.7, display: "2.70 ms", color: "green", bold: true },
-      { label: "purs JS (Node)", value: 288.0, display: "288.00 ms", color: "red", bold: false },
+      { label: "purwgsl Metal (WIP)", value: 2.7, display: "2.70 ms", bold: true },
+      { label: "purs JS (Node)", value: 288.0, display: "288.00 ms", bold: false },
     ],
   },
   {
@@ -75,17 +75,37 @@ const CHARTS = [
     maxVal: 1.2,
     ticks: [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2],
     rows: [
-      { label: "purwgsl Metal (WIP)", value: 0.0094, display: "0.0094x", color: "green", bold: true },
-      { label: "purs JS (Node)", value: 1.0, display: "1.00x", color: "red", bold: false },
+      { label: "purwgsl Metal (WIP)", value: 0.0094, display: "0.0094x", bold: true },
+      { label: "purs JS (Node)", value: 1.0, display: "1.00x", bold: false },
     ],
   },
 ];
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+function assignColor(v, minVal, maxVal, isLog = false) {
+  if (maxVal <= minVal || maxVal <= 0) return "green";
+  const span = (maxVal - minVal) / maxVal;
+  const t =
+    isLog && minVal > 0 && v > 0
+      ? ((Math.log10(v) - Math.log10(minVal)) / (Math.log10(maxVal) - Math.log10(minVal))) * span
+      : (v - minVal) / maxVal;
+  if (t < 0.2) return "green";
+  if (t < 0.4) return "lime";
+  if (t < 0.6) return "yellow";
+  if (t < 0.8) return "orange";
+  return "red";
+}
+
 function renderSvg(chart, mode) {
   const th = THEMES[mode];
   const isRatio = chart.unit === "x";
+  const minVal = Math.min(...chart.rows.map((r) => r.value));
+  const maxVal = Math.max(...chart.rows.map((r) => r.value));
+  const coloredRows = chart.rows.map((r) => ({
+    ...r,
+    color: assignColor(r.value, minVal, maxVal, Boolean(chart.isLog)),
+  }));
   const width = 860;
   const padTop = chart.title ? 36 : 24;
   const padBottom = 38;
@@ -93,7 +113,7 @@ function renderSvg(chart, mode) {
   const barHeight = 24;
   const plotLeft = 176;
   const plotWidth = 656;
-  const rowsHeight = chart.rows.length * rowPitch;
+  const rowsHeight = coloredRows.length * rowPitch;
   const height = padTop + rowsHeight + padBottom;
   const axisY = padTop + rowsHeight + 4;
 
@@ -101,7 +121,7 @@ function renderSvg(chart, mode) {
   const mono = `ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace`;
 
   const defs = [];
-  const usedColors = [...new Set(chart.rows.map((r) => r.color))];
+  const usedColors = [...new Set(coloredRows.map((r) => r.color))];
   for (const c of usedColors) {
     const [c0, c1] = PALETTE[c][mode];
     defs.push(
@@ -156,7 +176,7 @@ function renderSvg(chart, mode) {
 
   const bars = [];
   const rowTexts = [];
-  chart.rows.forEach((row, i) => {
+  coloredRows.forEach((row, i) => {
     const isBold = Boolean(row.bold);
     const rowTop = padTop + i * rowPitch;
     const barY = rowTop + (rowPitch - barHeight) / 2;

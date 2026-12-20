@@ -13,7 +13,8 @@
   "scripts": {
     "build": "spago build && node tools/bundle.mjs",
     "build:native": "bash tools/build-native.sh",
-    "test": "node tests/run.mjs",
+    "test": "node tests/run.mjs && node tests/kernel.test.mjs",
+    "test:kernel": "node tests/kernel.test.mjs",
     "verify:build": "cargo build --release --manifest-path tools/wgpu-verify/Cargo.toml",
     "demo:build": "node demo/build-all.mjs",
     "demo:serve": "node demo/serve.mjs"

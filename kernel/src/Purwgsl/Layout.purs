@@ -186,6 +186,7 @@ extractStructName = case _ of
 typeAlignAndSize :: Map String StructLayout -> WgslType -> { align :: Int, size :: Int }
 typeAlignAndSize layouts = case _ of
   TF32 -> { align: 4, size: 4 }
+  TF64 -> { align: 8, size: 8 }
   TF16 -> { align: 2, size: 2 }
   TI32 -> { align: 4, size: 4 }
   TU32 -> { align: 4, size: 4 }
@@ -333,6 +334,7 @@ emitLayoutJs moduleName mbMeta bindings overrides bundle reg =
       ]
     emitOverrideDefault = case _ of
       ELitF32 x -> show x
+      ELitF64 x -> show x
       ELitI32 n -> show n
       ELitU32 n -> show n
       ELitBool b -> if b then "true" else "false"
@@ -670,6 +672,7 @@ emitFieldMeta f =
 showWgslTypeShort :: WgslType -> String
 showWgslTypeShort = case _ of
   TF32 -> "f32"
+  TF64 -> "f64"
   TF16 -> "f16"
   TI32 -> "i32"
   TU32 -> "u32"
@@ -792,6 +795,7 @@ emitWriteField _ expr f =
   let off = "base + " <> show f.offset
   in case f.ty of
     TF32 -> [ "  view.setFloat32(" <> off <> ", " <> expr <> ", true);" ]
+    TF64 -> [ "  view.setFloat64(" <> off <> ", " <> expr <> ", true);" ]
     TF16 -> [ "  view.setUint16(" <> off <> ", " <> expr <> ", true);" ]
     TI32 -> [ "  view.setInt32(" <> off <> ", " <> expr <> ", true);" ]
     TU32 ->
@@ -841,6 +845,7 @@ emitReadField f =
   let off = "base + " <> show f.offset
   in case f.ty of
     TF32 -> "view.getFloat32(" <> off <> ", true)"
+    TF64 -> "view.getFloat64(" <> off <> ", true)"
     TF16 -> "view.getUint16(" <> off <> ", true)"
     TI32 -> "view.getInt32(" <> off <> ", true)"
     TU32 ->

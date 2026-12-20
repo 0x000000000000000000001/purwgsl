@@ -29,6 +29,31 @@
             "ordered-collections",
             "parallel",
             "prelude",
+            "purwgsl-kernel",
+            "strings",
+            "transformers",
+            "tuples"
+          ]
+        },
+        "test": {
+          "dependencies": []
+        }
+      },
+      "purwgsl-kernel": {
+        "path": "kernel",
+        "core": {
+          "dependencies": [
+            "arrays",
+            "backend-optimizer",
+            "either",
+            "foldable-traversable",
+            "integers",
+            "lists",
+            "maybe",
+            "newtype",
+            "numbers",
+            "ordered-collections",
+            "prelude",
             "strings",
             "transformers",
             "tuples"
@@ -702,10 +727,10 @@
     },
     "extra_packages": {
       "backend-optimizer": {
-        "path": "../purescript-backend-optimizer"
+        "path": "../purescript-backend-optimizer-router"
       },
       "mu": {
-        "path": "../mu"
+        "path": "../mu-router"
       }
     }
   },
@@ -845,7 +870,7 @@
     },
     "backend-optimizer": {
       "type": "local",
-      "path": "../purescript-backend-optimizer",
+      "path": "../purescript-backend-optimizer-router",
       "dependencies": [
         "argonaut",
         "arrays",
@@ -1305,7 +1330,7 @@
     },
     "mu": {
       "type": "local",
-      "path": "../mu",
+      "path": "../mu-router",
       "dependencies": [
         "arrays",
         "effect",

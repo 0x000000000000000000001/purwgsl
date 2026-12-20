@@ -5,6 +5,27 @@ use std::process;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
+fn validate_wgsl_f64_spv(path: &str) -> Result<String, String> {
+    let source = fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    let module = naga::front::wgsl::parse_str(&source)
+        .map_err(|e| format!("WGSL f64 parse error in {path}:\n{}", e.emit_to_string(&source)))?;
+    let mut validator = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::default() | naga::valid::Capabilities::FLOAT64,
+    );
+    let info = validator
+        .validate(&module)
+        .map_err(|e| format!("WGSL f64 validation error in {path}:\n{}", e.emit_to_string(&source)))?;
+    let mut spv_opts = naga::back::spv::Options::default();
+    spv_opts.flags.insert(naga::back::spv::WriterFlags::ADJUST_COORDINATE_SPACE);
+    let words = naga::back::spv::write_vec(&module, &info, &spv_opts, None)
+        .map_err(|e| format!("SPIR-V f64 lowering error for {path}: {e:?}"))?;
+    if words.is_empty() {
+        return Err(format!("Empty SPIR-V output for {path}"));
+    }
+    Ok(format!("VALID WGSL f64 + SPIR-V ({} words)", words.len()))
+}
+
 fn validate_wgsl(path: &str) -> Result<String, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
     let module = naga::front::wgsl::parse_str(&source)
@@ -4302,6 +4323,13 @@ fn main() {
                 let w: u32 = args[5].parse().unwrap_or(0);
                 let h: u32 = args[6].parse().unwrap_or(0);
                 run_image(&args[2], wg_x, wg_y, w, h, &args[7], &args[8], &args[9])
+            }
+        }
+        "validate-f64" => {
+            if args.len() < 3 {
+                Err("Missing path for `validate-f64`".to_string())
+            } else {
+                validate_wgsl_f64_spv(&args[2]).map(|msg| println!("{msg}"))
             }
         }
         "run-multi" => {

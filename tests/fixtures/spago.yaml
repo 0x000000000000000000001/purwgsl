@@ -1,7 +1,9 @@
 package:
   name: purwgsl-tests
   dependencies:
+    - arrays
     - integers
+    - maybe
     - numbers
     - prelude
     - purwgsl-lib

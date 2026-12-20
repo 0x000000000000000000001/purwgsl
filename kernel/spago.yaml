@@ -1,0 +1,17 @@
+package:
+  name: purwgsl-kernel
+  dependencies:
+    - arrays
+    - backend-optimizer
+    - either
+    - foldable-traversable
+    - integers
+    - lists
+    - maybe
+    - newtype
+    - numbers
+    - ordered-collections
+    - prelude
+    - strings
+    - transformers
+    - tuples

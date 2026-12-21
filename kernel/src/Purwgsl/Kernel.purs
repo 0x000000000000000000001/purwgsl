@@ -68,7 +68,7 @@ import PureScript.Backend.Optimizer.Substitute (substituteExprType)
 import PureScript.Backend.Optimizer.Syntax (BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (isBuiltinQualified)
-import Purwgsl.CodeGen (CompiledHelperFn, compileHelperFunction)
+import Purwgsl.CodeGen (CompiledHelperFn, compileHelperFunction, desugarTopSelfTailRec)
 import Purwgsl.Layout (LayoutBundle, computeLayouts)
 import Purwgsl.Printer (printModule)
 import Purwgsl.Types (NewtypeInfo, StructKind(..), TypeRegistry, emptyRegistry, extractFuncSignature, lookupStruct, registerDataDecls, registerNewtypes, seedStandardDataDecls, setRegistryEmitNativeF64, setRegistryEnableF16, stripTypeWrappers)
@@ -256,7 +256,10 @@ collectGlobalExprs =
     (\acc mod ->
       foldl
         (\m group ->
-          foldl (\m' (Tuple ident expr) -> Map.insert (Qualified (Just mod.name) ident) expr m') m group.bindings
+          foldl (\m' (Tuple ident expr) ->
+            let q = Qualified (Just mod.name) ident
+            in Map.insert q (desugarTopSelfTailRec q expr) m'
+          ) m group.bindings
         )
         acc
         mod.bindings
@@ -1729,9 +1732,9 @@ tryCompileRecordRangeFoldKernel
   -> Either IneligibleReason KernelArtifact
 tryCompileRecordRangeFoldKernel opts spec rawTypes newtypes modules = do
   let k = Array.length spec.fieldOps
-  when (k < 1 || k > 16) $
-    Left (UnsupportedSignature ("Record range fold requires 1..16 Int fields, got " <> show k))
-  let wg = if k <= 8 then opts.workgroupSize else min 128 opts.workgroupSize
+  when (k < 1 || k > 64) $
+    Left (UnsupportedSignature ("Record range fold requires 1..64 Int fields, got " <> show k))
+  let wg = if k <= 8 then opts.workgroupSize else if k <= 32 then min 128 opts.workgroupSize else min 64 opts.workgroupSize
   validateWorkgroupSize wg
   let
     reg = buildRegistry opts.enableF16 opts.emitNativeF64 newtypes modules

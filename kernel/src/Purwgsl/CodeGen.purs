@@ -5,6 +5,7 @@ module Purwgsl.CodeGen
   , CompiledHelperFn
   , compileToWgsl
   , compileHelperFunction
+  , desugarTopSelfTailRec
   ) where
 
 import Prelude
@@ -29,7 +30,7 @@ import PureScript.Backend.Optimizer.Convert (BackendModule)
 import PureScript.Backend.Optimizer.CoreFn (ConstructorType(..), ExprType(..), Ident(..), Literal(..), ModuleName(..), Prop(..), ProperName(..), Qualified(..))
 import PureScript.Backend.Optimizer.Semantics (NeutralExpr(..))
 import PureScript.Backend.Optimizer.Substitute (substituteExprType)
-import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level, Pair(..))
+import PureScript.Backend.Optimizer.Syntax (BackendAccessor(..), BackendOperator(..), BackendOperator1(..), BackendOperator2(..), BackendOperatorNum(..), BackendOperatorOrd(..), BackendSyntax(Abs, Accessor, App, Branch, CtorDef, CtorSaturated, EffectBind, EffectDefer, EffectPure, Fail, Let, LetRec, Lit, Local, PrimEffect, PrimOp, PrimUndefined, Typed, UncurriedAbs, UncurriedApp, UncurriedEffectAbs, UncurriedEffectApp, Update, Var), Level(..), Pair(..))
 import PureScript.Backend.Optimizer.Syntax as Syn
 import Purwgsl.Builtins (BuiltinLowering(..), lookupBuiltin, lookupBuiltinConst)
 import Purwgsl.Layout (LayoutBundle, MixedStageEntryMeta, MultiKernelEntryMeta, ShaderMeta(..), VertexAttrMeta, computeLayouts, emitLayoutJs)
@@ -403,11 +404,101 @@ compileHelperFunction cfg rawTypes newtypes modules = do
       Nothing -> pure unit
     ensureFunctionSpec c.targetFn c.storageBindings
 
+-- | Convert a top-level self-tail-recursive function `f p1..pn = body` into a
+-- | local tail-recursive `LetRec` (`\a1..an -> let rec __wgsl_self p1..pn = body[f -> __wgsl_self] in __wgsl_self a1..an`),
+-- | unifying top-level and local tail recursion for WGSL `loop` lowering.
+desugarTopSelfTailRec :: Qualified Ident -> NeutralExpr -> NeutralExpr
+desugarTopSelfTailRec qFn expr =
+  let
+    peeled = peelLambdas expr
+    arity = Array.length peeled.params
+  in
+    if arity == 0 then expr
+    else
+      let
+        isSelfVar (NeutralExpr syn) = case syn of
+          Typed _ inner -> isSelfVar inner
+          Syn.TypeApp inner _ -> isSelfVar inner
+          Var q -> q == qFn
+          _ -> false
+        peelAppChain e = case e of
+          NeutralExpr (Typed _ inner) -> peelAppChain inner
+          NeutralExpr (Syn.TypeApp inner _) -> peelAppChain inner
+          NeutralExpr (App f as) ->
+            let r = peelAppChain f
+            in { head: r.head, args: r.args <> NEA.toArray as }
+          NeutralExpr (UncurriedApp f as) -> { head: f, args: as }
+          _ -> { head: e, args: [] }
+        hasAnySelf (NeutralExpr syn) = case syn of
+          Var q -> q == qFn
+          Typed _ i -> hasAnySelf i
+          Syn.TypeApp i _ -> hasAnySelf i
+          App f as -> hasAnySelf f || Array.any hasAnySelf (NEA.toArray as)
+          UncurriedApp f as -> hasAnySelf f || Array.any hasAnySelf as
+          Abs _ b -> hasAnySelf b
+          UncurriedAbs _ b -> hasAnySelf b
+          Let _ _ v b -> hasAnySelf v || hasAnySelf b
+          LetRec _ bs b -> Array.any (\(Tuple _ r) -> hasAnySelf r) (NEA.toArray bs) || hasAnySelf b
+          Branch bs d -> Array.any (\(Pair c b) -> hasAnySelf c || hasAnySelf b) (NEA.toArray bs) || hasAnySelf d
+          PrimOp (Op1 _ a) -> hasAnySelf a
+          PrimOp (Op2 _ a b) -> hasAnySelf a || hasAnySelf b
+          Accessor b _ -> hasAnySelf b
+          Update b ps -> hasAnySelf b || Array.any (\(Prop _ v) -> hasAnySelf v) ps
+          Lit (LitArray xs) -> Array.any hasAnySelf xs
+          Lit (LitRecord ps) -> Array.any (\(Prop _ v) -> hasAnySelf v) ps
+          CtorSaturated _ _ _ _ fs -> Array.any (\(Tuple _ v) -> hasAnySelf v) fs
+          _ -> false
+        selfId = Ident "__wgsl_self"
+        selfLvl = Level (-9499)
+        selfRef = NeutralExpr (Local (Just selfId) selfLvl)
+        rewriteTail e@(NeutralExpr syn) = case syn of
+          Typed ty inner -> map (\i' -> NeutralExpr (Typed ty i')) (rewriteTail inner)
+          Syn.TypeApp inner ty -> map (\i' -> NeutralExpr (Syn.TypeApp i' ty)) (rewriteTail inner)
+          Let mbId lvl val inner ->
+            if hasAnySelf val then Nothing
+            else map (\i' -> NeutralExpr (Let mbId lvl val i')) (rewriteTail inner)
+          LetRec lvl bs inner ->
+            if Array.any (\(Tuple _ r) -> hasAnySelf r) (NEA.toArray bs) then Nothing
+            else map (\i' -> NeutralExpr (LetRec lvl bs i')) (rewriteTail inner)
+          Branch bs def ->
+            if Array.any (\(Pair c _) -> hasAnySelf c) (NEA.toArray bs) then Nothing
+            else do
+              bs' <- traverse (\(Pair c b) -> map (Pair c) (rewriteTail b)) bs
+              def' <- rewriteTail def
+              pure (NeutralExpr (Branch bs' def'))
+          _ ->
+            let ch = peelAppChain e
+            in if isSelfVar ch.head && Array.length ch.args == arity && not (Array.any hasAnySelf ch.args) then
+                 NEA.fromArray ch.args <#> \argsNe -> NeutralExpr (App selfRef argsNe)
+               else if hasAnySelf e then Nothing
+               else Just e
+      in
+        if not (hasAnySelf peeled.body) then expr
+        else case rewriteTail peeled.body, NEA.fromArray peeled.params of
+          Just rwBody, Just innerPsNe ->
+            let
+              outerPs = Array.mapWithIndex (\i (Tuple mbId _) -> Tuple mbId (Level (-9500 - i))) peeled.params
+              outerRefs = map (\(Tuple mbId lvl) -> NeutralExpr (Local mbId lvl)) outerPs
+            in case NEA.fromArray outerPs, NEA.fromArray outerRefs of
+              Just outerPsNe, Just outerRefsNe ->
+                let
+                  innerAbs = NeutralExpr (Abs innerPsNe rwBody)
+                  letRecE = NeutralExpr (LetRec selfLvl (NEA.singleton (Tuple selfId innerAbs)) (NeutralExpr (App selfRef outerRefsNe)))
+                  fullAbs = NeutralExpr (Abs outerPsNe letRecE)
+                in case peeled.outerType of
+                  Just ty -> NeutralExpr (Typed ty fullAbs)
+                  Nothing -> fullAbs
+              _, _ -> expr
+          _, _ -> expr
+
 collectModuleExprs :: Map (Qualified Ident) NeutralExpr -> BackendModule -> Map (Qualified Ident) NeutralExpr
 collectModuleExprs acc mod =
   foldl
     (\m group ->
-      foldl (\m' (Tuple ident expr) -> Map.insert (Qualified (Just mod.name) ident) expr m') m group.bindings
+      foldl (\m' (Tuple ident expr) ->
+        let q = Qualified (Just mod.name) ident
+        in Map.insert q (desugarTopSelfTailRec q expr) m'
+      ) m group.bindings
     )
     acc
     mod.bindings

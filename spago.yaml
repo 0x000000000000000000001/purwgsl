@@ -34,6 +34,6 @@ workspace:
     registry: 77.10.1
   extraPackages:
     backend-optimizer:
-      path: ../purescript-backend-optimizer-router
+      path: ../purescript-backend-optimizer
     mu:
-      path: ../mu-router
+      path: ../mu
